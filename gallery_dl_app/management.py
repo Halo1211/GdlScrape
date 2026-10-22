@@ -520,6 +520,7 @@ class ManagementMixin:
             try:
                 parsed = urlparse(url)
                 hostname = parsed.hostname
+                port = parsed.port
             except ValueError:
                 # urllib rejects unmatched IPv6 brackets. Clipboard contents
                 # are untrusted prose, so one malformed candidate must not
@@ -530,6 +531,9 @@ class ManagementMixin:
                 or not hostname
                 or parsed.username is not None
                 or parsed.password is not None
+                or parsed.netloc.endswith(":")
+                or port == 0
+                or any(ord(char) < 32 or ord(char) == 127 for char in url)
             ):
                 continue
             host = hostname.lower()
@@ -555,7 +559,14 @@ class ManagementMixin:
         if not additions:
             return
         current = self.txt_commands.toPlainText().rstrip()
-        self.txt_commands.setPlainText((current + "\n" if current else "") + "\n".join(additions))
+        combined = (current + "\n" if current else "") + "\n".join(additions)
+        try:
+            parse_text_database(combined)
+        except ValueError as exc:
+            self._last_clipboard_text = ""
+            self.append_log(f"[clipboard inbox] additions rejected; queue kept intact: {exc}")
+            return
+        self.txt_commands.setPlainText(combined)
         self.append_log(f"[clipboard inbox] added {len(additions)} URL(s)")
         self.statusBar().showMessage(f"Clipboard Inbox added {len(additions)} URL(s)", 4000)
 

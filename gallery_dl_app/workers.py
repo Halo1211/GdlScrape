@@ -189,7 +189,7 @@ class DownloadWorker(QThread):
         config_path = safe_expand_path(self.config_path) if self.config_path else None
         if config_path and config_path.is_file() and ensure_no_option(
             explicit_args,
-            ("-c", "--config", "--config-ignore"),
+            ("-c", "--config", "--config-ignore", "--ignore-config"),
         ):
             defaults += ["--config", str(config_path)]
         if self.output_dir and job.dest == "-" and ensure_no_option(
@@ -226,6 +226,9 @@ class DownloadWorker(QThread):
             "-j", "--dump-json", "-J", "--resolve-json",
             "-K", "--list-keywords", "-E", "--extractor-info",
             "--list-modules", "--list-extractors", "--version", "-h", "--help",
+            "--config-create", "--config-status", "--config-open",
+            "--cache-status", "--cache-show", "--cache-clear", "--clear-cache",
+            "--cache-vacuum", "-U", "--update-check",
         ))
 
     def terminate_current_process(self) -> None:

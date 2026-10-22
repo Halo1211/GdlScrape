@@ -9,7 +9,7 @@
 <h1 align="center">GdlScrape</h1>
 
 <p align="center">
-  <img alt="Version 1.0.4" src="https://img.shields.io/badge/version-1.0.4-35e5c7">
+  <img alt="Version 1.0.5" src="https://img.shields.io/badge/version-1.0.5-35e5c7">
   <a href="https://github.com/Halo1211/GdlScrape/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/Halo1211/GdlScrape/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-48bfe3">
   <img alt="PySide6" src="https://img.shields.io/badge/UI-PySide6-f038d1">
@@ -139,7 +139,7 @@ To build the Windows package:
 ```
 
 The script produces `release/GdlScrape/GdlScrape.exe`,
-`release/GdlScrape-v1.0.4-win64.zip`, and checksums. Building locally does not publish
+`release/GdlScrape-v1.0.5-win64.zip`, and checksums. Building locally does not publish
 a GitHub release.
 
 ## License and support

@@ -302,7 +302,8 @@ class StructuredConfigEditor(QWidget):
             except ValueError as exc:
                 raise ValueError(f"Row {index}: {exc}") from exc
             if named:
-                name = name.strip()
+                # Whitespace is meaningful in replacement and pattern keys.
+                # In particular, a literal space is not the empty fallback key.
                 if name in result:
                     raise ValueError(f"Row {index}: names must be unique (only one default row is allowed)")
                 if not name and not snapshot.get("allow_default_key", False):

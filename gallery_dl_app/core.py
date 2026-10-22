@@ -26,7 +26,7 @@ IS_MACOS = platform.system() == "Darwin"
 
 APP_NAME = "GdlScrape"
 
-APP_VERSION = "1.0.4"
+APP_VERSION = "1.0.5"
 
 GDL_ENGINE_FLAG = "--gallery-dl"
 
@@ -114,7 +114,10 @@ def iter_tree_entries(root: str | Path) -> Iterator[tuple[Path, os.stat_result]]
     Yield link metadata so callers can skip links or reject a linked tree.
     Read errors propagate rather than presenting an incomplete tree as complete.
     """
-    pending = [Path(root)]
+    root_path = Path(root)
+    if is_link_or_reparse(root_path.lstat()):
+        raise ValueError("Cannot traverse a linked or reparse-point root directory")
+    pending = [root_path]
     while pending:
         directory = pending.pop()
         with os.scandir(directory) as children:
@@ -654,7 +657,7 @@ def parse_url_meta(url: str) -> tuple[str, str]:
         return service, ident
     if not host:
         return service, ident
-    path = parsed.path.lower()
+    path = parsed.path
     # Alphanumeric IDs, not just \d+: coomer's main services (onlyfans,
     # fansly, candfans) use string usernames, which the old numeric-only
     # pattern missed — service fell back to the domain ("coomer"/"kemono"),
@@ -664,11 +667,11 @@ def parse_url_meta(url: str) -> tuple[str, str]:
     # fragment must never reclassify the actual target.
     normalized_host = host[4:] if host.startswith("www.") else host
     if normalized_host.startswith(("kemono.", "coomer.")):
-        m = re.search(r"/(\w+)/(?:user|server)/([\w.\-@]+)", path)
+        m = re.search(r"/(\w+)/(?:user|server)/([\w.\-@]+)", path, re.IGNORECASE)
         if m:
-            return m.group(1), m.group(2)
+            return m.group(1).lower(), m.group(2)
     if host == "pixiv.net" or host.endswith(".pixiv.net"):
-        m = re.search(r"/users/(\d+)", path)
+        m = re.search(r"/users/(\d+)", path, re.IGNORECASE)
         if m:
             return "pixiv", m.group(1)
     # Host aliases and common subdomains must map to gallery-dl's extractor

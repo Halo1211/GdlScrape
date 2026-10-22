@@ -607,20 +607,24 @@ class QueueControllerMixin:
             if job.notes:
                 tag_item.setToolTip(job.notes)
             self.tbl_queue.setItem(idx, self.COL_TAG, tag_item)
-            self.tbl_queue.setItem(idx, self.COL_STATUS, self.status_item("queued"))
-            self.tbl_queue.setItem(idx, self.COL_STATS, QTableWidgetItem("-"))
+            result = self.results.get(idx)
+            status = "running" if idx in self.active_job_indices else result.status if result else "queued"
+            stats = f"{result.downloaded}/{result.skipped}/{result.errors}/{result.warnings}" if result else "-"
+            self.tbl_queue.setItem(idx, self.COL_STATUS, self.status_item(status))
+            self.tbl_queue.setItem(idx, self.COL_STATS, QTableWidgetItem(stats))
         self.apply_queue_filter()
 
     def set_queue_status(self, idx: int, status: str) -> None:
         if 0 <= idx < self.tbl_queue.rowCount():
             self.tbl_queue.setItem(idx, self.COL_STATUS, self.status_item(status))
+            self.apply_queue_filter(row=idx)
 
     def set_queue_stats(self, idx: int, dl: int, skip: int, err: int, warn: int) -> None:
         if 0 <= idx < self.tbl_queue.rowCount():
             self.tbl_queue.setItem(idx, self.COL_STATS, QTableWidgetItem(f"{dl}/{skip}/{err}/{warn}"))
 
     @Slot()
-    def apply_queue_filter(self) -> None:
+    def apply_queue_filter(self, *, row: int | None = None) -> None:
         status_filter = self.combo_filter.currentText().lower() if hasattr(self, "combo_filter") else "all"
         status_filter = {
             "semua": "all",
@@ -632,7 +636,11 @@ class QueueControllerMixin:
             "dibatalkan": "cancelled",
         }.get(status_filter, status_filter)
         query = self.search_queue.text().strip().lower() if hasattr(self, "search_queue") else ""
-        for row, job in enumerate(self.jobs):
+        rows = range(len(self.jobs)) if row is None else (row,)
+        for row in rows:
+            if not 0 <= row < len(self.jobs):
+                continue
+            job = self.jobs[row]
             status_item = self.tbl_queue.item(row, self.COL_STATUS)
             status = status_item.text().lower() if status_item else "queued"
             visible = True

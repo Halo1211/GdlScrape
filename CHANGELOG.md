@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.0.5 — 2026-10-22
+
+### Fixed
+
+- Configuration and cache maintenance commands no longer trigger archive or
+  image conversion of existing downloads.
+- Both ignore-config aliases prevent injection of the GUI's selected config.
+- Output scanning and postprocessing reject linked or junction root folders,
+  preserving existing archives and files outside the intended destination.
+- Clipboard Inbox rejects invalid ports and control characters and validates
+  additions against queue limits before changing the current input.
+- Service detection preserves case-sensitive creator identifiers.
+- Structured config edits preserve whitespace in literal mapping keys,
+  including space replacement rules and empty fallback keys.
+- Queue status filters update as jobs change state; rebuilding the table retains
+  completed results, transfer counts, and running status.
+
 ## 1.0.4 — 2026-10-15
 
 ### Fixed
