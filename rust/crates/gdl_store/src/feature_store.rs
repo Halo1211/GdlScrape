@@ -1,0 +1,831 @@
+//! SQLite-backed library, history, scheduler and account storage.
+//!
+//! The schema and migration statements intentionally mirror
+//! `gallery_dl_app/feature_store.py`; keep them compatible with existing files.
+
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde_json::{Map, Value};
+use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub const FEATURE_DB: &str = ".gallery_dl_gui_dashboard/library.sqlite3";
+const SQLITE_MAX_INTEGER: i64 = i64::MAX;
+
+pub fn _finite_timestamp(value: &Value, field: &str) -> Result<f64, String> {
+    let number = value.as_f64().or_else(|| value.as_str()?.parse().ok());
+    match number.filter(|v| v.is_finite()) {
+        Some(v) => Ok(v),
+        None => Err(format!("{field} must be a finite timestamp")),
+    }
+}
+
+pub fn _nullable_return_code(value: &Value) -> Option<i64> {
+    if value.is_null() || value.as_str() == Some("") {
+        None
+    } else {
+        value.as_i64()
+    }
+}
+
+pub fn _literal_like_contains(value: &str) -> String {
+    format!(
+        "%{}%",
+        value
+            .trim()
+            .replace('!', "!!")
+            .replace('%', "!%")
+            .replace('_', "!_")
+    )
+}
+
+pub fn _read_fragment(file: &mut std::fs::File, remaining: &mut usize) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    if *remaining == 0 {
+        return Ok(Vec::new());
+    }
+    let mut bytes = Vec::with_capacity((*remaining).min(4096));
+    let mut byte = [0; 1];
+    while bytes.len() < (*remaining).min(4097) {
+        if file.read(&mut byte)? == 0 {
+            break;
+        }
+        bytes.push(byte[0]);
+        if byte[0] == b'\n' {
+            break;
+        }
+    }
+    *remaining -= bytes.len();
+    Ok(bytes)
+}
+
+pub fn _recent_bounded_jsonl_lines(
+    path: &Path,
+    max_bytes: usize,
+    max_chars: usize,
+) -> std::io::Result<Vec<String>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path)?;
+    let size = file.metadata()?.len() as usize;
+    let start = size.saturating_sub(max_bytes);
+    let mut remaining = max_bytes;
+    if start > 0 {
+        file.seek(SeekFrom::Start((start - 1) as u64))?;
+        let mut b = [0];
+        let boundary = file.read(&mut b)? == 1 && b[0] == b'\n';
+        file.seek(SeekFrom::Start(start as u64))?;
+        if !boundary {
+            while remaining > 0 {
+                let fragment = _read_fragment(&mut file, &mut remaining)?;
+                if fragment.is_empty() || fragment.ends_with(b"\n") || fragment.ends_with(b"\r") {
+                    break;
+                }
+            }
+        }
+    }
+    let mut lines = Vec::new();
+    while remaining > 0 {
+        let mut bytes = _read_fragment(&mut file, &mut remaining)?;
+        if bytes.is_empty() {
+            break;
+        }
+        if bytes.len() > max_chars {
+            while !bytes.is_empty() && !bytes.ends_with(b"\n") && !bytes.ends_with(b"\r") {
+                bytes = _read_fragment(&mut file, &mut remaining)?;
+            }
+            continue;
+        }
+        lines.push(String::from_utf8_lossy(&bytes).into_owned());
+    }
+    Ok(lines)
+}
+
+#[cfg(test)]
+fn now() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64())
+}
+
+fn json_rows(mut rows: rusqlite::Rows<'_>) -> rusqlite::Result<Vec<Value>> {
+    let mut values = Vec::new();
+    while let Some(row) = rows.next()? {
+        values.push(row_to_json(row)?);
+    }
+    Ok(values)
+}
+
+fn row_to_json(row: &Row<'_>) -> rusqlite::Result<Value> {
+    let mut out = Map::new();
+    for (index, column) in row.as_ref().column_names().iter().enumerate() {
+        let value = match row.get_ref(index)? {
+            rusqlite::types::ValueRef::Null => Value::Null,
+            rusqlite::types::ValueRef::Integer(v) => Value::from(v),
+            rusqlite::types::ValueRef::Real(v) => serde_json::Number::from_f64(v)
+                .map(Value::Number)
+                .unwrap_or(Value::Null),
+            rusqlite::types::ValueRef::Text(v) => {
+                Value::String(String::from_utf8_lossy(v).into_owned())
+            }
+            rusqlite::types::ValueRef::Blob(v) => {
+                Value::String(String::from_utf8_lossy(v).into_owned())
+            }
+        };
+        out.insert((*column).to_owned(), value);
+    }
+    Ok(Value::Object(out))
+}
+
+/// Connection-per-operation repository. No connection is shared between threads.
+pub struct FeatureStore {
+    path: PathBuf,
+    pub recovered_corrupt_path: Option<PathBuf>,
+}
+
+impl FeatureStore {
+    pub fn new(path: impl AsRef<Path>) -> rusqlite::Result<Self> {
+        let path = path.as_ref().to_path_buf();
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+        }
+        let store = Self {
+            path,
+            recovered_corrupt_path: None,
+        };
+        store.initialize()?;
+        Ok(store)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn connect(&self) -> rusqlite::Result<Connection> {
+        let db = Connection::open(&self.path)?;
+        db.busy_timeout(std::time::Duration::from_secs(10))?;
+        db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=10000;")?;
+        Ok(db)
+    }
+
+    fn initialize(&self) -> rusqlite::Result<()> {
+        let db = self.connect()?;
+        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
+        CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS history (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, occurred_at TEXT NOT NULL, status TEXT NOT NULL,
+          service TEXT NOT NULL DEFAULT '-', item_id TEXT NOT NULL DEFAULT '-', url TEXT NOT NULL,
+          return_code INTEGER, error_type TEXT NOT NULL DEFAULT 'unknown', downloaded INTEGER NOT NULL DEFAULT 0,
+          skipped INTEGER NOT NULL DEFAULT 0, message TEXT NOT NULL DEFAULT '');
+        CREATE INDEX IF NOT EXISTS idx_history_time ON history(id DESC);
+        CREATE INDEX IF NOT EXISTS idx_history_url ON history(url);
+        CREATE TABLE IF NOT EXISTS library_entries (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL DEFAULT '', url TEXT NOT NULL UNIQUE,
+          command TEXT NOT NULL DEFAULT '', service TEXT NOT NULL DEFAULT '-', tag TEXT NOT NULL DEFAULT '',
+          notes TEXT NOT NULL DEFAULT '', output_dir TEXT NOT NULL DEFAULT '', account_profile_id INTEGER,
+          enabled INTEGER NOT NULL DEFAULT 1, created_at REAL NOT NULL, updated_at REAL NOT NULL,
+          last_run_at REAL, last_status TEXT NOT NULL DEFAULT 'never', last_downloaded INTEGER NOT NULL DEFAULT 0);
+        CREATE INDEX IF NOT EXISTS idx_library_service ON library_entries(service);
+        CREATE TABLE IF NOT EXISTS runs (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, started_at REAL NOT NULL, finished_at REAL, status TEXT NOT NULL,
+          source TEXT NOT NULL DEFAULT 'manual', owner_pid INTEGER);
+        CREATE INDEX IF NOT EXISTS idx_runs_status ON runs(status);
+        CREATE TABLE IF NOT EXISTS run_items (
+          run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE, job_index INTEGER NOT NULL,
+          command TEXT NOT NULL, url TEXT NOT NULL, tag TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+          status TEXT NOT NULL DEFAULT 'queued', downloaded INTEGER NOT NULL DEFAULT 0, skipped INTEGER NOT NULL DEFAULT 0,
+          return_code INTEGER, message TEXT NOT NULL DEFAULT '', updated_at REAL NOT NULL, PRIMARY KEY(run_id, job_index));
+        CREATE TABLE IF NOT EXISTS schedules (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, command_text TEXT NOT NULL,
+          frequency TEXT NOT NULL DEFAULT 'daily', interval_minutes INTEGER NOT NULL DEFAULT 1440,
+          time_of_day TEXT NOT NULL DEFAULT '02:00', weekdays TEXT NOT NULL DEFAULT '0,1,2,3,4,5,6',
+          enabled INTEGER NOT NULL DEFAULT 1, account_profile_id INTEGER, next_run_at REAL NOT NULL,
+          last_run_at REAL, created_at REAL NOT NULL, updated_at REAL NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_schedule_due ON schedules(enabled, next_run_at);
+        CREATE TABLE IF NOT EXISTS account_profiles (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, site TEXT NOT NULL,
+          auth_kind TEXT NOT NULL, username TEXT NOT NULL DEFAULT '', cookie_source TEXT NOT NULL DEFAULT '',
+          secret_key TEXT NOT NULL DEFAULT 'password', secret_ref TEXT NOT NULL DEFAULT '',
+          oauth_instance TEXT NOT NULL DEFAULT '', cache_file TEXT NOT NULL DEFAULT '',
+          created_at REAL NOT NULL, updated_at REAL NOT NULL);")?;
+        Self::migrate_column(
+            &db,
+            "library_entries",
+            "command",
+            "command TEXT NOT NULL DEFAULT ''",
+        )?;
+        Self::migrate_column(
+            &db,
+            "library_entries",
+            "account_profile_id",
+            "account_profile_id INTEGER",
+        )?;
+        Self::migrate_column(
+            &db,
+            "library_entries",
+            "notes",
+            "notes TEXT NOT NULL DEFAULT ''",
+        )?;
+        Self::migrate_column(&db, "run_items", "tag", "tag TEXT NOT NULL DEFAULT ''")?;
+        Self::migrate_column(&db, "run_items", "notes", "notes TEXT NOT NULL DEFAULT ''")?;
+        Self::migrate_column(&db, "runs", "owner_pid", "owner_pid INTEGER")?;
+        Self::migrate_column(
+            &db,
+            "schedules",
+            "account_profile_id",
+            "account_profile_id INTEGER",
+        )?;
+        Self::migrate_column(
+            &db,
+            "account_profiles",
+            "oauth_instance",
+            "oauth_instance TEXT NOT NULL DEFAULT ''",
+        )?;
+        Self::migrate_column(
+            &db,
+            "account_profiles",
+            "cache_file",
+            "cache_file TEXT NOT NULL DEFAULT ''",
+        )?;
+        Ok(())
+    }
+
+    fn migrate_column(
+        db: &Connection,
+        table: &str,
+        column: &str,
+        declaration: &str,
+    ) -> rusqlite::Result<()> {
+        let mut stmt = db.prepare(&format!("PRAGMA table_info({table})"))?;
+        let columns = stmt.query_map([], |r| r.get::<_, String>(1))?;
+        for name in columns {
+            if name? == column {
+                return Ok(());
+            }
+        }
+        db.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {declaration}"))
+    }
+
+    pub fn list_history(&self, limit: i64, search: &str) -> rusqlite::Result<Vec<Value>> {
+        let db = self.connect()?;
+        let limit = limit.clamp(1, 5000);
+        let mut stmt = if search.trim().is_empty() {
+            db.prepare("SELECT * FROM history ORDER BY id DESC LIMIT ?")?
+        } else {
+            db.prepare("SELECT * FROM history WHERE url LIKE ? ESCAPE '!' OR service LIKE ? ESCAPE '!' OR status LIKE ? ESCAPE '!' ORDER BY id DESC LIMIT ?")?
+        };
+        let mut out = if search.trim().is_empty() {
+            json_rows(stmt.query([limit])?)?
+        } else {
+            let escaped = search
+                .trim()
+                .replace('!', "!!")
+                .replace('%', "!%")
+                .replace('_', "!_");
+            let needle = format!("%{escaped}%");
+            json_rows(stmt.query(params![needle, needle, needle, limit])?)?
+        };
+        out.reverse();
+        Ok(out)
+    }
+
+    pub fn record_history(&self, record: &Value) -> rusqlite::Result<()> {
+        let db = self.connect()?;
+        let field = |name: &str, fallback: &str| {
+            record
+                .get(name)
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(fallback)
+                .to_owned()
+        };
+        db.execute("INSERT INTO history(occurred_at,status,service,item_id,url,return_code,error_type,downloaded,skipped,message) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            params![field("time", ""), field("status", "unknown"), field("service", "-"), field("id", "-"),
+            gdl_core::redact_sensitive_text(&field("url", "")), record.get("rc").and_then(Value::as_i64),
+            field("error_type", "unknown"), record.get("downloaded").and_then(Value::as_i64).unwrap_or(0).clamp(0, SQLITE_MAX_INTEGER),
+            record.get("skipped").and_then(Value::as_i64).unwrap_or(0).clamp(0, SQLITE_MAX_INTEGER),
+            gdl_core::redact_sensitive_text(&field("message", ""))])?;
+        Ok(())
+    }
+
+    pub fn clear_history(&self) -> rusqlite::Result<()> {
+        self.connect()?.execute("DELETE FROM history", [])?;
+        Ok(())
+    }
+
+    pub fn meta(&self, key: &str) -> rusqlite::Result<Option<String>> {
+        self.connect()?
+            .query_row("SELECT value FROM meta WHERE key=?1", [key], |r| r.get(0))
+            .optional()
+    }
+
+    pub fn set_meta(&self, key: &str, value: &str) -> rusqlite::Result<()> {
+        self.connect()?.execute("INSERT INTO meta(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![key,value])?;
+        Ok(())
+    }
+
+    pub fn add_library_entry(&self, values: &Value) -> rusqlite::Result<i64> {
+        let mut ids = self.add_library_entries(std::slice::from_ref(values))?;
+        Ok(ids.remove(0))
+    }
+
+    pub fn _add_library_entry(&self, values: &Value) -> rusqlite::Result<i64> {
+        self.add_library_entry(values)
+    }
+
+    pub fn add_library_entries(&self, entries: &[Value]) -> rusqlite::Result<Vec<i64>> {
+        let mut db = self.connect()?;
+        let tx = db.transaction()?;
+        let mut ids = Vec::new();
+        for entry in entries {
+            let url = entry["url"].as_str().unwrap_or("").trim();
+            tx.execute("INSERT INTO library_entries(title,url,command,service,tag,notes,output_dir,account_profile_id,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,unixepoch('subsec'),unixepoch('subsec')) ON CONFLICT(url) DO UPDATE SET title=CASE WHEN excluded.title='' THEN title ELSE excluded.title END, command=CASE WHEN excluded.command='' THEN command ELSE excluded.command END, service=excluded.service, tag=CASE WHEN excluded.tag='' THEN tag ELSE excluded.tag END, notes=CASE WHEN excluded.notes='' THEN notes ELSE excluded.notes END, output_dir=CASE WHEN excluded.output_dir='' THEN output_dir ELSE excluded.output_dir END, account_profile_id=COALESCE(excluded.account_profile_id,account_profile_id),updated_at=unixepoch('subsec')", params![entry["title"].as_str().unwrap_or(""),gdl_core::redact_sensitive_text(url),entry["command"].as_str().unwrap_or(""),entry["service"].as_str().unwrap_or("-"),entry["tag"].as_str().unwrap_or(""),entry["notes"].as_str().unwrap_or(""),entry["output_dir"].as_str().unwrap_or(""),entry["account_profile_id"].as_i64()])?;
+            ids.push(tx.query_row(
+                "SELECT id FROM library_entries WHERE url=?1",
+                [gdl_core::redact_sensitive_text(url)],
+                |r| r.get(0),
+            )?);
+        }
+        tx.commit()?;
+        Ok(ids)
+    }
+
+    pub fn delete_library_entries(&self, ids: &[i64]) -> rusqlite::Result<()> {
+        let db = self.connect()?;
+        for id in ids {
+            db.execute("DELETE FROM library_entries WHERE id=?1", [id])?;
+        }
+        Ok(())
+    }
+
+    pub fn update_library_result(
+        &self,
+        url: &str,
+        status: &str,
+        downloaded: i64,
+    ) -> rusqlite::Result<()> {
+        self.connect()?.execute("UPDATE library_entries SET last_run_at=unixepoch('subsec'),last_status=?1,last_downloaded=?2,updated_at=unixepoch('subsec') WHERE url=?3",params![status,downloaded.max(0),gdl_core::redact_sensitive_text(url)])?;
+        Ok(())
+    }
+
+    pub fn list_library(&self, search: &str) -> rusqlite::Result<Vec<Value>> {
+        self.list_library_search(search)
+    }
+
+    pub fn migrate_jsonl_history(&self, source: impl AsRef<Path>) -> rusqlite::Result<usize> {
+        if self.meta("jsonl_history_migrated")?.as_deref() == Some("1") {
+            return Ok(0);
+        }
+        let path = source.as_ref();
+        if path.exists() && !path.is_file() {
+            return Ok(0);
+        }
+        let mut imported = 0;
+        if path.is_file() {
+            let lines = match _recent_bounded_jsonl_lines(path, 5 * 1024 * 1024, 64 * 1024) {
+                Ok(lines) => lines,
+                Err(_) => return Ok(0),
+            };
+            let mut db = self.connect()?;
+            let tx = db.transaction()?;
+            for line in lines {
+                let Ok(record) = serde_json::from_str::<Value>(&line) else {
+                    continue;
+                };
+                if !record.is_object()
+                    || record["url"].is_null()
+                    || record["url"].as_str() == Some("")
+                {
+                    continue;
+                }
+                let text = |key: &str, fallback: &str| {
+                    record[key]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or(fallback)
+                        .to_owned()
+                };
+                let count = |key: &str| {
+                    record[key]
+                        .as_i64()
+                        .unwrap_or(0)
+                        .clamp(0, SQLITE_MAX_INTEGER)
+                };
+                let rc = if record["rc"].is_object()
+                    || record["rc"].is_array()
+                    || record["rc"].is_boolean()
+                {
+                    Some(-1)
+                } else {
+                    _nullable_return_code(&record["rc"])
+                };
+                tx.execute("INSERT INTO history(occurred_at,status,service,item_id,url,return_code,error_type,downloaded,skipped,message) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                    params![text("time", ""), text("status", "unknown"), text("service", "-"), text("id", "-"),
+                    gdl_core::redact_sensitive_text(record["url"].as_str().unwrap_or("")), rc,
+                    text("error_type", "unknown"), count("downloaded"), count("skipped"),
+                    gdl_core::redact_sensitive_text(&text("message", ""))])?;
+                imported += 1;
+            }
+            tx.commit()?;
+        }
+        self.set_meta("jsonl_history_migrated", "1")?;
+        Ok(imported)
+    }
+
+    pub fn list_library_search(&self, search: &str) -> rusqlite::Result<Vec<Value>> {
+        let db = self.connect()?;
+        let mut stmt = if search.trim().is_empty() {
+            db.prepare("SELECT * FROM library_entries ORDER BY updated_at DESC, id DESC")?
+        } else {
+            db.prepare("SELECT * FROM library_entries WHERE title LIKE ? ESCAPE '!' OR url LIKE ? ESCAPE '!' OR service LIKE ? ESCAPE '!' OR tag LIKE ? ESCAPE '!' ORDER BY updated_at DESC, id DESC")?
+        };
+        if search.trim().is_empty() {
+            json_rows(stmt.query([])?)
+        } else {
+            let needle = _literal_like_contains(search);
+            json_rows(stmt.query(params![needle, needle, needle, needle])?)
+        }
+    }
+
+    pub fn begin_run(
+        &self,
+        jobs: &[Value],
+        indices: &[usize],
+        source: &str,
+    ) -> rusqlite::Result<i64> {
+        let now = epoch_seconds();
+        let mut db = self.connect()?;
+        let tx = db.transaction()?;
+        tx.execute(
+            "INSERT INTO runs(started_at,status,source,owner_pid) VALUES(?,'running',?,?)",
+            params![now, source, std::process::id() as i64],
+        )?;
+        let id = tx.last_insert_rowid();
+        for &index in indices {
+            let job = jobs.get(index).cloned().unwrap_or(Value::Null);
+            let text = |key: &str| job[key].as_str().unwrap_or("");
+            tx.execute("INSERT INTO run_items(run_id,job_index,command,url,tag,notes,status,updated_at) VALUES(?,?,?,?,?,?,'queued',?)",
+                params![id,index as i64,gdl_core::redact_sensitive_text(text("raw")),gdl_core::redact_sensitive_text(text("url")),gdl_core::redact_sensitive_text(text("tag")),gdl_core::redact_sensitive_text(text("notes")),now])?;
+        }
+        tx.commit()?;
+        Ok(id)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn mark_run_item(
+        &self,
+        run_id: Option<i64>,
+        job_index: i64,
+        status: &str,
+        downloaded: i64,
+        skipped: i64,
+        return_code: Option<i64>,
+        message: &str,
+    ) -> rusqlite::Result<()> {
+        if let Some(id) = run_id.filter(|id| *id != 0) {
+            self.connect()?.execute("UPDATE run_items SET status=?,downloaded=?,skipped=?,return_code=?,message=?,updated_at=? WHERE run_id=? AND job_index=?",
+                params![status,downloaded.max(0),skipped.max(0),return_code,gdl_core::redact_sensitive_text(message),epoch_seconds(),id,job_index])?;
+        }
+        Ok(())
+    }
+
+    pub fn finish_run(&self, run_id: Option<i64>, status: &str) -> rusqlite::Result<()> {
+        if let Some(id) = run_id.filter(|id| *id != 0) {
+            self.connect()?.execute(
+                "UPDATE runs SET status=?,finished_at=? WHERE id=?",
+                params![status, epoch_seconds(), id],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn interrupted_runs(&self) -> rusqlite::Result<Vec<Value>> {
+        let db = self.connect()?;
+        json_rows(db.prepare("SELECT r.id AS run_id,r.started_at,r.owner_pid,i.job_index,i.command,i.url,i.tag,i.notes,i.status FROM runs r JOIN run_items i ON i.run_id=r.id WHERE r.status='running' AND i.status NOT IN ('done','cancelled') ORDER BY r.id,i.job_index")?.query([])?)
+    }
+
+    pub fn resolve_interrupted_runs(&self, ids: &[i64]) -> rusqlite::Result<()> {
+        let mut db = self.connect()?;
+        let tx = db.transaction()?;
+        for id in ids
+            .iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>()
+        {
+            tx.execute("UPDATE runs SET status='interrupted',finished_at=? WHERE id=? AND status='running'", params![epoch_seconds(),id])?;
+        }
+        tx.commit()
+    }
+
+    pub fn save_schedule(&self, values: &Value, schedule_id: Option<i64>) -> Result<i64, String> {
+        let now = epoch_seconds();
+        let text = |key: &str, default: &str| {
+            values[key]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or(default)
+                .to_owned()
+        };
+        let command = gdl_core::redact_sensitive_text(&text("command_text", ""));
+        let next = if values["next_run_at"].is_null() || values["next_run_at"].as_str() == Some("")
+        {
+            now
+        } else {
+            _finite_timestamp(&values["next_run_at"], "next_run_at")?
+        };
+        let enabled =
+            values["enabled"].as_bool().unwrap_or(true) && !command.contains("[REDACTED]");
+        let interval = values["interval_minutes"]
+            .as_i64()
+            .unwrap_or(1440)
+            .clamp(1, 10080);
+        let account = values["account_profile_id"].as_i64();
+        let db = self.connect().map_err(|e| e.to_string())?;
+        let payload = params![
+            text("name", "Scheduled download"),
+            command,
+            text("frequency", "daily"),
+            interval,
+            text("time_of_day", "02:00"),
+            text("weekdays", "0,1,2,3,4,5,6"),
+            enabled as i64,
+            account,
+            next,
+            now
+        ];
+        if let Some(id) = schedule_id.filter(|id| *id != 0) {
+            let changed=db.execute("UPDATE schedules SET name=?,command_text=?,frequency=?,interval_minutes=?,time_of_day=?,weekdays=?,enabled=?,account_profile_id=?,next_run_at=?,updated_at=? WHERE id=?", params![text("name","Scheduled download"),gdl_core::redact_sensitive_text(&text("command_text","")),text("frequency","daily"),interval,text("time_of_day","02:00"),text("weekdays","0,1,2,3,4,5,6"),enabled as i64,account,next,now,id]).map_err(|e|e.to_string())?;
+            if changed == 0 {
+                return Err("Schedule no longer exists; reload the schedule list".into());
+            }
+            Ok(id)
+        } else {
+            let _ = payload;
+            db.execute("INSERT INTO schedules(name,command_text,frequency,interval_minutes,time_of_day,weekdays,enabled,account_profile_id,next_run_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)", params![text("name","Scheduled download"),command,text("frequency","daily"),interval,text("time_of_day","02:00"),text("weekdays","0,1,2,3,4,5,6"),enabled as i64,account,next,now,now]).map_err(|e|e.to_string())?;
+            Ok(db.last_insert_rowid())
+        }
+    }
+
+    pub fn list_schedules(&self) -> rusqlite::Result<Vec<Value>> {
+        let db = self.connect()?;
+        json_rows(
+            db.prepare("SELECT * FROM schedules ORDER BY enabled DESC,next_run_at,id")?
+                .query([])?,
+        )
+    }
+    pub fn due_schedules(&self, now: Option<f64>) -> rusqlite::Result<Vec<Value>> {
+        let db = self.connect()?;
+        json_rows(db.prepare("SELECT * FROM schedules WHERE enabled=1 AND next_run_at<=? ORDER BY next_run_at,id")?.query([now.unwrap_or_else(epoch_seconds)])?)
+    }
+    pub fn advance_schedule(&self, id: i64, next: f64, ran: Option<f64>) -> rusqlite::Result<()> {
+        let n = _finite_timestamp(&Value::from(next), "next_run_at")
+            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
+        let r = _finite_timestamp(&Value::from(ran.unwrap_or_else(epoch_seconds)), "ran_at")
+            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
+        self.connect()?.execute(
+            "UPDATE schedules SET next_run_at=?,last_run_at=?,updated_at=? WHERE id=?",
+            params![n, r, epoch_seconds(), id],
+        )?;
+        Ok(())
+    }
+    pub fn defer_schedule(&self, id: i64, next: f64) -> rusqlite::Result<()> {
+        let n = _finite_timestamp(&Value::from(next), "next_run_at")
+            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
+        self.connect()?.execute(
+            "UPDATE schedules SET next_run_at=?,updated_at=? WHERE id=?",
+            params![n, epoch_seconds(), id],
+        )?;
+        Ok(())
+    }
+    pub fn set_schedule_enabled(&self, id: i64, enabled: bool) -> rusqlite::Result<()> {
+        self.connect()?.execute(
+            "UPDATE schedules SET enabled=?,updated_at=? WHERE id=?",
+            params![enabled as i64, epoch_seconds(), id],
+        )?;
+        Ok(())
+    }
+    pub fn delete_schedules(&self, ids: &[i64]) -> rusqlite::Result<()> {
+        let db = self.connect()?;
+        for id in ids {
+            db.execute("DELETE FROM schedules WHERE id=?", [id])?;
+        }
+        Ok(())
+    }
+    pub fn save_account(&self, values: &Value, id: Option<i64>) -> Result<i64, String> {
+        let trim = |k: &str, default: &str| {
+            values[k]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or(default)
+                .trim()
+                .to_owned()
+        };
+        let name = trim("name", "");
+        let site = trim("site", "").to_lowercase();
+        if name.is_empty() || site.is_empty() {
+            return Err("Account name and site are required".into());
+        }
+        let now = epoch_seconds();
+        let auth = trim("auth_kind", "browser");
+        let username = values["username"].as_str().unwrap_or("");
+        let cookie = values["cookie_source"].as_str().unwrap_or("");
+        let sk = trim("secret_key", "password");
+        let sr = values["secret_ref"].as_str().unwrap_or("");
+        let oauth = trim("oauth_instance", "");
+        let cache = trim("cache_file", "");
+        let db = self.connect().map_err(|e| e.to_string())?;
+        if let Some(id) = id.filter(|v| *v != 0) {
+            if db.execute("UPDATE account_profiles SET name=?,site=?,auth_kind=?,username=?,cookie_source=?,secret_key=?,secret_ref=?,oauth_instance=?,cache_file=?,updated_at=? WHERE id=?",params![name,site,auth,username,cookie,sk,sr,oauth,cache,now,id]).map_err(|e|e.to_string())?!=1 {return Err("Account profile no longer exists; reload the account list".into())}
+            Ok(id)
+        } else {
+            db.execute("INSERT INTO account_profiles(name,site,auth_kind,username,cookie_source,secret_key,secret_ref,oauth_instance,cache_file,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",params![name,site,auth,username,cookie,sk,sr,oauth,cache,now,now]).map_err(|e|e.to_string())?;
+            Ok(db.last_insert_rowid())
+        }
+    }
+    pub fn list_accounts(&self) -> rusqlite::Result<Vec<Value>> {
+        let db = self.connect()?;
+        json_rows(
+            db.prepare("SELECT * FROM account_profiles ORDER BY name COLLATE NOCASE")?
+                .query([])?,
+        )
+    }
+    pub fn account(&self, id: Option<i64>) -> rusqlite::Result<Option<Value>> {
+        let Some(id) = id.filter(|v| *v != 0) else {
+            return Ok(None);
+        };
+        let db = self.connect()?;
+        let mut stmt = db.prepare("SELECT * FROM account_profiles WHERE id=?")?;
+        let mut rows = stmt.query([id])?;
+        rows.next()?.map(row_to_json).transpose()
+    }
+    pub fn delete_accounts(&self, ids: &[i64]) -> rusqlite::Result<Vec<String>> {
+        let mut unique = ids.to_vec();
+        unique.sort_unstable();
+        unique.dedup();
+        if unique.is_empty() {
+            return Ok(Vec::new());
+        }
+        let marks = std::iter::repeat_n("?", unique.len())
+            .collect::<Vec<_>>()
+            .join(",");
+        let db = self.connect()?;
+        let refs = {
+            let mut st = db.prepare(&format!(
+                "SELECT secret_ref FROM account_profiles WHERE id IN ({marks})"
+            ))?;
+            st.query_map(rusqlite::params_from_iter(unique.iter()), |r| {
+                r.get::<_, String>(0)
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        let tx = db.unchecked_transaction()?;
+        let now = epoch_seconds();
+        tx.execute(&format!("UPDATE library_entries SET account_profile_id=NULL,updated_at=? WHERE account_profile_id IN ({marks})"),rusqlite::params_from_iter(std::iter::once(now).chain(unique.iter().map(|v|*v as f64))))?;
+        tx.execute(&format!("UPDATE schedules SET account_profile_id=NULL,enabled=0,updated_at=? WHERE account_profile_id IN ({marks})"),rusqlite::params_from_iter(std::iter::once(now).chain(unique.iter().map(|v|*v as f64))))?;
+        tx.execute(
+            &format!("DELETE FROM account_profiles WHERE id IN ({marks})"),
+            rusqlite::params_from_iter(unique.iter()),
+        )?;
+        tx.commit()?;
+        Ok(refs.into_iter().filter(|s| !s.is_empty()).collect())
+    }
+}
+
+fn epoch_seconds() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_db() -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "gdl-feature-{}-{}.sqlite3",
+            std::process::id(),
+            now()
+        ))
+    }
+
+    #[test]
+    fn creates_python_compatible_schema() {
+        let path = temp_db();
+        let store = FeatureStore::new(&path).expect("initialize");
+        let rows = store.list_history(5, "").expect("query");
+        assert!(rows.is_empty());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn management_store_round_trips_library_runs_schedules_and_accounts() {
+        let path = temp_db();
+        let store = FeatureStore::new(&path).expect("initialize");
+        let account_id = store
+            .save_account(
+                &serde_json::json!({"name":"A","site":"PIXIV","auth_kind":"browser"}),
+                None,
+            )
+            .expect("save account");
+        assert_eq!(
+            store
+                .account(Some(account_id))
+                .expect("account")
+                .expect("present")["site"],
+            "pixiv"
+        );
+        assert_eq!(store.list_accounts().expect("accounts").len(), 1);
+        let entry =
+            serde_json::json!({"url":"https://example.org/a","title":"Art","tag":"favorite"});
+        let entry_id = store.add_library_entry(&entry).expect("library insert");
+        assert_eq!(store.list_library("favor").expect("search").len(), 1);
+        assert_eq!(store.delete_library_entries(&[entry_id]), Ok(()));
+        let job = serde_json::json!({"raw":"https://example.org/a","url":"https://example.org/a","tag":"","notes":""});
+        let run = store.begin_run(&[job], &[0], "manual").expect("run");
+        store
+            .mark_run_item(Some(run), 0, "done", 1, 0, Some(0), "")
+            .expect("mark");
+        assert!(store.interrupted_runs().expect("recovery").is_empty());
+        store.finish_run(Some(run), "finished").expect("finish");
+        let schedule = store
+            .save_schedule(
+                &serde_json::json!({"command_text":"https://example.org/a","enabled":true}),
+                None,
+            )
+            .expect("schedule");
+        store
+            .set_schedule_enabled(schedule, false)
+            .expect("disable");
+        store
+            .defer_schedule(schedule, epoch_seconds() + 60.0)
+            .expect("defer");
+        store
+            .advance_schedule(schedule, epoch_seconds() + 120.0, None)
+            .expect("advance");
+        assert!(
+            store
+                .due_schedules(Some(epoch_seconds()))
+                .expect("due")
+                .is_empty()
+        );
+        store
+            .delete_schedules(&[schedule])
+            .expect("delete schedule");
+        assert!(store.list_schedules().expect("schedules").is_empty());
+        assert_eq!(
+            store
+                .delete_accounts(&[account_id])
+                .expect("delete account")
+                .len(),
+            0
+        );
+        assert!(
+            store
+                .account(Some(account_id))
+                .expect("missing account")
+                .is_none()
+        );
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn jsonl_history_migration_is_once_and_tolerates_bad_lines() {
+        let path = temp_db();
+        let store = FeatureStore::new(&path).expect("initialize");
+        let source = path.with_extension("jsonl");
+        std::fs::write(&source, "{\"url\":\"https://example.org/a\"}\nnot-json\n").expect("source");
+        assert_eq!(store.migrate_jsonl_history(&source).expect("migrate"), 1);
+        assert_eq!(store.migrate_jsonl_history(&source).expect("once"), 0);
+        assert_eq!(store.list_history(10, "").expect("history").len(), 1);
+        let _ = std::fs::remove_file(source);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn reads_database_created_by_original_python_script() {
+        let path = temp_db();
+        let python = if cfg!(windows) { "python" } else { "python3" };
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(3)
+            .unwrap_or_else(|| Path::new("."))
+            .to_path_buf();
+        let script = "import sys; sys.path.insert(0,sys.argv[1]); from gallery_dl_app.feature_store import FeatureStore; s=FeatureStore(sys.argv[2]); s.record_history({'time':'now','status':'done','url':'https://example.org/x'})";
+        let result = std::process::Command::new(python)
+            .args(["-I", "-c", script])
+            .arg(root)
+            .arg(&path)
+            .status();
+        if result.is_err() {
+            return;
+        }
+        assert!(result.expect("python status").success());
+        let store = FeatureStore::new(&path).expect("open Python db");
+        assert_eq!(
+            store.list_history(10, "").expect("history")[0]["url"],
+            "https://example.org/x"
+        );
+        let _ = std::fs::remove_file(path);
+    }
+}

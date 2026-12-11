@@ -96,19 +96,19 @@ impl SecretVault {
                 None
             };
             kr.set(reference, secret)?;
-            if values.remove(reference).is_some() {
-                if let Err(cleanup) = write_values(&self.path, &values) {
-                    let rollback = match previous {
-                        Some(old) => kr.set(reference, &old),
-                        None => kr.delete(reference),
-                    };
-                    if rollback.is_err() {
-                        return Err(format!(
-                            "Secret update cleanup failed and keyring rollback failed: {cleanup}"
-                        ));
-                    }
-                    return Err(cleanup);
+            if values.remove(reference).is_some()
+                && let Err(cleanup) = write_values(&self.path, &values)
+            {
+                let rollback = match previous {
+                    Some(old) => kr.set(reference, &old),
+                    None => kr.delete(reference),
+                };
+                if rollback.is_err() {
+                    return Err(format!(
+                        "Secret update cleanup failed and keyring rollback failed: {cleanup}"
+                    ));
                 }
+                return Err(cleanup);
             }
             return Ok(());
         }
@@ -133,10 +133,10 @@ impl SecretVault {
         if reference.is_empty() {
             return Ok(None);
         }
-        if let Some(kr) = &self.keyring {
-            if let Some(s) = kr.get(reference)? {
-                return Ok(Some(s));
-            }
+        if let Some(kr) = &self.keyring
+            && let Some(s) = kr.get(reference)?
+        {
+            return Ok(Some(s));
         }
         #[cfg(not(windows))]
         {
@@ -167,10 +167,10 @@ impl SecretVault {
         } else {
             Map::new()
         };
-        if let Some(kr) = &self.keyring {
-            if kr.get(reference)?.is_some() {
-                kr.delete(reference)?;
-            }
+        if let Some(kr) = &self.keyring
+            && kr.get(reference)?.is_some()
+        {
+            kr.delete(reference)?;
         }
         if values.remove(reference).is_some() {
             write_values(&self.path, &values)?;
@@ -269,8 +269,10 @@ unsafe fn read_credential(target: &str) -> Result<Option<(String, String)>, Stri
         let user = wide(c.UserName);
         let bytes = std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize);
         let words: Vec<u16> = bytes
-            .chunks_exact(2)
-            .map(|b| u16::from_le_bytes([b[0], b[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| u16::from_le_bytes(*b))
             .collect();
         (String::from_utf16_lossy(&words), user)
     };
@@ -365,7 +367,7 @@ fn dpapi(data: &[u8], decrypt: bool) -> Result<Vec<u8>, String> {
     use windows_sys::Win32::Security::Cryptography::{
         CRYPT_INTEGER_BLOB, CryptProtectData, CryptUnprotectData,
     };
-    let mut input = CRYPT_INTEGER_BLOB {
+    let input = CRYPT_INTEGER_BLOB {
         cbData: data.len() as u32,
         pbData: data.as_ptr() as *mut u8,
     };
@@ -377,7 +379,7 @@ fn dpapi(data: &[u8], decrypt: bool) -> Result<Vec<u8>, String> {
     let ok = unsafe {
         if decrypt {
             CryptUnprotectData(
-                &mut input,
+                &input,
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
