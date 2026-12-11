@@ -1684,6 +1684,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "gdl_tools"
+version = "0.0.0"
+dependencies = [
+ "gdl_core",
+ "gdl_queue",
+ "gdl_store",
+ "serde_json",
+]
+
+[[package]]
 name = "gdl_worker"
 version = "0.0.0"
 dependencies = [
