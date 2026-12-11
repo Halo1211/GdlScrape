@@ -1,0 +1,19 @@
+[package]
+name = "gdl_store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+gdl_core = { path = "../gdl_core" }
+base64 = "0.22"
+serde_json = "1"
+
+[target.'cfg(not(windows))'.dependencies]
+keyring = "3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_Foundation", "Win32_System_Memory"] }
+
+[lints]
+workspace = true
