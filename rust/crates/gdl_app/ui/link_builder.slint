@@ -1,0 +1,29 @@
+import { Theme } from "theme.slint";
+import { GdlButton, SubtleText } from "widgets.slint";
+import { LineEdit, ComboBox, CheckBox, TextEdit } from "std-widgets.slint";
+
+export component LinkBuilderDialog inherits Rectangle {
+    in property <bool> indonesian: false;
+    callback ui-action(string);
+    callback closed();
+    background: #00000099;
+    Rectangle {
+        x: parent.width * 0.07; y: parent.height * 0.07; width: parent.width * 0.86; height: parent.height * 0.86;
+        background: Theme.dialog-bg; border-color: Theme.panel-border; border-width: 1px; border-radius: Theme.radius-card;
+        VerticalLayout {
+            padding: 18px; spacing: 8px;
+            Text { text: root.indonesian ? "Pembuat Tautan — pilih situs dan konten yang diunduh" : "Link Builder — choose a website and what to download"; color: Theme.section-fg; font-size: 18px; font-weight: 800; }
+            SubtleText { text: root.indonesian ? "Sudah punya tautan? Pakai Tempel tautan lengkap. Untuk membuatnya, pilih situs dan jenis konten, lalu isi pengguna atau ID. Isian tetap tersimpan saat berganti pilihan." : "Already have a link? Use Paste complete links. To build one, choose a website and content type, then fill in the username or ID. Your entries are kept when switching choices."; }
+            HorizontalLayout { spacing: 8px; ComboBox { model: ["Detect website from URL", "bluesky", "deviantart", "flickr", "instagram", "pixiv", "reddit", "twitter"]; } ComboBox { model: ["Profile", "Posts", "Search", "URL"]; } }
+            HorizontalLayout { spacing: 8px; LineEdit { placeholder-text: "Username or ID"; } LineEdit { placeholder-text: "Detail"; } LineEdit { placeholder-text: "Post ID"; } }
+            HorizontalLayout { spacing: 6px; GdlButton { text: root.indonesian ? "Isi contoh" : "Fill an example"; } GdlButton { text: root.indonesian ? "Tempel tautan lengkap" : "Paste complete links"; } GdlButton { text: root.indonesian ? "Impor tautan TXT…" : "Import links TXT…"; } GdlButton { text: root.indonesian ? "Kosongkan formulir ini" : "Clear this form"; } }
+            CheckBox { text: root.indonesian ? "Beberapa target (satu per baris)" : "Several targets (one per line)"; }
+            TextEdit { placeholder-text: "One username, ID, search query, or complete URL per line"; height: 70px; }
+            SubtleText { text: "For several targets, use one row per link. Separate multiple fields with | in the same order as the form. A wrong row blocks the whole batch."; }
+            TextEdit { read-only: true; height: 70px; }
+            HorizontalLayout { spacing: 8px; GdlButton { text: "Copy links"; } GdlButton { text: "Export links TXT…"; } GdlButton { text: "Keep these links to prepare more"; } }
+            SubtleText { text: "Ready? Click Add to Queue below to include the current link. Start Download in the main window when the queue is ready."; }
+            HorizontalLayout { GdlButton { text: "Open saved config for this website…"; } Rectangle { horizontal-stretch: 1; } GdlButton { text: root.indonesian ? "Tutup" : "Close"; clicked => { root.closed(); } } }
+        }
+    }
+}

@@ -1590,6 +1590,8 @@ version = "0.0.0"
 dependencies = [
  "gdl_config",
  "gdl_core",
+ "gdl_links",
+ "gdl_manage",
  "gdl_queue",
  "gdl_reports",
  "gdl_store",
@@ -1598,6 +1600,16 @@ dependencies = [
  "serde_json",
  "slint",
  "slint-build",
+]
+
+[[package]]
+name = "gdl_composer"
+version = "0.0.0"
+dependencies = [
+ "gdl_config",
+ "gdl_core",
+ "gdl_logic",
+ "serde_json",
 ]
 
 [[package]]

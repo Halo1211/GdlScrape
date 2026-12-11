@@ -28,6 +28,34 @@ pub struct ManagementState {
     pub scheduled_queue_restore: Option<String>,
 }
 
+/// Message shown when the inbox settings were saved.
+pub const INBOX_SETTINGS_SAVED: &str = "Inbox settings saved";
+
+/// Values edited by the clipboard-URLs tab (`persist`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InboxSettings {
+    pub enabled: bool,
+    pub allowed_hosts: String,
+    pub close_to_tray: bool,
+}
+
+impl InboxSettings {
+    pub fn from_state(state: &ManagementState) -> Self {
+        Self {
+            enabled: state.clipboard_inbox_enabled,
+            allowed_hosts: state.clipboard_allowed_hosts.clone(),
+            close_to_tray: state.close_to_tray,
+        }
+    }
+
+    /// Apply the widget values back to the controller state.
+    pub fn apply(&self, state: &mut ManagementState) {
+        state.clipboard_inbox_enabled = self.enabled;
+        state.clipboard_allowed_hosts = self.allowed_hosts.trim().to_owned();
+        state.close_to_tray = self.close_to_tray;
+    }
+}
+
 /// Message shown when the library database was recovered from corruption.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecoveredDatabaseNotice {
@@ -138,5 +166,27 @@ mod tests {
         assert_eq!(start_management_services(&store, &runtime), None);
         assert!(!abandoned.exists());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn inbox_settings_round_trip_through_state() {
+        let mut state = ManagementState::default();
+        let settings = InboxSettings {
+            enabled: true,
+            allowed_hosts: "  pixiv.net, x.com ".to_owned(),
+            close_to_tray: true,
+        };
+        settings.apply(&mut state);
+        assert!(state.clipboard_inbox_enabled);
+        assert_eq!(state.clipboard_allowed_hosts, "pixiv.net, x.com");
+        assert!(state.close_to_tray);
+        assert_eq!(
+            InboxSettings::from_state(&state),
+            InboxSettings {
+                allowed_hosts: "pixiv.net, x.com".to_owned(),
+                ..settings
+            }
+        );
+        assert_eq!(INBOX_SETTINGS_SAVED, "Inbox settings saved");
     }
 }

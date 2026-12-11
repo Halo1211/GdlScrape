@@ -9,6 +9,8 @@
 import { Theme, QueueRow, WorkerRowData, HistoryRow } from "theme.slint";
 import { HeaderBar, LeftRail, DashboardView, StatusBar } from "dashboard.slint";
 import { FeatureHubDialog, HelpCenterDialog, MessageDialog, ConfirmDialog } from "dialogs.slint";
+import { ManageDialog } from "manage.slint";
+import { LinkBuilderDialog } from "link_builder.slint";
 import { VerticalBox, HorizontalBox } from "std-widgets.slint";
 
 export { Theme, QueueRow, WorkerRowData, HistoryRow }
@@ -29,6 +31,8 @@ export component AppWindow inherits Window {
     in-out property <int> feature-page: 0;
     in-out property <bool> show-feature-hub: false;
     in-out property <bool> show-help-center: false;
+    in-out property <bool> show-manage: false;
+    in-out property <bool> show-link-builder: false;
     in-out property <bool> show-message: false;
     in-out property <bool> show-queue-menu: false;
     in-out property <bool> compact-mode: false;
@@ -204,6 +208,20 @@ export component AppWindow inherits Window {
         help-text: root.help-text;
         ui-action(a) => { root.ui-action(a); }
         closed => { root.show-help-center = false; }
+    }
+    if root.show-manage : ManageDialog {
+        width: root.width;
+        height: root.height;
+        indonesian: root.indonesian;
+        ui-action(a) => { root.ui-action(a); }
+        closed => { root.show-manage = false; }
+    }
+    if root.show-link-builder : LinkBuilderDialog {
+        width: root.width;
+        height: root.height;
+        indonesian: root.indonesian;
+        ui-action(a) => { root.ui-action(a); }
+        closed => { root.show-link-builder = false; }
     }
     if root.show-message : MessageDialog {
         width: root.width;

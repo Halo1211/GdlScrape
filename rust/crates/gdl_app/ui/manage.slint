@@ -1,0 +1,44 @@
+import { Theme } from "theme.slint";
+import { GdlButton, SectionLabel, SubtleText } from "widgets.slint";
+import { LineEdit, ComboBox, SpinBox, CheckBox } from "std-widgets.slint";
+
+export component ManageDialog inherits Rectangle {
+    in property <bool> indonesian: false;
+    callback ui-action(string);
+    callback closed();
+    background: #00000099;
+    Rectangle {
+        x: parent.width * 0.05; y: parent.height * 0.05; width: parent.width * 0.90; height: parent.height * 0.90;
+        background: Theme.dialog-bg; border-color: Theme.panel-border; border-width: 1px;
+        border-radius: Theme.radius-card;
+        VerticalLayout {
+            padding: 18px; spacing: 10px;
+            Text { text: root.indonesian ? "Kelola aplikasi, library dan akun" : "Manage application, library and accounts"; color: Theme.section-fg; font-size: 18px; font-weight: 800; }
+            SubtleText { text: root.indonesian ? "Kelola file dan backup, tautan tersimpan, jadwal, URL clipboard dan akun. Pengaturan unduhan tersimpan ada di Config; filter job saat ini ada di Alat Antrean." : "Manage files and backups, saved links, schedules, clipboard URLs and accounts. Saved download settings are in Config; current job filters are in Queue tools."; }
+            HorizontalLayout {
+                spacing: 4px;
+                for tab[idx] in [root.indonesian ? "Aplikasi dan File" : "Application and Files", "Library", root.indonesian ? "Jadwal" : "Schedules", root.indonesian ? "URL Clipboard" : "Clipboard URLs", root.indonesian ? "Akun / Login" : "Accounts / Login"] : Rectangle {
+                    height: 34px; background: idx == 0 ? Theme.tab-selected-border : Theme.tab-base-bg;
+                    Text { text: tab; color: idx == 0 ? Theme.tab-selected-fg : Theme.tab-base-fg; horizontal-alignment: center; vertical-alignment: center; }
+                }
+            }
+            Rectangle {
+                vertical-stretch: 1; background: Theme.panel-bg; border-color: Theme.panel-border; border-width: 1px; border-radius: Theme.radius-card;
+                VerticalLayout {
+                    padding: 14px; spacing: 8px;
+                    SectionLabel { text: root.indonesian ? "Akun / Login" : "Accounts / Login"; }
+                    Text { text: "ID     Name     Site     Authentication     Status"; color: Theme.table-header-fg; }
+                    HorizontalLayout { spacing: 8px; Text { text: root.indonesian ? "Profil akun" : "Account profile"; color: Theme.label-fg; } LineEdit { placeholder-text: "Name"; } LineEdit { placeholder-text: "Site / extractor"; } }
+                    HorizontalLayout { spacing: 8px; Text { text: "Authentication"; color: Theme.label-fg; } ComboBox { model: ["Browser cookies", "cookies.txt", "Username + password", "API key / token", "OAuth"]; } LineEdit { placeholder-text: "Username"; } }
+                    Text { text: "Schedules"; color: Theme.section-fg; font-weight: 800; }
+                    Text { text: "ID     Enabled     Name     Frequency     Next run     Account     Commands"; color: Theme.table-header-fg; }
+                    HorizontalLayout { spacing: 8px; LineEdit { text: "Daily archive check"; } ComboBox { model: ["interval", "daily", "weekly"]; } SpinBox { value: 60; } CheckBox { text: "Enabled"; } }
+                    Text { text: "Maintenance"; color: Theme.section-fg; font-weight: 800; }
+                    HorizontalLayout { spacing: 8px; GdlButton { text: "Library"; clicked => { root.ui-action("manage-library"); } } GdlButton { text: "Runtime"; clicked => { root.ui-action("manage-runtime"); } } GdlButton { text: "Link Builder"; clicked => { root.ui-action("link-builder"); } } }
+                    Rectangle { vertical-stretch: 1; }
+                }
+            }
+            HorizontalLayout { horizontal-stretch: 1; Rectangle { horizontal-stretch: 1; } GdlButton { text: root.indonesian ? "Tutup" : "Close"; clicked => { root.closed(); } } }
+        }
+    }
+}

@@ -251,6 +251,98 @@ impl ScheduleCommandText {
     }
 }
 
+/// Editor state of the scheduler tab.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScheduleForm {
+    pub name: String,
+    pub frequency: String,
+    pub interval_minutes: i64,
+    pub time_of_day: String,
+    pub weekdays: String,
+    pub enabled: bool,
+    pub account_profile_id: Option<i64>,
+    pub command_text: String,
+}
+
+impl Default for ScheduleForm {
+    fn default() -> Self {
+        Self {
+            name: "Daily archive check".to_owned(),
+            frequency: "interval".to_owned(),
+            interval_minutes: 60,
+            time_of_day: "02:00".to_owned(),
+            weekdays: "0,1,2,3,4,5,6".to_owned(),
+            enabled: true,
+            account_profile_id: None,
+            command_text: String::new(),
+        }
+    }
+}
+
+/// `QTime.fromString(text, "HH:mm")` validity for the scheduler time field.
+fn valid_hh_mm(text: &str) -> bool {
+    let mut parts = text.split(':');
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(hour), Some(minute), None) => {
+            hour.len() == 2
+                && minute.len() == 2
+                && hour.parse::<u32>().is_ok_and(|hour| hour <= 23)
+                && minute.parse::<u32>().is_ok_and(|minute| minute <= 59)
+        }
+        _ => false,
+    }
+}
+
+impl ScheduleForm {
+    /// `load_selected`: fill the form from a persisted schedule record.
+    pub fn from_record(record: &Value) -> Self {
+        let mut form = ScheduleForm {
+            name: python_text(record.get("name").unwrap_or(&Value::Null)),
+            frequency: python_text(record.get("frequency").unwrap_or(&Value::Null)),
+            interval_minutes: python_int_value(
+                record.get("interval_minutes").unwrap_or(&Value::Null),
+            )
+            .unwrap_or(0),
+            weekdays: python_text(record.get("weekdays").unwrap_or(&Value::Null)),
+            enabled: crate::python_compat::python_truthy(
+                record.get("enabled").unwrap_or(&Value::Null),
+            ),
+            account_profile_id: record.get("account_profile_id").and_then(Value::as_i64),
+            command_text: python_text(record.get("command_text").unwrap_or(&Value::Null)),
+            ..ScheduleForm::default()
+        };
+        let time_text = python_text(record.get("time_of_day").unwrap_or(&Value::Null));
+        if valid_hh_mm(&time_text) {
+            form.time_of_day = time_text;
+        }
+        form
+    }
+
+    /// `clear_form`: only the name, account and command snapshot reset.
+    pub fn clear(&mut self, current_queue: &str) {
+        self.name = "Daily archive check".to_owned();
+        self.account_profile_id = None;
+        self.command_text = current_queue.to_owned();
+    }
+
+    /// Values handed to `FeatureStore.save_schedule`, including the computed
+    /// next run time.
+    pub fn to_values(&self, safe_commands: &str) -> Value {
+        let mut values = serde_json::json!({
+            "name": self.name,
+            "command_text": safe_commands,
+            "frequency": self.frequency,
+            "interval_minutes": self.interval_minutes,
+            "time_of_day": self.time_of_day,
+            "weekdays": self.weekdays,
+            "enabled": self.enabled,
+            "account_profile_id": self.account_profile_id,
+        });
+        values["next_run_at"] = Value::from(next_schedule_time(&values, None));
+        values
+    }
+}
+
 /// Validate a schedule's queue snapshot and produce its persisted text.
 ///
 /// Python raises `ValueError("The schedule queue must contain at least one
@@ -733,5 +825,52 @@ mod tests {
             prepare_schedule_commands(""),
             Err("The schedule queue must contain at least one runnable job.".to_owned())
         );
+    }
+
+    #[test]
+    fn schedule_form_loads_records_and_computes_next_run() {
+        let record = serde_json::json!({
+            "name": "Hourly",
+            "frequency": "interval",
+            "interval_minutes": 60,
+            "time_of_day": "03:30",
+            "weekdays": "1,2",
+            "enabled": 1,
+            "account_profile_id": 7,
+            "command_text": "https://example.com/a",
+        });
+        let form = ScheduleForm::from_record(&record);
+        assert_eq!(form.name, "Hourly");
+        assert_eq!(form.time_of_day, "03:30");
+        assert!(form.enabled);
+        assert_eq!(form.account_profile_id, Some(7));
+        let values = form.to_values("https://example.com/a");
+        let next = values["next_run_at"].as_f64().expect("next run");
+        assert!((next - now_seconds() - 3600.0).abs() < 5.0);
+        assert_eq!(values["account_profile_id"], 7);
+        // An invalid time keeps the default.
+        let invalid = ScheduleForm::from_record(&serde_json::json!({"time_of_day": "25:99"}));
+        assert_eq!(invalid.time_of_day, "02:00");
+        // A string "0" is truthy in Python (`bool("0")`), unlike the number 0.
+        assert!(ScheduleForm::from_record(&serde_json::json!({"enabled": "0"})).enabled);
+        assert!(!ScheduleForm::from_record(&serde_json::json!({"enabled": 0})).enabled);
+    }
+
+    #[test]
+    fn clearing_the_schedule_form_keeps_frequency_fields() {
+        let mut form = ScheduleForm {
+            frequency: "weekly".to_owned(),
+            interval_minutes: 5,
+            name: "Custom".to_owned(),
+            account_profile_id: Some(3),
+            command_text: "old".to_owned(),
+            ..ScheduleForm::default()
+        };
+        form.clear("current queue");
+        assert_eq!(form.name, "Daily archive check");
+        assert_eq!(form.account_profile_id, None);
+        assert_eq!(form.command_text, "current queue");
+        assert_eq!(form.frequency, "weekly");
+        assert_eq!(form.interval_minutes, 5);
     }
 }

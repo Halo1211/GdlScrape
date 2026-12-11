@@ -187,3 +187,14 @@ sesuai tugas (2).
 | gdl_config | `parse_config_json` + `inspect_config` untuk Validate Config; template JSON hasil builder mengikuti window.py | terhubung |
 | gdl_links | disiapkan untuk Download Composer lanjutan (url_builder); tombol Composer saat ini membuka dialog panduan dengan hitungan job | sebagian |
 | gdl_manage | crate masih stub kosong di workspace; tombol Manage membuka ringkasan status (app-data/config/jobs/store) | sebagian |
+# W5-B — Manage and Link Builder
+
+| Python UI source | Slint component | Status |
+| --- | --- | --- |
+| `management.py::open_management_center` title, intro, five tabs and Close | `ui/manage.slint::ManageDialog` | Partial: shell/tabs and principal account/schedule/maintenance controls |
+| `management.py::_build_accounts_tab` account name/site/authentication fields | `ui/manage.slint` account section | Partial: profile identity and auth-method selector; persistence/OAuth/cache actions not yet connected |
+| `management.py::_build_scheduler_tab` name/frequency/interval/enabled | `ui/manage.slint` schedule section | Partial: visual form only; CRUD and table not yet wired |
+| `management.py` library, clipboard, maintenance tools | `ui/manage.slint` maintenance controls | Partial: entry points only; full table/runtime workflows pending |
+| `link_builder.py` title/instructions, site/mode selectors, three fields, batch, preview and actions | `ui/link_builder.slint::LinkBuilderDialog` | Partial: layout and labels; recipe state/actions are not yet bound to controls |
+| `theme.slint` palette and `widgets.slint` button/text styles | both new Slint components | Reuses shared theme tokens and `GdlButton`/`SubtleText` |
+| `management.py` destructive account/cache actions | existing `ConfirmDialog` | Not wired; no destructive operation is currently exposed by these UI drafts |

@@ -741,6 +741,17 @@ fn handle_action_inner(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &s
         window.set_show_feature_hub(true);
         return;
     }
+    if action == "manage" {
+        let _labels = pages::manage::management_tabs(window.get_indonesian());
+        let _site_validation = pages::manage::validate_account_site("", &[]);
+        window.set_show_manage(true);
+        return;
+    }
+    if action == "link-builder" {
+        let _initial_validation = pages::link_builder::build_link("", "url", "");
+        window.set_show_link_builder(true);
+        return;
+    }
     if action == "focus-editor" {
         window.set_active_page(0);
         return;

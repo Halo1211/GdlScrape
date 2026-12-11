@@ -12,10 +12,11 @@ use gdl_store::{FeatureStore, SecretVault};
 use serde_json::{Map, Value};
 
 use crate::helpers::{
-    USERNAME_PASSWORD_SITES, account_action_argv, account_auth_label, account_site_error,
-    browser_cookie_source, default_account_cache_path_in,
+    ACCOUNT_AUTH_LABELS, USERNAME_PASSWORD_SITES, account_action_argv, account_auth_label,
+    account_site_error, browser_cookie_source, default_account_cache_path_in,
+    split_browser_cookie_source,
 };
-use crate::python_compat::{python_text, python_text_or_empty};
+use crate::python_compat::{python_int_value, python_text, python_text_or_empty};
 
 /// A message the GUI would show in a message box.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,6 +95,95 @@ impl ProfileForm {
         self.browser = "chrome".to_owned();
         self.secret_key = "api-key".to_owned();
         self.auth_kind = "browser".to_owned();
+    }
+}
+
+/// `load_selected`: copy one account record back into the editor.
+pub fn load_profile(record: &Value, editor: &mut AccountEditorState, form: &mut ProfileForm) {
+    let account_id = python_int_value(record.get("id").unwrap_or(&Value::Null)).unwrap_or(0);
+    editor.current_id = Some(account_id);
+    editor.current_ref = python_text_or_empty(record.get("secret_ref").unwrap_or(&Value::Null));
+    editor.current_cache = python_text_or_empty(record.get("cache_file").unwrap_or(&Value::Null));
+    form.name = python_text(record.get("name").unwrap_or(&Value::Null));
+    let auth_kind = python_text_or_empty(record.get("auth_kind").unwrap_or(&Value::Null));
+    form.auth_kind = if ACCOUNT_AUTH_LABELS
+        .iter()
+        .any(|(kind, _)| *kind == auth_kind)
+    {
+        auth_kind.clone()
+    } else {
+        // `kind.setCurrentIndex(max(0, findData(...)))` selects the first item.
+        "browser".to_owned()
+    };
+    form.site = python_text_or_empty(record.get("site").unwrap_or(&Value::Null))
+        .trim()
+        .to_lowercase();
+    let cookie_source = python_text_or_empty(record.get("cookie_source").unwrap_or(&Value::Null));
+    let (browser_name, profile_name, domain_name) = split_browser_cookie_source(&cookie_source);
+    if !browser_name.is_empty() {
+        form.browser = browser_name;
+    }
+    form.browser_profile = profile_name;
+    form.browser_domain = domain_name;
+    form.cookie_file = if auth_kind == "cookies_file" {
+        cookie_source
+    } else {
+        String::new()
+    };
+    form.username = python_text(record.get("username").unwrap_or(&Value::Null));
+    form.api_username = form.username.clone();
+    let secret_key = python_text_or_empty(record.get("secret_key").unwrap_or(&Value::Null));
+    form.secret_key = if secret_key.is_empty() {
+        "api-key".to_owned()
+    } else {
+        secret_key
+    };
+    form.password.clear();
+    form.api_secret.clear();
+    form.oauth_instance =
+        python_text_or_empty(record.get("oauth_instance").unwrap_or(&Value::Null));
+    form.cache_file = editor.current_cache.clone();
+}
+
+/// One row of the account table (`refresh`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccountRow {
+    pub id: i64,
+    pub active: bool,
+    pub name: String,
+    pub site: String,
+    pub method: String,
+    pub detail: String,
+}
+
+/// Build one account table row, including the auth-method detail column.
+pub fn account_row(record: &Value, active_account_profile_id: Option<i64>) -> AccountRow {
+    let id = python_int_value(record.get("id").unwrap_or(&Value::Null)).unwrap_or(0);
+    let auth_kind = python_text_or_empty(record.get("auth_kind").unwrap_or(&Value::Null));
+    let detail = if matches!(auth_kind.as_str(), "browser" | "cookies_file") {
+        python_text_or_empty(record.get("cookie_source").unwrap_or(&Value::Null))
+    } else if auth_kind == "oauth" {
+        let instance = python_text_or_empty(record.get("oauth_instance").unwrap_or(&Value::Null));
+        if instance.is_empty() {
+            "Browser authorization".to_owned()
+        } else {
+            instance
+        }
+    } else {
+        let username = python_text_or_empty(record.get("username").unwrap_or(&Value::Null));
+        if username.is_empty() {
+            "Stored securely".to_owned()
+        } else {
+            username
+        }
+    };
+    AccountRow {
+        id,
+        active: active_account_profile_id == Some(id),
+        name: python_text(record.get("name").unwrap_or(&Value::Null)),
+        site: python_text(record.get("site").unwrap_or(&Value::Null)),
+        method: account_auth_label(&auth_kind).to_owned(),
+        detail,
     }
 }
 
@@ -1492,5 +1582,91 @@ mod tests {
                 ..ProfileForm::default()
             }
         );
+    }
+
+    #[test]
+    fn load_profile_round_trips_browser_and_oauth_records() {
+        let record = json!({
+            "id": 7,
+            "name": "Pixiv edge",
+            "site": "PIXIV",
+            "auth_kind": "browser",
+            "cookie_source": "edge/.twitter.com:Profile 2",
+            "username": "",
+            "secret_key": "",
+            "secret_ref": "account:ref",
+            "oauth_instance": "",
+            "cache_file": "C:/cache/pixiv.sqlite3",
+        });
+        let mut editor = AccountEditorState::default();
+        let mut form = ProfileForm::default();
+        load_profile(&record, &mut editor, &mut form);
+        assert_eq!(editor.current_id, Some(7));
+        assert_eq!(editor.current_ref, "account:ref");
+        assert_eq!(editor.current_cache, "C:/cache/pixiv.sqlite3");
+        assert_eq!(form.site, "pixiv");
+        assert_eq!(form.browser, "edge");
+        assert_eq!(form.browser_profile, "Profile 2");
+        assert_eq!(form.browser_domain, ".twitter.com");
+        assert_eq!(form.secret_key, "api-key");
+        assert_eq!(form.cache_file, "C:/cache/pixiv.sqlite3");
+
+        let oauth = json!({
+            "id": 8,
+            "name": "Mastodon",
+            "site": "mastodon",
+            "auth_kind": "oauth",
+            "oauth_instance": "mastodon.social",
+        });
+        load_profile(&oauth, &mut editor, &mut form);
+        assert_eq!(editor.current_id, Some(8));
+        assert_eq!(form.auth_kind, "oauth");
+        assert_eq!(form.oauth_instance, "mastodon.social");
+        assert_eq!(
+            form.browser, "edge",
+            "empty browser source keeps the current value"
+        );
+    }
+
+    #[test]
+    fn load_profile_falls_back_to_browser_for_unknown_auth_kind() {
+        let record = json!({"id": 1, "auth_kind": "legacy-method", "site": "pixiv"});
+        let mut editor = AccountEditorState::default();
+        let mut form = ProfileForm::default();
+        load_profile(&record, &mut editor, &mut form);
+        assert_eq!(form.auth_kind, "browser");
+    }
+
+    #[test]
+    fn account_rows_describe_each_auth_method() {
+        let browser = account_row(
+            &json!({"id": 3, "name": "B", "site": "pixiv", "auth_kind": "browser", "cookie_source": "edge"}),
+            Some(3),
+        );
+        assert_eq!(
+            browser,
+            AccountRow {
+                id: 3,
+                active: true,
+                name: "B".to_owned(),
+                site: "pixiv".to_owned(),
+                method: "Browser cookies".to_owned(),
+                detail: "edge".to_owned(),
+            }
+        );
+        let oauth = account_row(
+            &json!({"id": 4, "auth_kind": "oauth", "oauth_instance": ""}),
+            None,
+        );
+        assert_eq!(oauth.detail, "Browser authorization");
+        assert!(!oauth.active);
+        let password = account_row(
+            &json!({"id": 5, "auth_kind": "username_password", "username": "alice"}),
+            None,
+        );
+        assert_eq!(password.detail, "alice");
+        assert_eq!(password.method, "Username + password");
+        let stored = account_row(&json!({"id": 6, "auth_kind": "api_key"}), None);
+        assert_eq!(stored.detail, "Stored securely");
     }
 }
