@@ -2,8 +2,8 @@
 //! `gallery_dl_app/system_tools.py`. Qt dialogs and widgets are intentionally
 //! left for the GUI layer.
 use serde_json::{Map, Value, json};
-use std::collections::BTreeSet;
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// Probe `gallery-dl --version` without a shell. Call from a worker thread.
@@ -242,6 +242,327 @@ pub fn validate_config_text(text: &str) -> Result<Value, String> {
     Ok(value)
 }
 
+const GALLERY_DL_CONFIG_GUIDE_EN_TEMPLATE: &str = r#"gallery-dl Config Guide
+=======================
+
+Active config path in this GUI:
+__PATH_HINT__
+
+1) What config does
+-------------------
+A gallery-dl config is a JSON file for default settings. It prevents repeating the same options in every command.
+
+Basic structure:
+{
+  "extractor": {
+    "base-directory": "~/gallery-dl/",
+    "directory": ["{category}", "{subcategory}", "{user[id]}"],
+    "filename": "{id}_{filename}.{extension}",
+    "archive": "~/gallery-dl/archive.sqlite3",
+    "skip": true
+  }
+}
+
+2) Output and filenames
+-----------------------
+- extractor.base-directory = base folder for all downloads.
+- extractor.directory = subfolder pattern, usually a list.
+- extractor.filename = downloaded filename pattern.
+
+Windows-safe example:
+{
+  "extractor": {
+    "base-directory": "D:/Rips/gallery-dl/",
+    "directory": ["{category}", "{user[id]}"],
+    "filename": "{id}_{num}.{extension}",
+    "path-restrict": "windows"
+  }
+}
+
+3) Archive to skip re-downloads
+-------------------------------
+The archive stores downloaded item IDs and helps prevent duplicates.
+
+Example:
+{
+  "extractor": {
+    "archive": "~/gallery-dl/archive.sqlite3",
+    "archive-pragma": ["journal_mode=WAL", "synchronous=NORMAL"],
+    "skip": true
+  }
+}
+
+skip meanings:
+- true = skip existing/archive-known files.
+- false = overwrite.
+- "abort" = stop extractor after a skip.
+- "abort:5" = stop after 5 consecutive skips.
+
+4) Cookies and login
+--------------------
+For login-required sites, use cookies. extractor.cookies can be:
+- cookies.txt path,
+- name-value object,
+- browser profile list.
+
+Firefox browser cookies example:
+{
+  "extractor": {
+    "cookies": ["firefox"]
+  }
+}
+
+cookies.txt example:
+{
+  "extractor": {
+    "cookies": "D:/cookies/cookies.txt"
+  }
+}
+
+5) Rate-limit and network stability
+-----------------------------------
+Use sleep settings to reduce 429/rate-limit errors.
+
+Example:
+{
+  "extractor": {
+    "sleep-request": "1.0-2.0",
+    "sleep-429": "60-180",
+    "retries": 5,
+    "timeout": 30
+  }
+}
+
+6) Metadata and postprocessors
+------------------------------
+Save metadata with:
+{
+  "extractor": {
+    "postprocessors": [
+      {"name": "metadata", "mode": "json"}
+    ]
+  }
+}
+
+7) Site-specific settings
+-------------------------
+Global settings go under extractor. Site-specific settings go under extractor.<site>.
+
+Example:
+{
+  "extractor": {
+    "base-directory": "D:/Rips/gallery-dl/",
+    "archive": "D:/Rips/gallery-dl/archive.sqlite3",
+    "pixiv": {
+      "filename": "{id}_p{num}.{extension}",
+      "directory": ["Pixiv", "{user[id]}"]
+    },
+    "twitter": {
+      "text-tweets": true,
+      "postprocessors": ["content"]
+    }
+  }
+}
+
+8) How this GUI uses config
+---------------------------
+- Select/check config path in System.
+- Open/Create Config opens the file.
+- Download Composer creates jobs and reusable defaults without duplicate inputs.
+- If an input command already has --config, the GUI will not add another config option.
+- If an input command has no --config, the active config path is used when the file exists.
+
+9) Safety tips
+--------------
+- Backup your config before major edits.
+- Validate JSON after editing.
+- Use / in Windows paths to keep JSON readable.
+- Do not share configs containing sensitive tokens/cookies.
+"#;
+
+const GALLERY_DL_CONFIG_GUIDE_INDONESIAN_TEMPLATE: &str = r#"Panduan Config gallery-dl
+==========================
+
+Lokasi config aktif di GUI:
+__PATH_HINT__
+
+1) Fungsi config
+----------------
+Config gallery-dl adalah file JSON untuk menyimpan pengaturan default. Dengan config, user tidak perlu menulis opsi yang sama berulang-ulang di setiap command.
+
+Struktur dasar:
+{
+  "extractor": {
+    "base-directory": "~/gallery-dl/",
+    "directory": ["{category}", "{subcategory}", "{user[id]}"],
+    "filename": "{id}_{filename}.{extension}",
+    "archive": "~/gallery-dl/archive.sqlite3",
+    "skip": true
+  }
+}
+
+2) Output dan nama file
+-----------------------
+- extractor.base-directory = folder dasar semua hasil download.
+- extractor.directory = subfolder. Bisa berupa list, misalnya ["{category}", "{user[id]}"].
+- extractor.filename = pola nama file.
+
+Contoh aman Windows:
+{
+  "extractor": {
+    "base-directory": "D:/Rips/gallery-dl/",
+    "directory": ["{category}", "{user[id]}"],
+    "filename": "{id}_{num}.{extension}",
+    "path-restrict": "windows"
+  }
+}
+
+3) Archive untuk skip download ulang
+------------------------------------
+Archive menyimpan ID file yang pernah diunduh. Ini membantu mencegah download ulang.
+
+Contoh:
+{
+  "extractor": {
+    "archive": "~/gallery-dl/archive.sqlite3",
+    "archive-pragma": ["journal_mode=WAL", "synchronous=NORMAL"],
+    "skip": true
+  }
+}
+
+Makna skip:
+- true = skip file yang sudah ada atau sudah tercatat di archive.
+- false = overwrite.
+- "abort" = hentikan extractor saat menemukan skip.
+- "abort:5" = hentikan setelah 5 skip berturut-turut.
+
+4) Cookies dan login
+--------------------
+Untuk situs yang butuh login, gunakan cookies. Di config, extractor.cookies dapat berupa:
+- path cookies.txt,
+- object name-value,
+- list profil browser.
+
+Contoh cookies browser Firefox:
+{
+  "extractor": {
+    "cookies": ["firefox"]
+  }
+}
+
+Contoh cookies.txt:
+{
+  "extractor": {
+    "cookies": "D:/cookies/cookies.txt"
+  }
+}
+
+Catatan: kalau masih gagal login, pakai tombol Cookies browser di GUI atau command --cookies-from-browser untuk tes cepat.
+
+5) Rate-limit dan stabilisasi jaringan
+--------------------------------------
+Gunakan sleep agar lebih ramah server dan mengurangi error 429.
+
+Contoh:
+{
+  "extractor": {
+    "sleep-request": "1.0-2.0",
+    "sleep-429": "60-180",
+    "retries": 5,
+    "timeout": 30
+  }
+}
+
+6) Metadata dan postprocessor
+-----------------------------
+Untuk menyimpan metadata:
+{
+  "extractor": {
+    "postprocessors": [
+      {"name": "metadata", "mode": "json"}
+    ]
+  }
+}
+
+7) Setting khusus situs
+-----------------------
+Setting global diletakkan di extractor. Setting khusus situs diletakkan di extractor.<nama situs>.
+
+Contoh:
+{
+  "extractor": {
+    "base-directory": "D:/Rips/gallery-dl/",
+    "archive": "D:/Rips/gallery-dl/archive.sqlite3",
+    "pixiv": {
+      "filename": "{id}_p{num}.{extension}",
+      "directory": ["Pixiv", "{user[id]}"]
+    },
+    "twitter": {
+      "text-tweets": true,
+      "postprocessors": ["content"]
+    }
+  }
+}
+
+8) Cara pakai di GUI ini
+------------------------
+- Pilih/cek path config di panel Sistem.
+- Klik Buka/Buat Config untuk membuka file.
+- Klik Panduan/Buat Config untuk membuat template otomatis.
+- Jika command input sudah punya --config, GUI tidak akan menambahkan config lagi.
+- Jika command input tidak punya --config, GUI memakai config path aktif bila file config ada.
+
+9) Tips aman
+------------
+- Backup config sebelum edit besar.
+- Validasi JSON setelah edit.
+- Gunakan slash / untuk path Windows agar JSON lebih mudah dibaca.
+- Jangan simpan token/cookies sensitif di file yang akan dibagikan.
+"#;
+
+/// `SystemToolsMixin._gallery_dl_config_guide_text`.
+///
+/// `config_path` plays the role of `self.config_path`. When it is empty,
+/// `gallery-dl`'s detected config location (or the conventional home config
+/// location) is used, just like the Python `or detect_config_path() or ...`.
+pub fn gallery_dl_config_guide_text(indonesian: bool, config_path: &str) -> String {
+    let path_hint = gallery_dl_config_guide_path_hint(config_path);
+    let template = if indonesian {
+        GALLERY_DL_CONFIG_GUIDE_INDONESIAN_TEMPLATE
+    } else {
+        GALLERY_DL_CONFIG_GUIDE_EN_TEMPLATE
+    };
+    template.replace("__PATH_HINT__", &path_hint)
+}
+
+pub fn gallery_dl_config_guide_path_hint(config_path: &str) -> String {
+    if !config_path.is_empty() {
+        return config_path.to_owned();
+    }
+    if let Some(detected) = gdl_core::detect_config_path().filter(|path| !path.is_empty()) {
+        return detected;
+    }
+    let home = home_directory().unwrap_or_else(|| PathBuf::from("."));
+    home.join(".config")
+        .join("gallery-dl")
+        .join("config.json")
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn home_directory() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .or_else(|| {
+            let drive = std::env::var_os("HOMEDRIVE")?;
+            let directory = std::env::var_os("HOMEPATH")?;
+            let mut path = PathBuf::from(drive);
+            path.push(directory);
+            Some(path)
+        })
+}
+
 pub fn custom_site_keys_to_config(custom_text: &str) -> Map<String, Value> {
     let mut out = Map::new();
     for raw in custom_text.split([',', ';', '\n']) {
@@ -252,7 +573,13 @@ pub fn custom_site_keys_to_config(custom_text: &str) -> Map<String, Value> {
             .filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "_.-".contains(*c))
             .collect();
         if !key.is_empty() {
-            out.insert(key.clone(), json!({"directory":[key,"{subcategory}"],"filename":"{category}_{subcategory}_{id}_{num}.{extension}"}));
+            out.insert(
+                key.clone(),
+                json!({
+                    "directory": [key, "{subcategory}"],
+                    "filename": "{category}_{subcategory}_{id}_{num}.{extension}",
+                }),
+            );
         }
     }
     out
@@ -262,6 +589,27 @@ pub fn custom_site_keys_to_config(custom_text: &str) -> Map<String, Value> {
 /// copied verbatim from `system_tools.py`).
 pub fn gallery_dl_site_preset_definitions() -> Vec<Value> {
     serde_json::from_str(include_str!("site_presets.json")).unwrap_or_default()
+}
+
+fn py_truthy(value: Option<&Value>) -> bool {
+    match value {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => false,
+        Some(Value::Bool(true)) => true,
+        Some(Value::String(text)) => !text.is_empty(),
+        Some(Value::Array(items)) => !items.is_empty(),
+        Some(Value::Object(entries)) => !entries.is_empty(),
+        Some(Value::Number(number)) => {
+            if let Some(value) = number.as_i64() {
+                value != 0
+            } else if let Some(value) = number.as_u64() {
+                value != 0
+            } else if let Some(value) = number.as_f64() {
+                value != 0.0
+            } else {
+                true
+            }
+        }
+    }
 }
 
 pub fn selected_site_presets_to_config(
@@ -276,14 +624,22 @@ pub fn selected_site_presets_to_config(
         let normalized = key.trim().to_lowercase();
         let Some(item) = definitions
             .iter()
-            .find(|item| item["key"].as_str() == Some(&normalized))
+            .find(|item| item.get("key").and_then(Value::as_str) == Some(normalized.as_str()))
         else {
             continue;
         };
         let mut block = Map::new();
+        if py_truthy(item.get("directory"))
+            && let Some(directory) = item.get("directory")
+        {
+            block.insert("directory".to_owned(), directory.clone());
+        }
+        if py_truthy(item.get("filename"))
+            && let Some(filename) = item.get("filename")
+        {
+            block.insert("filename".to_owned(), filename.clone());
+        }
         for name in [
-            "directory",
-            "filename",
             "sleep-request",
             "sleep-429",
             "browser",
@@ -292,16 +648,16 @@ pub fn selected_site_presets_to_config(
             "abort",
             "terminate",
         ] {
-            if let Some(value) = item
-                .get(name)
-                .filter(|value| !value.is_null() && *value != false && *value != "")
+            if py_truthy(item.get(name))
+                && let Some(value) = item.get(name)
             {
                 block.insert(name.to_owned(), value.clone());
             }
         }
-        if site_cookies && item["cookies"] == true {
-            if !cookies_file.trim().is_empty() {
-                block.insert("cookies".into(), json!(cookies_file.trim()));
+        if site_cookies && py_truthy(item.get("cookies")) {
+            let cookies_file = cookies_file.trim();
+            if !cookies_file.is_empty() {
+                block.insert("cookies".into(), json!(cookies_file));
             } else {
                 let browser = cookies_mode.trim().to_lowercase();
                 if !browser.is_empty() && browser != "none" && browser != "tidak ada" {
@@ -309,11 +665,110 @@ pub fn selected_site_presets_to_config(
                 }
             }
         }
-        if let Some(key) = item["key"].as_str() {
+        if !block.is_empty()
+            && let Some(key) = item.get("key").and_then(Value::as_str)
+        {
             out.insert(key.to_owned(), Value::Object(block));
         }
     }
     out
+}
+
+const CONFIG_SITE_PRESET_HELP_EN_TEMPLATE: &str = r#"Site / Extractor Presets
+========================
+
+gallery-dl config can contain global settings and site-specific settings:
+
+{
+  "extractor": {
+    "base-directory": "D:/Rips/gallery-dl/",
+    "filename": "{id}_{num}.{extension}",
+    "pixiv": {
+      "directory": ["Pixiv", "{user[id]}"],
+      "filename": "{id}_p{num}.{extension}"
+    }
+  }
+}
+
+Available presets in this dialog:
+__GROUPED__
+
+Notes:
+- One perfect keyword pattern cannot be forced for every site because each extractor exposes different metadata keys.
+- These presets use broadly safe patterns. If folders/files need tuning, inspect keywords with:
+  gallery-dl -K URL
+  gallery-dl -E URL
+- To list every extractor supported by your local gallery-dl version:
+  gallery-dl --list-extractors
+- If a site is missing here, add its category in the Custom field, for example: flickr, pixiv, kemono, coomer, danbooru.
+- Category is the lowercase site name. Subcategory overrides can be added manually with extractor.<category>.<subcategory> when needed.
+"#;
+
+const CONFIG_SITE_PRESET_HELP_INDONESIAN_TEMPLATE: &str = r#"Preset Situs / Extractor
+=========================
+
+Config gallery-dl bisa punya setting global dan setting khusus situs:
+
+{
+  "extractor": {
+    "base-directory": "D:/Rips/gallery-dl/",
+    "filename": "{id}_{num}.{extension}",
+    "pixiv": {
+      "directory": ["Pixiv", "{user[id]}"],
+      "filename": "{id}_p{num}.{extension}"
+    }
+  }
+}
+
+Preset yang tersedia di dialog ini:
+__GROUPED__
+
+Catatan penting:
+- Tidak mungkin memaksa satu pola keyword sempurna untuk semua situs karena tiap extractor punya keyword berbeda.
+- Preset ini memakai pola aman yang umum. Kalau nama folder/file masih kurang pas, cek keyword situs memakai command:
+  gallery-dl -K URL
+  gallery-dl -E URL
+- Untuk melihat semua extractor yang didukung versi gallery-dl lokal:
+  gallery-dl --list-extractors
+- Jika situs belum ada di daftar, masukkan category di kolom Custom. Contoh: flickr, pixiv, kemono, coomer, danbooru.
+- Category adalah nama lowercase situs. Subcategory bisa diatur manual dengan struktur extractor.<category>.<subcategory> jika perlu.
+"#;
+
+pub fn config_site_preset_help_text(indonesian: bool) -> String {
+    let definitions = gallery_dl_site_preset_definitions();
+    let mut by_group: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for item in &definitions {
+        let group = item
+            .get("group")
+            .and_then(Value::as_str)
+            .unwrap_or("Other")
+            .to_owned();
+        let name = item
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let key = item
+            .get("key")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        by_group
+            .entry(group)
+            .or_default()
+            .push(format!("{name} ({key})"));
+    }
+    let grouped = by_group
+        .into_iter()
+        .map(|(group, names)| format!("- {group}: {}", names.join(", ")))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let template = if indonesian {
+        CONFIG_SITE_PRESET_HELP_INDONESIAN_TEMPLATE
+    } else {
+        CONFIG_SITE_PRESET_HELP_EN_TEMPLATE
+    };
+    template.replace("__GROUPED__", &grouped)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -332,54 +787,53 @@ pub fn build_gallery_dl_config_template(
     filename: &str,
     directory_text: &str,
     skip_value: &str,
+    site_presets: Option<&[String]>,
+    site_cookies: bool,
+    custom_sites: &str,
 ) -> Value {
     let mut extractor = Map::new();
-    let put = |map: &mut Map<String, Value>, key: &str, value: &str| {
-        if !value.trim().is_empty() {
-            map.insert(key.into(), json!(value.trim()));
-        }
-    };
-    put(&mut extractor, "base-directory", base_dir);
-    let dirs: Vec<_> = directory_text
+    if !base_dir.trim().is_empty() {
+        extractor.insert("base-directory".into(), json!(base_dir.trim()));
+    }
+    let directory_parts = directory_text
         .split([',', ';'])
         .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .collect();
-    if !dirs.is_empty() {
-        extractor.insert("directory".into(), json!(dirs));
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>();
+    if !directory_parts.is_empty() {
+        extractor.insert("directory".into(), json!(directory_parts));
     }
-    put(&mut extractor, "filename", filename);
+    if !filename.trim().is_empty() {
+        extractor.insert("filename".into(), json!(filename.trim()));
+    }
     if archive_enabled && !archive_path.trim().is_empty() {
-        put(&mut extractor, "archive", archive_path);
+        extractor.insert("archive".into(), json!(archive_path.trim()));
         extractor.insert(
             "archive-pragma".into(),
             json!(["journal_mode=WAL", "synchronous=NORMAL"]),
         );
     }
-    match skip_value {
-        "true" => {
-            extractor.insert("skip".into(), json!(true));
-        }
-        "false" => {
-            extractor.insert("skip".into(), json!(false));
-        }
-        v if !v.is_empty() => {
-            extractor.insert("skip".into(), json!(v));
-        }
-        _ => {}
+    if skip_value == "true" {
+        extractor.insert("skip".into(), json!(true));
+    } else if skip_value == "false" {
+        extractor.insert("skip".into(), json!(false));
+    } else if !skip_value.is_empty() {
+        extractor.insert("skip".into(), json!(skip_value));
     }
     if !cookies_file.trim().is_empty() {
-        put(&mut extractor, "cookies", cookies_file);
-    } else if !cookies_mode.trim().is_empty()
-        && !["none", "tidak ada"].contains(&cookies_mode.trim().to_lowercase().as_str())
-    {
-        extractor.insert(
-            "cookies".into(),
-            json!([cookies_mode.trim().to_lowercase()]),
-        );
+        extractor.insert("cookies".into(), json!(cookies_file.trim()));
+    } else {
+        let browser = cookies_mode.trim().to_lowercase();
+        if !browser.is_empty() && !["none", "tidak ada"].contains(&browser.as_str()) {
+            extractor.insert("cookies".into(), json!([browser]));
+        }
     }
-    put(&mut extractor, "sleep-request", sleep_request);
-    put(&mut extractor, "sleep-429", sleep_429);
+    if !sleep_request.trim().is_empty() {
+        extractor.insert("sleep-request".into(), json!(sleep_request.trim()));
+    }
+    if !sleep_429.trim().is_empty() {
+        extractor.insert("sleep-429".into(), json!(sleep_429.trim()));
+    }
     if retries > 0 {
         extractor.insert("retries".into(), json!(retries));
     }
@@ -392,11 +846,43 @@ pub fn build_gallery_dl_config_template(
     if metadata_json {
         extractor.insert(
             "postprocessors".into(),
-            json!([{"name":"metadata","mode":"json"}]),
+            json!([{"name": "metadata", "mode": "json"}]),
         );
     }
-    extractor.insert("keywords-default".into(), json!("unknown"));
-    json!({"extractor":extractor})
+    // Make site presets more tolerant of missing metadata keys.
+    if !extractor.contains_key("keywords-default") {
+        extractor.insert("keywords-default".into(), json!("unknown"));
+    }
+    let selected_site_presets = match site_presets {
+        Some(site_presets) => site_presets,
+        None => &[],
+    };
+    let mut site_blocks = selected_site_presets_to_config(
+        selected_site_presets,
+        site_cookies,
+        cookies_mode,
+        cookies_file,
+    );
+    for (key, block) in custom_site_keys_to_config(custom_sites) {
+        site_blocks.insert(key, block);
+    }
+    for (key, block) in site_blocks {
+        if matches!(extractor.get(&key), Some(Value::Object(_))) {
+            let mut merged_block = match extractor.get(&key) {
+                Some(Value::Object(existing)) => existing.clone(),
+                _ => Map::new(),
+            };
+            if let Value::Object(block) = block {
+                for (name, value) in block {
+                    merged_block.insert(name, value);
+                }
+            }
+            extractor.insert(key, Value::Object(merged_block));
+        } else {
+            extractor.insert(key, block);
+        }
+    }
+    json!({"extractor": extractor})
 }
 
 pub fn duplicate_json_keys(text: &str) -> Result<BTreeSet<String>, String> {
@@ -443,6 +929,82 @@ pub fn duplicate_json_keys(text: &str) -> Result<BTreeSet<String>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const PYTHON_DUMMY_PREAMBLE: &str = r#"
+import json
+import sys
+
+sys.path.insert(0, sys.argv[1])
+from gallery_dl_app.system_tools import SystemToolsMixin
+
+
+class Dummy(SystemToolsMixin):
+    def __init__(self, payload):
+        self.payload = payload
+        self.config_path = payload.get("config_path", "")
+
+    def _ui_is_indonesian(self):
+        return bool(self.payload.get("indonesian", False))
+
+
+payload = json.loads(sys.argv[2])
+d = Dummy(payload)
+"#;
+
+    fn python_original(call: &str, payload: Value) -> Option<Value> {
+        let python_available = Command::new("python")
+            .args(["-I", "-c", "import PySide6.QtCore, PySide6.QtWidgets"])
+            .output()
+            .is_ok_and(|output| output.status.success());
+        if !python_available {
+            return None;
+        }
+
+        let root = match Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../..")
+            .canonicalize()
+        {
+            Ok(root) => root,
+            Err(error) => panic!("failed to locate repository root: {error}"),
+        };
+        let script = format!(
+            "{PYTHON_DUMMY_PREAMBLE}\nresult = {call}\nprint(json.dumps(result, ensure_ascii=False))\n"
+        );
+        let output = match Command::new("python")
+            .args(["-I", "-c", script.as_str()])
+            .arg(root)
+            .arg(payload.to_string())
+            .env("PYTHONIOENCODING", "utf-8")
+            .output()
+        {
+            Ok(output) => output,
+            Err(error) => panic!("failed to run original Python: {error}"),
+        };
+        if !output.status.success() {
+            panic!(
+                "original Python failed: {}\nstderr:\n{}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr),
+            );
+        }
+        match serde_json::from_slice::<Value>(&output.stdout) {
+            Ok(value) => Some(value),
+            Err(error) => panic!(
+                "original Python did not return JSON: {error}\nstdout:\n{}\nstderr:\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr),
+            ),
+        }
+    }
+
+    fn json_string(value: Option<Value>) -> Option<String> {
+        match value {
+            Some(Value::String(text)) => Some(text),
+            Some(other) => panic!("expected Python JSON string, got {other}"),
+            None => None,
+        }
+    }
+
     #[test]
     fn version_format() {
         assert!(is_gallery_dl_version_output("gallery-dl 1.28.0"));
@@ -484,5 +1046,182 @@ mod tests {
         let session = session_data("https://example.test", "gallery-dl", None, ".");
         assert!(validate_session_data(&session).is_ok());
         assert!(check_version("definitely-not-a-real-gallery-dl").is_err());
+    }
+
+    #[test]
+    fn gallery_dl_config_guide_text_matches_python_verbatim() {
+        let config_path = "D:/Config/gallery-dl/config.json";
+        for indonesian in [false, true] {
+            let payload = json!({
+                "indonesian": indonesian,
+                "config_path": config_path,
+            });
+            let Some(expected) = json_string(python_original(
+                "d._gallery_dl_config_guide_text()",
+                payload,
+            )) else {
+                return;
+            };
+            let actual = gallery_dl_config_guide_text(indonesian, config_path);
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
+    fn gallery_dl_config_guide_text_resolves_empty_config_path_like_python() {
+        let payload = json!({
+            "indonesian": false,
+            "config_path": "",
+        });
+        let Some(expected) = json_string(python_original(
+            "d._gallery_dl_config_guide_text()",
+            payload,
+        )) else {
+            return;
+        };
+        let actual = gallery_dl_config_guide_text(false, "");
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn config_site_preset_help_text_matches_python_verbatim() {
+        for indonesian in [false, true] {
+            let payload = json!({"indonesian": indonesian});
+            let Some(expected) = json_string(python_original(
+                "d._config_site_preset_help_text()",
+                payload,
+            )) else {
+                return;
+            };
+            let actual = config_site_preset_help_text(indonesian);
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
+    fn custom_site_keys_to_config_matches_python_verbatim() {
+        let custom_text =
+            " Foo!, BAR; pixiv\nfoo.Bar foo_bar Foo-Bar foo-Bar,, Foo!\nÜnicode Foo! ";
+        let payload = json!({"custom_text": custom_text});
+        let Some(expected) = python_original(
+            "d._custom_site_keys_to_config(payload['custom_text'])",
+            payload,
+        ) else {
+            return;
+        };
+        let actual = Value::Object(custom_site_keys_to_config(custom_text));
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn selected_site_presets_to_config_matches_python_verbatim() {
+        let scenarios = [
+            json!({
+                "selected_keys": ["Pixiv", " fanbox ", "HYPNOHUB", "missing", "pixiv"],
+                "site_cookies": true,
+                "cookies_mode": " Firefox ",
+                "cookies_file": "",
+            }),
+            json!({
+                "selected_keys": ["fanbox", "pixiv", "hypnohub"],
+                "site_cookies": true,
+                "cookies_mode": "chrome",
+                "cookies_file": " D:/cookies/cookies.txt ",
+            }),
+            json!({
+                "selected_keys": ["pixiv", "fanbox"],
+                "site_cookies": false,
+                "cookies_mode": "firefox",
+                "cookies_file": "",
+            }),
+            json!({
+                "selected_keys": ["fanbox"],
+                "site_cookies": true,
+                "cookies_mode": " Tidak Ada ",
+                "cookies_file": "",
+            }),
+        ];
+        for payload in scenarios {
+            let selected_keys = match payload["selected_keys"].as_array() {
+                Some(values) => values
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>(),
+                None => Vec::new(),
+            };
+            let site_cookies = payload["site_cookies"].as_bool().unwrap_or(false);
+            let cookies_mode = payload["cookies_mode"].as_str().unwrap_or_default();
+            let cookies_file = payload["cookies_file"].as_str().unwrap_or_default();
+            let Some(expected) = python_original(
+                "d._selected_site_presets_to_config(payload['selected_keys'], payload['site_cookies'], payload['cookies_mode'], payload['cookies_file'])",
+                payload.clone(),
+            ) else {
+                return;
+            };
+            let actual = Value::Object(selected_site_presets_to_config(
+                &selected_keys,
+                site_cookies,
+                cookies_mode,
+                cookies_file,
+            ));
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
+    fn build_gallery_dl_config_template_matches_python_verbatim() {
+        let site_presets = vec![
+            "pixiv".to_owned(),
+            "fanbox".to_owned(),
+            "hypnohub".to_owned(),
+            "pixiv".to_owned(),
+            "missing".to_owned(),
+        ];
+        let payload = json!({
+            "base_dir": " D:/Rips/gallery-dl/ ",
+            "archive_enabled": true,
+            "archive_path": " D:/Rips/gallery-dl/archive.sqlite3 ",
+            "cookies_mode": " Firefox ",
+            "cookies_file": "",
+            "sleep_request": "1.0-2.0",
+            "sleep_429": "60-180",
+            "retries": 5,
+            "timeout": 30,
+            "windows_safe": true,
+            "metadata_json": true,
+            "filename": " {id}_{num}.{extension} ",
+            "directory_text": " {category} ; {subcategory};{user[id]} ",
+            "skip_value": "abort:5",
+            "site_presets": site_presets,
+            "site_cookies": true,
+            "custom_sites": "foo; Foo!\nkemono;pixiv",
+        });
+        let Some(expected) = python_original(
+            "d._build_gallery_dl_config_template(\n    payload['base_dir'], payload['archive_enabled'], payload['archive_path'],\n    payload['cookies_mode'], payload['cookies_file'], payload['sleep_request'], payload['sleep_429'],\n    payload['retries'], payload['timeout'], payload['windows_safe'], payload['metadata_json'],\n    payload['filename'], payload['directory_text'], payload['skip_value'],\n    payload['site_presets'], payload['site_cookies'], payload['custom_sites']\n)",
+            payload,
+        ) else {
+            return;
+        };
+        let actual = build_gallery_dl_config_template(
+            " D:/Rips/gallery-dl/ ",
+            true,
+            " D:/Rips/gallery-dl/archive.sqlite3 ",
+            " Firefox ",
+            "",
+            "1.0-2.0",
+            "60-180",
+            5,
+            30,
+            true,
+            true,
+            " {id}_{num}.{extension} ",
+            " {category} ; {subcategory};{user[id]} ",
+            "abort:5",
+            Some(&site_presets),
+            true,
+            "foo; Foo!\nkemono;pixiv",
+        );
+        assert_eq!(actual, expected);
     }
 }
