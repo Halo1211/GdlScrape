@@ -63,6 +63,15 @@ use gdl_core::{
     split_command,
 };
 
+/// Sort queue jobs using the same tuple ordering as the Python queue actions.
+pub fn do_sort(jobs: &mut [DownloadJob], by_tag: bool) {
+    if by_tag {
+        jobs.sort_by(|a, b| (&a.tag, &a.service, &a.url).cmp(&(&b.tag, &b.service, &b.url)));
+    } else {
+        jobs.sort_by(|a, b| (&a.service, &a.tag, &a.url).cmp(&(&b.service, &b.tag, &b.url)));
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Legacy Command Builder: preset / cookie combo labels
 // ---------------------------------------------------------------------------

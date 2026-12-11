@@ -1,0 +1,763 @@
+[
+  {
+    "key": "pixiv",
+    "name": "Pixiv",
+    "group": "Art",
+    "directory": [
+      "Pixiv",
+      "{subcategory}",
+      "{user[id]}"
+    ],
+    "filename": "{id}_p{num}.{extension}",
+    "note": "Ilustrasi, user, bookmarks, ugoira. Gunakan cookies/login jika konten privat."
+  },
+  {
+    "key": "fanbox",
+    "name": "Pixiv Fanbox",
+    "group": "Creator",
+    "directory": [
+      "Fanbox",
+      "{creator[id]}",
+      "{id}"
+    ],
+    "filename": "{id}_{num}.{extension}",
+    "cookies": true,
+    "browser": "firefox",
+    "note": "Biasanya butuh cookies akun."
+  },
+  {
+    "key": "kemono",
+    "name": "Kemono",
+    "group": "Creator",
+    "directory": [
+      "Kemono",
+      "{service}",
+      "{user}"
+    ],
+    "filename": "{id}_{num}.{extension}",
+    "cookies": true,
+    "note": "Creator posts. Jika perlu login, pakai cookies."
+  },
+  {
+    "key": "coomer",
+    "name": "Coomer",
+    "group": "Creator",
+    "directory": [
+      "Coomer",
+      "{service}",
+      "{user}"
+    ],
+    "filename": "{id}_{num}.{extension}",
+    "cookies": true,
+    "note": "Creator posts. Jika perlu login, pakai cookies."
+  },
+  {
+    "key": "patreon",
+    "name": "Patreon",
+    "group": "Creator",
+    "directory": [
+      "Patreon",
+      "{user[name]}",
+      "{id}"
+    ],
+    "filename": "{id}_{num}.{extension}",
+    "cookies": true,
+    "browser": "chrome",
+    "note": "Sering butuh cookies dan browser headers."
+  },
+  {
+    "key": "gumroad",
+    "name": "Gumroad",
+    "group": "Creator",
+    "directory": [
+      "Gumroad",
+      "{user}",
+      "{id}"
+    ],
+    "filename": "{id}_{num}.{extension}",
+    "cookies": true,
+    "note": "Produk/konten kreator, cookies bila perlu."
+  },
+  {
+    "key": "fantia",
+    "name": "Fantia",
+    "group": "Creator",
+    "directory": [
+      "Fantia",
+      "{fanclub[id]}",
+      "{id}"
+    ],
+    "filename": "{id}_{num}.{extension}",
+    "cookies": true,
+    "note": "Konten kreator, cookies sering diperlukan."
+  },
+  {
+    "key": "ci-en",
+    "name": "Ci-en",
+    "group": "Creator",
+    "directory": [
+      "Ci-en",
+      "{creator[id]}",
+      "{id}"
+    ],
+    "filename": "{id}_{num}.{extension}",
+    "cookies": true,
+    "note": "Konten kreator Jepang."
+  },
+  {
+    "key": "flickr",
+    "name": "Flickr",
+    "group": "Photo",
+    "directory": [
+      "Flickr",
+      "{user[username]}",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{title}.{extension}",
+    "sleep-request": "1.0-2.0",
+    "note": "Foto, album, favorites, galleries."
+  },
+  {
+    "key": "500px",
+    "name": "500px",
+    "group": "Photo",
+    "directory": [
+      "500px",
+      "{user[username]}",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{title}.{extension}",
+    "note": "Foto, galleries, profiles."
+  },
+  {
+    "key": "deviantart",
+    "name": "DeviantArt",
+    "group": "Art",
+    "directory": [
+      "DeviantArt",
+      "{author[username]}",
+      "{subcategory}"
+    ],
+    "filename": "{index}_{title}.{extension}",
+    "cookies": true,
+    "note": "OAuth/cookies bisa diperlukan untuk private/favorites."
+  },
+  {
+    "key": "artstation",
+    "name": "ArtStation",
+    "group": "Art",
+    "directory": [
+      "ArtStation",
+      "{user[username]}",
+      "{title}"
+    ],
+    "filename": "{id}_{num}.{extension}",
+    "browser": "firefox",
+    "note": "Artwork, albums, likes, search."
+  },
+  {
+    "key": "behance",
+    "name": "Behance",
+    "group": "Art",
+    "directory": [
+      "Behance",
+      "{user[username]}",
+      "{title}"
+    ],
+    "filename": "{id}_{num}.{extension}",
+    "sleep-request": "2.0-4.0",
+    "browser": "firefox",
+    "note": "Project/galleries, butuh jeda lebih sopan."
+  },
+  {
+    "key": "newgrounds",
+    "name": "Newgrounds",
+    "group": "Art",
+    "directory": [
+      "Newgrounds",
+      "{user[name]}",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{title}.{extension}",
+    "sleep-request": "0.5-1.5",
+    "cookies": true,
+    "note": "Art/media, login/cookies untuk konten tertentu."
+  },
+  {
+    "key": "nijie",
+    "name": "Nijie",
+    "group": "Art",
+    "directory": [
+      "Nijie",
+      "{user[id]}",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{num}.{extension}",
+    "sleep-request": "2.0-4.0",
+    "cookies": true,
+    "note": "Umumnya butuh login/cookies."
+  },
+  {
+    "key": "twitter",
+    "name": "Twitter / X",
+    "group": "Social",
+    "directory": [
+      "Twitter",
+      "{user[name]}",
+      "{subcategory}"
+    ],
+    "filename": "{tweet_id}_{num}.{extension}",
+    "cookies": true,
+    "browser": "firefox",
+    "note": "Posts/media. Cookies membantu untuk rate-limit/login."
+  },
+  {
+    "key": "instagram",
+    "name": "Instagram",
+    "group": "Social",
+    "directory": [
+      "Instagram",
+      "{username}",
+      "{subcategory}"
+    ],
+    "filename": "{shortcode}_{num}.{extension}",
+    "sleep-request": "6.0-12.0",
+    "cookies": true,
+    "user-agent": "browser",
+    "note": "Perlu jeda tinggi dan cookies untuk stabil."
+  },
+  {
+    "key": "reddit",
+    "name": "Reddit",
+    "group": "Social",
+    "directory": [
+      "Reddit",
+      "{subreddit}",
+      "{author}"
+    ],
+    "filename": "{id}_{num}.{extension}",
+    "note": "Subreddit, users, posts. Bisa spawn child extractors."
+  },
+  {
+    "key": "tumblr",
+    "name": "Tumblr",
+    "group": "Social",
+    "directory": [
+      "Tumblr",
+      "{blog_name}",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{num}.{extension}",
+    "cookies": true,
+    "note": "Blog/posts/media."
+  },
+  {
+    "key": "bluesky",
+    "name": "Bluesky",
+    "group": "Social",
+    "directory": [
+      "Bluesky",
+      "{user[handle]}",
+      "{subcategory}"
+    ],
+    "filename": "{post_id}_{num}.{extension}",
+    "cookies": true,
+    "note": "Posts, feeds, bookmarks, profiles."
+  },
+  {
+    "key": "mastodon",
+    "name": "Mastodon",
+    "group": "Social",
+    "directory": [
+      "Mastodon",
+      "{instance}",
+      "{account[acct]}"
+    ],
+    "filename": "{id}_{num}.{extension}",
+    "cookies": true,
+    "note": "Instances seperti mastodon.social, pawoo, baraag."
+  },
+  {
+    "key": "discord",
+    "name": "Discord",
+    "group": "Social",
+    "directory": [
+      "Discord",
+      "{guild[name]}",
+      "{channel[name]}"
+    ],
+    "filename": "{id}_{num}.{extension}",
+    "cookies": true,
+    "note": "Channel/DM/messages, biasanya perlu auth/cookies/token sesuai docs."
+  },
+  {
+    "key": "danbooru",
+    "name": "Danbooru",
+    "group": "Booru",
+    "directory": [
+      "Danbooru",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{md5}.{extension}",
+    "cookies": true,
+    "note": "Booru/tag search. API key bisa dipakai."
+  },
+  {
+    "key": "gelbooru",
+    "name": "Gelbooru",
+    "group": "Booru",
+    "directory": [
+      "Gelbooru",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{md5}.{extension}",
+    "cookies": true,
+    "note": "Tag search/posts. Cookies untuk beberapa filter."
+  },
+  {
+    "key": "yandere",
+    "name": "Yande.re",
+    "group": "Booru",
+    "directory": [
+      "Yandere",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{md5}.{extension}",
+    "note": "Posts/pools/tag search."
+  },
+  {
+    "key": "konachan",
+    "name": "Konachan",
+    "group": "Booru",
+    "directory": [
+      "Konachan",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{md5}.{extension}",
+    "note": "Posts/pools/tag search."
+  },
+  {
+    "key": "safebooru",
+    "name": "Safebooru",
+    "group": "Booru",
+    "directory": [
+      "Safebooru",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{md5}.{extension}",
+    "note": "Posts/tag search."
+  },
+  {
+    "key": "rule34",
+    "name": "Rule34",
+    "group": "Booru",
+    "directory": [
+      "Rule34",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{md5}.{extension}",
+    "sleep-request": "1.0-2.0",
+    "cookies": true,
+    "note": "Posts/tag search. Cookies untuk beberapa kebutuhan."
+  },
+  {
+    "key": "e621",
+    "name": "E621",
+    "group": "Booru",
+    "directory": [
+      "E621",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{md5}.{extension}",
+    "cookies": true,
+    "note": "API key/cookies bisa diperlukan."
+  },
+  {
+    "key": "sankaku",
+    "name": "Sankaku",
+    "group": "Booru",
+    "directory": [
+      "Sankaku",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{md5}.{extension}",
+    "cookies": true,
+    "note": "Login/cookies sering diperlukan."
+  },
+  {
+    "key": "zerochan",
+    "name": "Zerochan",
+    "group": "Booru",
+    "directory": [
+      "Zerochan",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{title}.{extension}",
+    "cookies": true,
+    "note": "Tag/search/user."
+  },
+  {
+    "key": "mangadex",
+    "name": "MangaDex",
+    "group": "Manga",
+    "directory": [
+      "MangaDex",
+      "{manga}",
+      "c{chapter}"
+    ],
+    "filename": "{page:>03}.{extension}",
+    "cookies": true,
+    "note": "Manga/chapters, login untuk beberapa fitur."
+  },
+  {
+    "key": "nhentai",
+    "name": "nhentai",
+    "group": "Manga",
+    "directory": [
+      "nhentai",
+      "{gallery_id}",
+      "{title}"
+    ],
+    "filename": "{num:>03}.{extension}",
+    "note": "Galleries."
+  },
+  {
+    "key": "webtoons",
+    "name": "Webtoons",
+    "group": "Manga",
+    "directory": [
+      "Webtoons",
+      "{comic}",
+      "{episode}"
+    ],
+    "filename": "{num:>03}.{extension}",
+    "sleep-request": "0.5-1.5",
+    "note": "Episodes/chapters."
+  },
+  {
+    "key": "bunkr",
+    "name": "Bunkr",
+    "group": "Albums",
+    "directory": [
+      "Bunkr",
+      "{album[id]}"
+    ],
+    "filename": "{id}_{filename}.{extension}",
+    "note": "Albums/media files."
+  },
+  {
+    "key": "cyberdrop",
+    "name": "Cyberdrop",
+    "group": "Albums",
+    "directory": [
+      "Cyberdrop",
+      "{album[id]}"
+    ],
+    "filename": "{id}_{filename}.{extension}",
+    "note": "Albums/media files."
+  },
+  {
+    "key": "imgur",
+    "name": "Imgur",
+    "group": "Albums",
+    "directory": [
+      "Imgur",
+      "{album[id]}"
+    ],
+    "filename": "{id}_{num}.{extension}",
+    "note": "Albums/images."
+  },
+  {
+    "key": "postimages",
+    "name": "Postimages",
+    "group": "Image Host",
+    "directory": [
+      "Postimages",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{filename}.{extension}",
+    "note": "Galleries/images."
+  },
+  {
+    "key": "imagefap",
+    "name": "ImageFap",
+    "group": "Albums",
+    "directory": [
+      "ImageFap",
+      "{gallery_id}"
+    ],
+    "filename": "{id}_{num}.{extension}",
+    "sleep-request": "2.0-4.0",
+    "note": "Galleries."
+  },
+  {
+    "key": "hypnohub",
+    "name": "HypnoHub",
+    "group": "Booru",
+    "directory": [
+      "HypnoHub",
+      "{subcategory}",
+      "{search_tags|pool|favorite_id|id}"
+    ],
+    "filename": "{id}_{md5}.{extension}",
+    "sleep-request": "2.0-5.0",
+    "sleep-429": "120-600",
+    "cookies": true,
+    "special": "gelbooru_v02",
+    "note": "Gelbooru 0.2 style site. Pakai jeda lebih pelan, tags blacklist/whitelist, archive, dan cookies bila perlu."
+  },
+  {
+    "key": "paheal",
+    "name": "Rule34 Paheal",
+    "group": "Booru",
+    "directory": [
+      "Rule34-Paheal",
+      "{subcategory}",
+      "{search_tags|id}"
+    ],
+    "filename": "{id}_{filename}.{extension}",
+    "sleep-request": "2.0-4.0",
+    "cookies": true,
+    "note": "rule34.paheal.net. Category config: paheal."
+  },
+  {
+    "key": "rule34us",
+    "name": "Rule34.us",
+    "group": "Booru",
+    "directory": [
+      "Rule34.us",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{md5}.{extension}",
+    "sleep-request": "2.0-4.0",
+    "cookies": true,
+    "note": "Rule34.us posts/tag search."
+  },
+  {
+    "key": "rule34xyz",
+    "name": "Rule34.xyz",
+    "group": "Booru",
+    "directory": [
+      "Rule34.xyz",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{num}.{extension}",
+    "sleep-request": "2.0-4.0",
+    "cookies": true,
+    "note": "Playlist/posts/tag search."
+  },
+  {
+    "key": "rule34vault",
+    "name": "R34 Vault",
+    "group": "Booru",
+    "directory": [
+      "R34-Vault",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{num}.{extension}",
+    "sleep-request": "2.0-4.0",
+    "cookies": true,
+    "note": "Playlists, posts, tag search."
+  },
+  {
+    "key": "realbooru",
+    "name": "Realbooru",
+    "group": "Booru",
+    "directory": [
+      "Realbooru",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{md5}.{extension}",
+    "sleep-request": "1.5-3.5",
+    "cookies": true,
+    "note": "Favorites, pools, posts, tag search."
+  },
+  {
+    "key": "scatbooru",
+    "name": "Scatbooru",
+    "group": "Booru",
+    "directory": [
+      "Scatbooru",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{md5}.{extension}",
+    "sleep-request": "1.5-3.5",
+    "cookies": true,
+    "note": "Favorites, posts, tag search."
+  },
+  {
+    "key": "sizebooru",
+    "name": "SizeBooru",
+    "group": "Booru",
+    "directory": [
+      "SizeBooru",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{md5}.{extension}",
+    "sleep-request": "1.5-3.5",
+    "cookies": true,
+    "note": "Favorites, galleries, posts, tag search, user uploads."
+  },
+  {
+    "key": "twibooru",
+    "name": "Twibooru",
+    "group": "Booru",
+    "directory": [
+      "Twibooru",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{md5}.{extension}",
+    "sleep-request": "1.0-2.5",
+    "note": "Galleries, posts, search results."
+  },
+  {
+    "key": "tbib",
+    "name": "The Big ImageBoard",
+    "group": "Booru",
+    "directory": [
+      "TBIB",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{md5}.{extension}",
+    "sleep-request": "1.5-3.5",
+    "cookies": true,
+    "note": "Gelbooru style, favorites, pools, posts, tag search."
+  },
+  {
+    "key": "xbooru",
+    "name": "XBooru",
+    "group": "Booru",
+    "directory": [
+      "XBooru",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{md5}.{extension}",
+    "sleep-request": "2.0-5.0",
+    "sleep-429": "120-600",
+    "cookies": true,
+    "special": "gelbooru_v02",
+    "note": "Gelbooru 0.2 style. Pakai jeda dan archive untuk batch besar."
+  },
+  {
+    "key": "atfbooru",
+    "name": "ATFBooru",
+    "group": "Booru",
+    "directory": [
+      "ATFBooru",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{md5}.{extension}",
+    "cookies": true,
+    "note": "Danbooru instance. API/cookies bisa membantu."
+  },
+  {
+    "key": "aibooru",
+    "name": "AIBooru",
+    "group": "Booru",
+    "directory": [
+      "AIBooru",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{md5}.{extension}",
+    "cookies": true,
+    "note": "Danbooru instance."
+  },
+  {
+    "key": "booruvar",
+    "name": "Booruvar",
+    "group": "Booru",
+    "directory": [
+      "Booruvar",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{md5}.{extension}",
+    "cookies": true,
+    "note": "Danbooru instance."
+  },
+  {
+    "key": "e926",
+    "name": "E926",
+    "group": "Booru",
+    "directory": [
+      "E926",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{md5}.{extension}",
+    "cookies": true,
+    "note": "e621 family, posts/tag search."
+  },
+  {
+    "key": "e6ai",
+    "name": "E6AI",
+    "group": "Booru",
+    "directory": [
+      "E6AI",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{md5}.{extension}",
+    "cookies": true,
+    "note": "e621 family, posts/tag search."
+  },
+  {
+    "key": "derpibooru",
+    "name": "Derpibooru",
+    "group": "Booru",
+    "directory": [
+      "Derpibooru",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{sha512}.{extension}",
+    "cookies": true,
+    "note": "Philomena instance. API key/cookies bisa diperlukan."
+  },
+  {
+    "key": "ponybooru",
+    "name": "Ponybooru",
+    "group": "Booru",
+    "directory": [
+      "Ponybooru",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{sha512}.{extension}",
+    "cookies": true,
+    "note": "Philomena instance. API key/cookies bisa diperlukan."
+  },
+  {
+    "key": "furbooru",
+    "name": "Furbooru",
+    "group": "Booru",
+    "directory": [
+      "Furbooru",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{sha512}.{extension}",
+    "cookies": true,
+    "note": "Philomena instance. API key/cookies bisa diperlukan."
+  },
+  {
+    "key": "rule34hentai",
+    "name": "Rule34Hentai",
+    "group": "Booru",
+    "directory": [
+      "Rule34Hentai",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{filename}.{extension}",
+    "sleep-request": "2.0-4.0",
+    "cookies": true,
+    "note": "Shimmie2 instance, posts/tag search."
+  },
+  {
+    "key": "yiffverse",
+    "name": "Yiff Verse",
+    "group": "Booru",
+    "directory": [
+      "YiffVerse",
+      "{subcategory}"
+    ],
+    "filename": "{id}_{num}.{extension}",
+    "sleep-request": "2.0-4.0",
+    "cookies": true,
+    "note": "Playlists, posts, tag search."
+  }
+]

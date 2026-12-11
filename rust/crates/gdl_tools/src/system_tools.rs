@@ -258,6 +258,64 @@ pub fn custom_site_keys_to_config(custom_text: &str) -> Map<String, Value> {
     out
 }
 
+/// Curated extractor presets used by the config creator (source list is
+/// copied verbatim from `system_tools.py`).
+pub fn gallery_dl_site_preset_definitions() -> Vec<Value> {
+    serde_json::from_str(include_str!("site_presets.json")).unwrap_or_default()
+}
+
+pub fn selected_site_presets_to_config(
+    selected_keys: &[String],
+    site_cookies: bool,
+    cookies_mode: &str,
+    cookies_file: &str,
+) -> Map<String, Value> {
+    let definitions = gallery_dl_site_preset_definitions();
+    let mut out = Map::new();
+    for key in selected_keys {
+        let normalized = key.trim().to_lowercase();
+        let Some(item) = definitions
+            .iter()
+            .find(|item| item["key"].as_str() == Some(&normalized))
+        else {
+            continue;
+        };
+        let mut block = Map::new();
+        for name in [
+            "directory",
+            "filename",
+            "sleep-request",
+            "sleep-429",
+            "browser",
+            "user-agent",
+            "skip",
+            "abort",
+            "terminate",
+        ] {
+            if let Some(value) = item
+                .get(name)
+                .filter(|value| !value.is_null() && *value != false && *value != "")
+            {
+                block.insert(name.to_owned(), value.clone());
+            }
+        }
+        if site_cookies && item["cookies"] == true {
+            if !cookies_file.trim().is_empty() {
+                block.insert("cookies".into(), json!(cookies_file.trim()));
+            } else {
+                let browser = cookies_mode.trim().to_lowercase();
+                if !browser.is_empty() && browser != "none" && browser != "tidak ada" {
+                    block.insert("cookies".into(), json!([browser]));
+                }
+            }
+        }
+        if let Some(key) = item["key"].as_str() {
+            out.insert(key.to_owned(), Value::Object(block));
+        }
+    }
+    out
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn build_gallery_dl_config_template(
     base_dir: &str,
@@ -401,6 +459,13 @@ mod tests {
     #[test]
     fn custom_keys_are_sanitized() {
         assert!(custom_site_keys_to_config(" Foo! ").contains_key("foo"));
+    }
+    #[test]
+    fn preset_definitions_and_selection_work() {
+        let definitions = gallery_dl_site_preset_definitions();
+        assert!(definitions.len() > 50);
+        let selected = selected_site_presets_to_config(&["pixiv".to_owned()], false, "", "");
+        assert!(selected.contains_key("pixiv"));
     }
     #[test]
     fn config_checks_root_and_duplicates() {
