@@ -1,0 +1,155 @@
+import { Button, VerticalBox, HorizontalBox, TabWidget, LineEdit, Slider, CheckBox, ComboBox } from "std-widgets.slint";
+
+export global Theme {
+    in-out property <bool> dark: true;
+    out property <color> background: dark ? #05080e : #f3f7fb;
+    out property <color> surface: dark ? #0a0f18 : #ffffff;
+    out property <color> border: dark ? #253346 : #d7e2ed;
+    out property <color> foreground: dark ? #f2f5ff : #172238;
+    out property <color> muted: dark ? #91a2bc : #63748c;
+    out property <color> accent: dark ? #39e0cf : #098d85;
+    out property <color> purple: dark ? #9687ff : #6d5bd0;
+    out property <color> button-bg: dark ? #101725 : #ffffff;
+}
+
+component MetricCard inherits Rectangle {
+    in property <string> caption;
+    in property <string> value;
+    background: Theme.surface;
+    border-color: Theme.border;
+    border-width: 1px;
+    border-radius: 12px;
+    VerticalBox {
+        padding: 10px;
+        Text { text: root.caption; color: Theme.muted; font-size: 10px; font-weight: 800; }
+        Text { text: root.value; color: Theme.accent; font-size: 20px; font-weight: 800; }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "GdlScrape";
+    preferred-width: 1220px;
+    preferred-height: 760px;
+    min-width: 1000px;
+    min-height: 640px;
+    background: Theme.background;
+    in-out property <int> active-page: 0;
+    callback toggle-theme();
+    callback navigate(int);
+
+    VerticalBox {
+        spacing: 0px;
+        Rectangle {
+            height: 78px;
+            background: Theme.surface;
+            HorizontalBox {
+                padding-left: 24px; padding-right: 26px; spacing: 12px;
+                Text { text: "GDL"; color: Theme.muted; font-size: 18px; vertical-alignment: center; }
+                VerticalBox {
+                    alignment: center;
+                    HorizontalBox { spacing: 7px;
+                        Text { text: "SCRAPE"; color: Theme.foreground; font-size: 18px; font-weight: 800; }
+                    }
+                    Text { text: "GALLERY-DL  •  BATCH PIPELINE"; color: Theme.muted; font-size: 10px; }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Text { text: "THEME"; color: Theme.muted; font-size: 10px; vertical-alignment: center; }
+                Button { text: Theme.dark ? "Dark" : "Light"; clicked => { root.toggle-theme(); } }
+                Text { text: "READY"; color: Theme.accent; font-weight: 900; vertical-alignment: center; }
+                Text { text: "DESKTOP"; color: Theme.muted; font-size: 10px; vertical-alignment: center; }
+            }
+        }
+        Rectangle { height: 2px; background: Theme.accent; }
+        HorizontalBox {
+            spacing: 0px;
+            Rectangle {
+                width: 340px; background: Theme.surface;
+                VerticalBox {
+                    padding: 18px; spacing: 12px;
+                    Rectangle {
+                        background: Theme.background; border-color: Theme.border; border-width: 1px; border-radius: 12px;
+                        VerticalBox {
+                            padding: 14px; spacing: 8px;
+                            HorizontalBox {
+                                Text { text: "LINKS / COMMANDS"; color: Theme.muted; font-size: 10px; font-weight: 800; }
+                                Rectangle { horizontal-stretch: 1; }
+                                Text { text: "0 LINKS"; color: Theme.accent; font-size: 10px; }
+                            }
+                            LineEdit { }
+                            HorizontalBox { spacing: 6px;
+                                Button { text: "Import"; }
+                                Button { text: "Paste"; }
+                                Button { text: "Clear"; }
+                            }
+                            Text { text: "No file loaded"; color: Theme.muted; }
+                        }
+                    }
+                    Rectangle {
+                        background: Theme.background; border-color: Theme.border; border-width: 1px; border-radius: 12px;
+                        VerticalBox { padding: 14px; spacing: 8px;
+                            Text { text: "DESTINATION"; color: Theme.muted; font-size: 10px; font-weight: 800; }
+                            HorizontalBox { TextInput { text: "./downloads"; } Button { text: "…"; } }
+                            Text { text: "A command's custom destination overrides this default folder."; color: Theme.muted; wrap: word-wrap; }
+                            Button { text: "Open output folder"; }
+                        }
+                    }
+                    Rectangle {
+                        background: Theme.background; border-color: Theme.border; border-width: 1px; border-radius: 12px;
+                        VerticalBox { padding: 14px; spacing: 7px;
+                            Text { text: "COMMON SETTINGS"; color: Theme.muted; font-size: 10px; font-weight: 800; }
+                            HorizontalBox { Text { text: "Workers"; color: Theme.foreground; } Slider { value: 3; } Text { text: "Cookies"; color: Theme.foreground; } ComboBox { model: ["none", "chrome", "firefox", "edge", "brave", "chromium", "opera"]; } }
+                            HorizontalBox { Text { text: "Retries"; color: Theme.foreground; } Slider { } Text { text: "Delay"; color: Theme.foreground; } Slider { } }
+                            CheckBox { text: "Compress"; }
+                            ComboBox { model: ["zip", "7z", "tar"]; }
+                            CheckBox { text: "PNG → WebP"; }
+                        }
+                    }
+                    Rectangle {
+                        background: Theme.background; border-color: Theme.border; border-width: 1px; border-radius: 12px;
+                        VerticalBox { padding: 14px; spacing: 7px;
+                            Button { text: "DOWNLOAD"; }
+                            HorizontalBox { Button { text: "Pause"; } Button { text: "Retry"; } }
+                            Button { text: "Cancel Row"; } Button { text: "STOP"; }
+                        }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                }
+            }
+            VerticalBox {
+                padding: 14px; spacing: 11px;
+                HorizontalBox { spacing: 10px;
+                    MetricCard { caption: "THROUGHPUT"; value: "0.0 jobs/min"; }
+                    MetricCard { caption: "COMPLETED"; value: "0 / 0"; }
+                    MetricCard { caption: "FILES"; value: "0"; }
+                    MetricCard { caption: "ETA"; value: "—"; }
+                }
+                Rectangle {
+                    height: 95px; background: Theme.surface; border-color: Theme.border; border-width: 1px; border-radius: 12px;
+                    VerticalBox { padding: 14px; spacing: 8px;
+                        HorizontalBox { Text { text: "PIPELINE"; color: Theme.muted; font-size: 10px; font-weight: 800; } Text { text: "0/0 · Done 0 · Failed 0 · Stopped 0"; color: #f1ad55; } }
+                        HorizontalBox { Text { text: "COMPLETION"; color: Theme.muted; font-size: 10px; } Rectangle { height: 7px; background: Theme.border; horizontal-stretch: 1; } Text { text: "ETA: —"; color: Theme.foreground; } }
+                        HorizontalBox { Text { text: "ACTIVE WORKERS"; color: Theme.muted; font-size: 10px; } Rectangle { height: 7px; background: Theme.border; horizontal-stretch: 1; } Text { text: "0 / 3"; color: Theme.muted; } }
+                    }
+                }
+                HorizontalBox { spacing: 6px;
+                    for page[index] in ["TRANSFERS", "LOG", "WORKERS", "HISTORY"] : Button { text: page; clicked => { root.navigate(index); } }
+                }
+                TabWidget {
+                    current-index: root.active-page;
+                    Tab { title: "TRANSFERS"; VerticalBox { padding: 8px; Text { text: "Filter transfers"; color: Theme.muted; } Text { text: "#     Service       ID       Destination       Tag       Status       Files"; color: Theme.muted; } } }
+                    Tab { title: "LOG"; VerticalBox { padding: 8px; Text { text: "LIVE LOG"; color: Theme.muted; } Text { text: "Combined logs will appear here."; color: Theme.muted; } } }
+                    Tab { title: "WORKERS"; VerticalBox { padding: 8px; Text { text: "Worker          Status          Current Link"; color: Theme.muted; } } }
+                    Tab { title: "HISTORY"; VerticalBox { padding: 8px; Text { text: "History"; color: Theme.muted; } } }
+                }
+                HorizontalBox { spacing: 6px;
+                    Button { text: "ADD DOWNLOADS"; }
+                    Button { text: "CONFIG"; }
+                    Button { text: "QUEUE TOOLS"; }
+                    Button { text: "MANAGE"; }
+                    Button { text: "HELP"; }
+                }
+            }
+        }
+        Rectangle { height: 24px; background: Theme.surface; HorizontalBox { padding-left: 12px; Text { text: "Ready"; color: Theme.muted; font-size: 10px; vertical-alignment: center; } } }
+    }
+}
