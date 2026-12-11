@@ -166,7 +166,9 @@ pub fn parse_help_options(text: &str) -> Vec<HelpOption> {
     let mut current: Option<String> = None;
     for raw_line in python_lines(text) {
         let line = raw_line.trim_end();
-        if let Some((flag_blob, description)) = split_flag_and_description(line) {
+        if let Some((flag_blob, description)) = split_flag_and_description(line)
+            && flag_blob.trim_start().starts_with('-')
+        {
             let Some((flag, flag_end)) = find_flag(flag_blob) else {
                 if current.is_some() && line.starts_with("        ") {
                     append_continuation(&mut options, &current, line);
@@ -185,7 +187,10 @@ pub fn parse_help_options(text: &str) -> Vec<HelpOption> {
                 ),
             );
             current = Some(flag);
-        } else if line.starts_with("  ") && line.contains("--") {
+        } else if line.starts_with("  ")
+            && line.trim_start().starts_with('-')
+            && line.contains("--")
+        {
             // Long signatures such as --cookies-from-browser have no room for
             // a same-line description; argparse wraps the description onto the
             // following indented line. Keep the declaration so continuation
@@ -470,7 +475,11 @@ fn filter_value(raw: &str) -> Result<String, String> {
         "none" => return Ok("None".to_owned()),
         _ => {}
     }
-    if let Some(value) = parse_python_literal(raw) {
+    if let Some(value) = parse_python_literal(raw).or_else(|| {
+        (!raw.trim_start().starts_with('(') && raw.contains(','))
+            .then(|| parse_python_literal(&format!("({raw})")))
+            .flatten()
+    }) {
         ensure_finite_numbers(&value)?;
         // Cross-check with the shared core validator whenever the literal has
         // an exact JSON representation (big integers and complex numbers are
@@ -1835,6 +1844,23 @@ mod tests {
             expression,
             "extension in ('jpg', 'png') and width >= 1920 and artist == 'alice'"
         );
+        assert_eq!(
+            build_filter_expression([("id", "in", "1,2")], "and"),
+            Ok("id in (1, 2)".into())
+        );
+    }
+
+    #[test]
+    fn help_description_continuation_does_not_become_a_new_option() {
+        let options = parse_help_options(
+            "        --print-to-file EVENT FILE\n                Append FORMAT during EVENT to FILE ...\n        --exec CMD\n                Like --print-to-file, but downloads files as well\n",
+        );
+        let print = options
+            .iter()
+            .find(|item| item.0 == "--print-to-file")
+            .expect("option");
+        assert!(print.1.contains("Append FORMAT during EVENT to FILE"));
+        assert!(!options.iter().any(|item| item.0 == "--Print-to-file"));
     }
 
     #[test]

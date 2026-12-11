@@ -15,9 +15,26 @@ pub const MAX_IMPORT_BYTES: u64 = 50 * 1024 * 1024;
 const COOKIES_READ_BYTES: u64 = 512 * 1024;
 
 fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
+    preferred_home_dir(
+        std::env::var_os("HOME"),
+        std::env::var_os("USERPROFILE"),
+        cfg!(windows),
+    )
+}
+
+pub(crate) fn preferred_home_dir(
+    home: Option<std::ffi::OsString>,
+    userprofile: Option<std::ffi::OsString>,
+    is_windows: bool,
+) -> Option<PathBuf> {
+    let value = if is_windows {
+        userprofile.or(home)
+    } else {
+        home.or(userprofile)
+    };
+    value
         .map(PathBuf::from)
+        .filter(|path| !path.as_os_str().is_empty())
 }
 
 fn expand_home(raw: &str) -> String {
@@ -154,7 +171,10 @@ pub fn read_text_safely(path: impl AsRef<Path>) -> Result<String, String> {
     if raw.starts_with(&[0xff, 0xfe, 0x00, 0x00]) || raw.starts_with(&[0x00, 0x00, 0xfe, 0xff]) {
         let little_endian = raw.starts_with(&[0xff, 0xfe, 0x00, 0x00]);
         let mut text = String::new();
-        let (chunks, _) = raw[4..].as_chunks::<4>();
+        let (chunks, remainder) = raw[4..].as_chunks::<4>();
+        if !remainder.is_empty() {
+            return Err("truncated UTF-32 data".into());
+        }
         for chunk in chunks {
             let word = if little_endian {
                 u32::from_le_bytes(*chunk)
@@ -169,6 +189,9 @@ pub fn read_text_safely(path: impl AsRef<Path>) -> Result<String, String> {
         return Ok(text);
     }
     if raw.starts_with(&[0xff, 0xfe]) {
+        if !(raw.len() - 2).is_multiple_of(2) {
+            return Err("truncated UTF-16 data".into());
+        }
         let words = raw[2..]
             .as_chunks::<2>()
             .0
@@ -178,6 +201,9 @@ pub fn read_text_safely(path: impl AsRef<Path>) -> Result<String, String> {
         return String::from_utf16(&words).map_err(|e| e.to_string());
     }
     if raw.starts_with(&[0xfe, 0xff]) {
+        if !(raw.len() - 2).is_multiple_of(2) {
+            return Err("truncated UTF-16 data".into());
+        }
         let words = raw[2..]
             .as_chunks::<2>()
             .0
@@ -547,7 +573,7 @@ pub fn validate_cookies_txt(path: &str) -> (bool, String) {
         return (false, format!("Could not read cookies.txt: {error}"));
     }
     let text = String::from_utf8_lossy(raw.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&raw));
-    for raw_line in split_lines(&text) {
+    for raw_line in crate::python_splitlines(&text) {
         // The last column can be an empty cookie value. Stripping its trailing
         // tab removes that column and rejects a valid Netscape cookie row.
         let mut line = raw_line.trim_start();
@@ -567,37 +593,6 @@ pub fn validate_cookies_txt(path: &str) -> (bool, String) {
         false,
         "No Netscape-format cookie rows were found (expected 7 tab-separated columns).".to_owned(),
     )
-}
-
-/// Split text on Python's common line boundaries (`\r\n`, `\n`, `\r`).
-fn split_lines(text: &str) -> Vec<&str> {
-    let mut lines = Vec::new();
-    let mut start = 0;
-    let bytes = text.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'\r' => {
-                lines.push(&text[start..i]);
-                i += if bytes.get(i + 1) == Some(&b'\n') {
-                    2
-                } else {
-                    1
-                };
-                start = i;
-            }
-            b'\n' => {
-                lines.push(&text[start..i]);
-                i += 1;
-                start = i;
-            }
-            _ => i += 1,
-        }
-    }
-    if start < text.len() {
-        lines.push(&text[start..]);
-    }
-    lines
 }
 
 fn detect_config_path_for(
@@ -652,6 +647,9 @@ fn spawn_opener(program: &str, path: &Path) -> bool {
 /// Open a file/folder with the OS handler, returning `false` on failure.
 pub fn open_path(path: impl AsRef<Path>) -> bool {
     let path = path.as_ref();
+    if !path.exists() {
+        return false;
+    }
     let program = if cfg!(windows) {
         "explorer"
     } else if cfg!(target_os = "macos") {
@@ -743,6 +741,12 @@ mod tests {
     }
 
     #[test]
+    fn opening_a_missing_path_reports_failure() {
+        let missing = std::env::temp_dir().join(format!("gdl-missing-open-{}", std::process::id()));
+        assert!(!open_path(missing));
+    }
+
+    #[test]
     fn expands_environment_variables() {
         let path = std::env::var_os("PATH").expect("PATH is set");
         assert_eq!(safe_expand_path("$PATH"), PathBuf::from(&path));
@@ -753,11 +757,66 @@ mod tests {
     }
 
     #[test]
+    fn windows_home_prefers_userprofile_over_home() {
+        let home = Some(std::ffi::OsString::from(r"D:\FakeHome"));
+        let userprofile = Some(std::ffi::OsString::from(r"C:\Users\Bob"));
+        assert_eq!(
+            preferred_home_dir(home.clone(), userprofile.clone(), true),
+            Some(PathBuf::from(r"C:\Users\Bob"))
+        );
+        assert_eq!(
+            preferred_home_dir(home.clone(), userprofile, false),
+            Some(PathBuf::from(r"D:\FakeHome"))
+        );
+        assert_eq!(
+            preferred_home_dir(
+                Some(std::ffi::OsString::new()),
+                Some(std::ffi::OsString::from(r"C:\Users\Bob")),
+                true
+            ),
+            Some(PathBuf::from(r"C:\Users\Bob"))
+        );
+    }
+
+    #[test]
     fn leaves_unknown_variables_literal() {
         assert_eq!(
             safe_expand_path("$GDL_CORE_DOES_NOT_EXIST/x"),
             PathBuf::from("$GDL_CORE_DOES_NOT_EXIST/x")
         );
+    }
+
+    #[test]
+    fn truncated_bom_encoded_text_is_rejected() {
+        let dir = temp_dir("truncated-text");
+        for (name, bytes) in [
+            ("utf16", vec![0xff, 0xfe, b'A', 0]),
+            ("utf16-odd", vec![0xff, 0xfe, b'A', 0, b'X']),
+            ("utf32", vec![0xff, 0xfe, 0, 0, b'A', 0, 0, 0, b'X']),
+        ] {
+            let path = dir.join(name);
+            fs::write(&path, bytes).expect("fixture");
+            if name != "utf16" {
+                assert!(read_text_safely(&path).is_err(), "{name}");
+            }
+        }
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn cookies_validator_recognizes_python_line_separators() {
+        let dir = temp_dir("cookie-line-separators");
+        let path = dir.join("cookies.txt");
+        fs::write(
+            &path,
+            format!(
+                "# comment{}example.com\tTRUE\t/\tFALSE\t0\tname\tvalue",
+                '\u{000c}'
+            ),
+        )
+        .expect("cookies");
+        assert!(validate_cookies_txt(path.to_string_lossy().as_ref()).0);
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

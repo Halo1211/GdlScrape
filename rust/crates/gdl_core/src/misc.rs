@@ -28,11 +28,42 @@ pub fn safe_int(
     maximum: Option<i64>,
 ) -> i64 {
     value
-        .and_then(|v| v.trim().parse::<i64>().ok())
-        .map_or(default, |n| {
-            n.max(minimum.unwrap_or(i64::MIN))
-                .min(maximum.unwrap_or(i64::MAX))
-        })
+        .and_then(parse_python_integer)
+        .unwrap_or(default)
+        .max(minimum.unwrap_or(i64::MIN))
+        .min(maximum.unwrap_or(i64::MAX))
+}
+
+fn parse_python_integer(text: &str) -> Option<i64> {
+    let value = text.trim();
+    let (negative, digits) = if let Some(rest) = value.strip_prefix('-') {
+        (true, rest)
+    } else {
+        (false, value.strip_prefix('+').unwrap_or(value))
+    };
+    if digits.is_empty()
+        || digits.starts_with('_')
+        || digits.ends_with('_')
+        || digits.contains("__")
+    {
+        return None;
+    }
+    if !digits.chars().all(|ch| ch.is_ascii_digit() || ch == '_') {
+        return None;
+    }
+    let magnitude = digits
+        .chars()
+        .filter(|ch| *ch != '_')
+        .fold(0_i128, |acc, ch| {
+            acc.saturating_mul(10)
+                .saturating_add(i128::from(ch as u8 - b'0'))
+        });
+    let signed = if negative {
+        magnitude.saturating_neg()
+    } else {
+        magnitude
+    };
+    Some(signed.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64)
 }
 
 pub fn normalize_process_return_code(value: i64, default: i32) -> i32 {
@@ -130,7 +161,12 @@ pub fn sanitize_service_policy(data: &Value) -> BTreeMap<String, ServicePolicy> 
 pub fn validate_finite_numbers(value: &Value) -> Result<&Value, String> {
     match value {
         Value::Number(number) => {
-            if number.as_f64().is_some_and(|float| !float.is_finite()) {
+            let representation = number.to_string();
+            if representation.contains(['.', 'e', 'E'])
+                && representation
+                    .parse::<f64>()
+                    .is_ok_and(|float| !float.is_finite())
+            {
                 return Err("Numeric values must be finite".to_owned());
             }
         }
@@ -191,15 +227,14 @@ fn rate_limit_match(text: &str) -> bool {
             continue;
         }
         let after = index + 4;
-        let suffix_end = if starts_with_at(text, after, "-limit") {
-            Some(after + 6)
-        } else if starts_with_at(text, after, " limit") {
-            Some(after + 7)
-        } else if starts_with_at(text, after, "limit") {
-            Some(after + 5)
-        } else {
-            None
-        };
+        let suffix_end =
+            if starts_with_at(text, after, "-limit") || starts_with_at(text, after, " limit") {
+                Some(after + 6)
+            } else if starts_with_at(text, after, "limit") {
+                Some(after + 5)
+            } else {
+                None
+            };
         if let Some(mut end) = suffix_end {
             if starts_with_at(text, end, "ed") {
                 end += 2;
@@ -302,6 +337,12 @@ mod tests {
     #[test]
     fn integers_are_bounded() {
         assert_eq!(safe_int(Some("42"), 0, Some(0), Some(10)), 10);
+        assert_eq!(safe_int(Some("1_0"), 0, Some(0), Some(100)), 10);
+        assert_eq!(
+            safe_int(Some("999999999999999999999999"), 0, Some(0), Some(32)),
+            32
+        );
+        assert_eq!(safe_int(Some(""), 25, Some(0), Some(20)), 20);
     }
 
     #[test]
@@ -359,6 +400,12 @@ mod tests {
         assert_eq!(classify_error("rate-limited by server"), "rate-limit");
         assert_eq!(classify_error("ratelimit hit"), "rate-limit");
         assert_eq!(classify_error("error 429"), "rate-limit");
+        assert_eq!(classify_error("Rate limit exceeded"), "rate-limit");
+        assert_eq!(
+            classify_error("HTTP 403: rate limit exceeded"),
+            "rate-limit"
+        );
+        assert_eq!(classify_error("You are being rate limited"), "rate-limit");
     }
 
     #[test]

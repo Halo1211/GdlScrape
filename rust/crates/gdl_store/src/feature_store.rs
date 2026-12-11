@@ -45,6 +45,28 @@ pub fn _nullable_return_code(value: &Value) -> Option<i64> {
     }
 }
 
+fn json_python_bool(value: &Value) -> Option<bool> {
+    match value {
+        Value::Null => None,
+        Value::Bool(flag) => Some(*flag),
+        Value::Number(number) => number.as_f64().map(|number| number != 0.0),
+        Value::String(text) => Some(gdl_core::safe_bool(Some(text), true)),
+        _ => None,
+    }
+}
+
+fn json_python_int(value: &Value) -> Option<i64> {
+    match value {
+        Value::Bool(flag) => Some(i64::from(*flag)),
+        Value::Number(number) => number
+            .as_i64()
+            .or_else(|| number.as_f64().map(|n| n as i64)),
+        Value::String(text) => Some(gdl_core::safe_int(Some(text), i64::MIN, None, None))
+            .filter(|number| number != &i64::MIN || text.trim() == i64::MIN.to_string()),
+        _ => None,
+    }
+}
+
 fn normalize_return_code(value: i128) -> i64 {
     const I32_MIN: i128 = i32::MIN as i128;
     const I32_MAX: i128 = i32::MAX as i128;
@@ -618,20 +640,19 @@ impl FeatureStore {
                 .unwrap_or(default)
                 .to_owned()
         };
-        let command = gdl_core::redact_sensitive_text(&text("command_text", ""));
+        let command = gdl_core::redact_sensitive_database_text(&text("command_text", ""));
         let next = if values["next_run_at"].is_null() || values["next_run_at"].as_str() == Some("")
         {
             now
         } else {
             _finite_timestamp(&values["next_run_at"], "next_run_at")?
         };
-        let enabled =
-            values["enabled"].as_bool().unwrap_or(true) && !command.contains(gdl_core::REDACTED);
-        let interval = values["interval_minutes"]
-            .as_i64()
+        let enabled = json_python_bool(&values["enabled"]).unwrap_or(true)
+            && !command.contains(gdl_core::REDACTED);
+        let interval = json_python_int(&values["interval_minutes"])
             .unwrap_or(1440)
             .clamp(1, 10080);
-        let account = values["account_profile_id"].as_i64();
+        let account = json_python_int(&values["account_profile_id"]).filter(|id| *id != 0);
         let db = self.connect().map_err(|e| e.to_string())?;
         let payload = params![
             text("name", "Scheduled download"),
@@ -646,7 +667,7 @@ impl FeatureStore {
             now
         ];
         if let Some(id) = schedule_id.filter(|id| *id != 0) {
-            let changed=db.execute("UPDATE schedules SET name=?,command_text=?,frequency=?,interval_minutes=?,time_of_day=?,weekdays=?,enabled=?,account_profile_id=?,next_run_at=?,updated_at=? WHERE id=?", params![text("name","Scheduled download"),gdl_core::redact_sensitive_text(&text("command_text","")),text("frequency","daily"),interval,text("time_of_day","02:00"),text("weekdays","0,1,2,3,4,5,6"),enabled as i64,account,next,now,id]).map_err(|e|e.to_string())?;
+            let changed=db.execute("UPDATE schedules SET name=?,command_text=?,frequency=?,interval_minutes=?,time_of_day=?,weekdays=?,enabled=?,account_profile_id=?,next_run_at=?,updated_at=? WHERE id=?", params![text("name","Scheduled download"),command,text("frequency","daily"),interval,text("time_of_day","02:00"),text("weekdays","0,1,2,3,4,5,6"),enabled as i64,account,next,now,id]).map_err(|e|e.to_string())?;
             if changed == 0 {
                 return Err("Schedule no longer exists; reload the schedule list".into());
             }
@@ -772,8 +793,12 @@ impl FeatureStore {
         };
         let tx = db.unchecked_transaction()?;
         let now = epoch_seconds();
-        tx.execute(&format!("UPDATE library_entries SET account_profile_id=NULL,updated_at=? WHERE account_profile_id IN ({marks})"),rusqlite::params_from_iter(std::iter::once(now).chain(unique.iter().map(|v|*v as f64))))?;
-        tx.execute(&format!("UPDATE schedules SET account_profile_id=NULL,enabled=0,updated_at=? WHERE account_profile_id IN ({marks})"),rusqlite::params_from_iter(std::iter::once(now).chain(unique.iter().map(|v|*v as f64))))?;
+        let mut update_params = vec![rusqlite::types::Value::Real(now)];
+        update_params.extend(unique.iter().copied().map(rusqlite::types::Value::Integer));
+        tx.execute(&format!("UPDATE library_entries SET account_profile_id=NULL,updated_at=? WHERE account_profile_id IN ({marks})"),rusqlite::params_from_iter(update_params.iter()))?;
+        let mut update_params = vec![rusqlite::types::Value::Real(now)];
+        update_params.extend(unique.iter().copied().map(rusqlite::types::Value::Integer));
+        tx.execute(&format!("UPDATE schedules SET account_profile_id=NULL,enabled=0,updated_at=? WHERE account_profile_id IN ({marks})"),rusqlite::params_from_iter(update_params.iter()))?;
         tx.execute(
             &format!("DELETE FROM account_profiles WHERE id IN ({marks})"),
             rusqlite::params_from_iter(unique.iter()),
@@ -896,6 +921,91 @@ mod tests {
                 .unwrap_or("")
                 .contains(gdl_core::REDACTED)
         );
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn save_schedule_matches_python_coercions_and_redacts_each_line() {
+        let path = temp_db();
+        let store = FeatureStore::new(&path).expect("initialize");
+        let id = store.save_schedule(&serde_json::json!({
+            "name": "test", "enabled": "false", "interval_minutes": "60",
+            "account_profile_id": "5",
+            "command_text": "gallery-dl --password \"my super secret passphrase\n# second line"
+        }), None).expect("save");
+        let row = store
+            .list_schedules()
+            .expect("list")
+            .into_iter()
+            .find(|row| row["id"] == id)
+            .expect("saved schedule");
+        assert_eq!(row["enabled"], 0);
+        assert_eq!(row["interval_minutes"], 60);
+        assert_eq!(row["account_profile_id"], 5);
+        assert!(
+            !row["command_text"]
+                .as_str()
+                .unwrap_or("")
+                .contains("super secret")
+        );
+        store
+            .save_schedule(
+                &serde_json::json!({
+                    "name": "test", "enabled": 0, "interval_minutes": 60.9,
+                    "account_profile_id": 0,
+                    "command_text": "gallery-dl --password \"another secret value\n# following"
+                }),
+                Some(id),
+            )
+            .expect("update");
+        let updated = store
+            .list_schedules()
+            .expect("list updated")
+            .into_iter()
+            .find(|row| row["id"] == id)
+            .expect("updated schedule");
+        assert_eq!(updated["enabled"], 0);
+        assert_eq!(updated["interval_minutes"], 60);
+        assert!(updated["account_profile_id"].is_null());
+        assert!(
+            !updated["command_text"]
+                .as_str()
+                .unwrap_or("")
+                .contains("another secret")
+        );
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn delete_accounts_handles_rowids_above_exact_float_range() {
+        let path = temp_db();
+        let store = FeatureStore::new(&path).expect("initialize");
+        let id = 9_007_199_254_740_993_i64;
+        let db = Connection::open(&path).expect("database");
+        db.execute("INSERT INTO account_profiles(id,name,site,auth_kind,created_at,updated_at) VALUES(?1,'A','x','browser',0,0)", [id]).expect("account");
+        db.execute("INSERT INTO schedules(name,command_text,enabled,account_profile_id,next_run_at,created_at,updated_at) VALUES('s','x',1,?1,0,0,0)", [id]).expect("schedule");
+        db.execute(
+            "INSERT INTO library_entries(url,account_profile_id,created_at,updated_at) VALUES('https://x',?1,0,0)",
+            [id],
+        )
+        .expect("entry");
+        store.delete_accounts(&[id]).expect("delete");
+        let schedule: (Option<i64>, i64) = db
+            .query_row(
+                "SELECT account_profile_id,enabled FROM schedules",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("schedule row");
+        let account: Option<i64> = db
+            .query_row(
+                "SELECT account_profile_id FROM library_entries",
+                [],
+                |row| row.get(0),
+            )
+            .expect("entry row");
+        assert_eq!(schedule, (None, 0));
+        assert_eq!(account, None);
         let _ = std::fs::remove_file(path);
     }
 

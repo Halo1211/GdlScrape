@@ -8,7 +8,13 @@ use std::process::{Command, Stdio};
 
 /// Probe `gallery-dl --version` without a shell. Call from a worker thread.
 pub fn check_version(executable: &str) -> Result<String, String> {
-    let output = Command::new(executable)
+    let mut argv = gdl_core::split_command(executable);
+    if argv.is_empty() {
+        return Err("program not found".into());
+    }
+    let program = argv.remove(0);
+    let output = Command::new(program)
+        .args(argv)
         .arg("--version")
         .stdin(Stdio::null())
         .output()
@@ -18,18 +24,16 @@ pub fn check_version(executable: &str) -> Result<String, String> {
         return Err(if stdout.is_empty() {
             format!("gallery-dl exited with {}", output.status)
         } else {
-            stdout
+            gdl_core::redact_sensitive_text(&stdout)
         });
     }
     if !is_gallery_dl_version_output(&stdout) {
-        return Err(format!(
-            "Unexpected --version output: {}",
-            if stdout.is_empty() {
-                "(empty)"
-            } else {
-                &stdout
-            }
-        ));
+        let rendered = if stdout.is_empty() {
+            "(empty)".to_owned()
+        } else {
+            gdl_core::redact_sensitive_text(&stdout)
+        };
+        return Err(format!("Unexpected --version output: {rendered}"));
     }
     Ok(stdout)
 }
@@ -62,10 +66,16 @@ pub fn load_session(path: &Path) -> Result<Value, String> {
 
 pub fn is_gallery_dl_version_output(value: &str) -> bool {
     let text = value.trim();
-    let text = text
-        .strip_prefix("gallery-dl ")
-        .or_else(|| text.strip_prefix("GALLERY-DL "))
-        .unwrap_or(text);
+    let text = if text
+        .get(..10)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("gallery-dl"))
+    {
+        text.get(10..)
+            .unwrap_or("")
+            .trim_start_matches(char::is_whitespace)
+    } else {
+        text
+    };
     let text = text
         .strip_prefix('v')
         .or_else(|| text.strip_prefix('V'))
@@ -551,16 +561,17 @@ pub fn gallery_dl_config_guide_path_hint(config_path: &str) -> String {
 }
 
 fn home_directory() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .or_else(|| {
-            let drive = std::env::var_os("HOMEDRIVE")?;
-            let directory = std::env::var_os("HOMEPATH")?;
-            let mut path = PathBuf::from(drive);
-            path.push(directory);
-            Some(path)
-        })
+    #[cfg(windows)]
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"));
+    #[cfg(not(windows))]
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+    home.map(PathBuf::from).or_else(|| {
+        let drive = std::env::var_os("HOMEDRIVE")?;
+        let directory = std::env::var_os("HOMEPATH")?;
+        let mut path = PathBuf::from(drive);
+        path.push(directory);
+        Some(path)
+    })
 }
 
 pub fn custom_site_keys_to_config(custom_text: &str) -> Map<String, Value> {
@@ -889,12 +900,18 @@ pub fn duplicate_json_keys(text: &str) -> Result<BTreeSet<String>, String> {
     // serde_json's Value parser does not preserve object pairs; duplicate
     // detection is done by a conservative lexical scan of quoted key tokens.
     let _: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
-    let mut seen = BTreeSet::new();
+    let mut seen = Vec::<BTreeSet<String>>::new();
     let mut duplicates = BTreeSet::new();
     let bytes = text.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'"' {
+        if bytes[i] == b'{' {
+            seen.push(BTreeSet::new());
+            i += 1;
+        } else if bytes[i] == b'}' {
+            seen.pop();
+            i += 1;
+        } else if bytes[i] == b'"' {
             let start = i;
             i += 1;
             while i < bytes.len() {
@@ -915,7 +932,9 @@ pub fn duplicate_json_keys(text: &str) -> Result<BTreeSet<String>, String> {
             if bytes.get(j) == Some(&b':')
                 && let Ok(Value::String(key)) = serde_json::from_str(token)
                 && !key.starts_with('#')
-                && !seen.insert(key.clone())
+                && seen
+                    .last_mut()
+                    .is_some_and(|object| !object.insert(key.clone()))
             {
                 duplicates.insert(key);
             }
@@ -1010,6 +1029,9 @@ d = Dummy(payload)
         assert!(is_gallery_dl_version_output("gallery-dl 1.28.0"));
         assert!(is_gallery_dl_version_output("v1.2"));
         assert!(!is_gallery_dl_version_output("1"));
+        assert!(is_gallery_dl_version_output("Gallery-DL 1.0"));
+        assert!(is_gallery_dl_version_output("gallery-dl   1.0"));
+        assert!(is_gallery_dl_version_output("gallery-dl\t1.0"));
     }
     #[test]
     fn command_is_argv() {
@@ -1037,6 +1059,17 @@ d = Dummy(payload)
             duplicate_json_keys("{\"a\":1,\"a\":2}").map(|s| s.len()),
             Ok(1)
         );
+        assert!(
+            duplicate_json_keys("{\"a\":{\"x\":1},\"b\":{\"x\":2}}")
+                .expect("keys")
+                .is_empty()
+        );
+        assert_eq!(
+            duplicate_json_keys("{\"a\":{\"x\":1,\"x\":2}}")
+                .expect("keys")
+                .len(),
+            1
+        );
     }
 
     #[test]
@@ -1046,6 +1079,13 @@ d = Dummy(payload)
         let session = session_data("https://example.test", "gallery-dl", None, ".");
         assert!(validate_session_data(&session).is_ok());
         assert!(check_version("definitely-not-a-real-gallery-dl").is_err());
+        if Command::new("python")
+            .args(["-m", "gallery_dl", "--version"])
+            .output()
+            .is_ok_and(|output| output.status.success())
+        {
+            assert!(check_version("python -m gallery_dl").is_ok());
+        }
     }
 
     #[test]

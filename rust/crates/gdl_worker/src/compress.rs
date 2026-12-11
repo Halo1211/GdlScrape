@@ -93,26 +93,13 @@ fn remove_quietly(path: &Path) {
 
 /// Decode one PNG and re-encode it as WebP into `temp`.
 ///
-/// Deviation from Pillow: the `image` crate's WebP encoder is lossless
-/// only (no quality-90 lossy mode without a native libwebp binding), so
-/// the produced `.webp` is lossless where Python writes lossy q90. The
-/// conversion contract -- valid WebP beside the source PNG, atomic temp
-/// replace, per-file failure isolation -- is unchanged.
+/// Encode lossy WebP at the same quality as the Pillow implementation.
 fn convert_png_to_webp(png: &Path, temp: &Path) -> Result<(), String> {
-    use image::ImageEncoder;
     let decoded = image::open(png).map_err(|error| error.to_string())?;
     let rgba = decoded.to_rgba8();
     let (width, height) = (rgba.width(), rgba.height());
-    let file = File::create(temp).map_err(|error| error.to_string())?;
-    let encoder = image::codecs::webp::WebPEncoder::new_lossless(file);
-    encoder
-        .write_image(
-            rgba.as_raw(),
-            width,
-            height,
-            image::ExtendedColorType::Rgba8,
-        )
-        .map_err(|error| error.to_string())
+    let encoded = webp::Encoder::from_rgba(rgba.as_raw(), width, height).encode(90.0);
+    fs::write(temp, &*encoded).map_err(|error| error.to_string())
 }
 
 impl WorkerInner {
@@ -481,6 +468,35 @@ mod tests {
         image::codecs::png::PngEncoder::new(file)
             .write_image(image.as_raw(), 2, 2, image::ExtendedColorType::Rgba8)
             .expect("encode png");
+    }
+
+    #[test]
+    fn png_conversion_uses_lossy_quality_ninety_webp() {
+        use image::ImageEncoder as _;
+        let dir = temp_dir("webp-q90");
+        let png = dir.join("noise.png");
+        let webp = dir.join("noise.webp");
+        let rgba = image::RgbaImage::from_fn(64, 64, |x, y| {
+            let value = x.wrapping_mul(73).wrapping_add(y.wrapping_mul(151));
+            image::Rgba([
+                (value.wrapping_mul(37) & 0xff) as u8,
+                (value.wrapping_mul(91) & 0xff) as u8,
+                (value.wrapping_mul(173) & 0xff) as u8,
+                255,
+            ])
+        });
+        let file = File::create(&png).expect("png file");
+        image::codecs::png::PngEncoder::new(file)
+            .write_image(rgba.as_raw(), 64, 64, image::ExtendedColorType::Rgba8)
+            .expect("png encoding");
+        convert_png_to_webp(&png, &webp).expect("webp q90");
+        assert!(
+            fs::metadata(&webp).expect("webp metadata").len()
+                < fs::metadata(&png).expect("png metadata").len()
+        );
+        let decoded = image::open(&webp).expect("decode webp").to_rgba8();
+        assert_ne!(decoded.as_raw(), rgba.as_raw(), "quality 90 is lossy");
+        let _ = fs::remove_dir_all(dir);
     }
 
     fn job_with_dest(dest: &Path) -> DownloadJob {

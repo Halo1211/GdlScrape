@@ -47,16 +47,20 @@ pub(crate) fn import_preview_text(path: &str, text: &str) -> String {
 
 /// JSON settings snapshot (session data) for export.
 pub(crate) fn settings_snapshot_json(app: &App) -> String {
+    let (commands, gdl_cmd) = crate::pages::run::persisted_session_secrets(
+        &app.controller.editor_text,
+        &app.controller.gdl_cmd,
+    );
     let data = serde_json::json!({
-        "commands": app.controller.editor_text,
+        "commands": commands,
         "output_dir": app.controller.output_dir,
-        "config_path": app.controller.config_path,
-        "gdl_cmd": app.controller.gdl_cmd,
+        "config_path": app.controller.config_path.as_deref().unwrap_or_default(),
+        "gdl_cmd": gdl_cmd,
         "workers": app.controller.worker_count_setting,
         "retries": app.controller.retries_setting,
         "cookies": app.controller.cookies_browser,
         "delay_minutes": app.controller.delay_minutes,
-        "archive_mode": app.controller.archive_format,
+        "archive": app.controller.archive_format,
         "compress": app.controller.compress_enabled,
         "webp": app.controller.convert_webp,
         "audit_mode": app.controller.audit_mode,

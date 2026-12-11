@@ -88,7 +88,11 @@ pub fn parse_url_meta(url: &str) -> (String, String) {
         }
     }
     if service == "-" {
-        service = normalized_host.split('.').next().unwrap_or("-");
+        service = normalized_host
+            .split('.')
+            .next()
+            .filter(|label| !label.is_empty())
+            .unwrap_or("-");
     }
     (service.into(), trailing_numeric_ident(path))
 }
@@ -631,6 +635,14 @@ mod tests {
         assert_eq!(
             parse_url_meta("https://mobile.twitter.com/a/status/123456"),
             ("twitter".into(), "123456".into())
+        );
+        assert_eq!(
+            parse_url_meta("https://.example.com/12345"),
+            ("-".into(), "12345".into())
+        );
+        assert_eq!(
+            parse_url_meta("https://www..example.com/12345"),
+            ("-".into(), "12345".into())
         );
     }
 

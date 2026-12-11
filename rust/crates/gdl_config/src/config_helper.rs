@@ -121,6 +121,17 @@ impl<'de> Visitor<'de> for ValueVisitor {
     }
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
         let mut values = Map::new();
+        if let Some(key) = map.next_key::<String>()? {
+            let first = map.next_value_seed(UniqueKeySeed)?;
+            if key == "$serde_json::private::Number"
+                && let Some(number) = first
+                    .as_str()
+                    .and_then(|text| text.parse::<serde_json::Number>().ok())
+            {
+                return Ok(Value::Number(number));
+            }
+            values.insert(key, first);
+        }
         while let Some((key, value)) = map.next_entry::<String, ValueSeed>()? {
             if values.contains_key(&key) && !key.starts_with('#') {
                 return Err(serde::de::Error::custom("duplicate setting key"));

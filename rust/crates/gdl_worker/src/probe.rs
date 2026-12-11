@@ -254,7 +254,7 @@ impl ProbeInner {
 }
 
 /// Renders the Python `subprocess.TimeoutExpired` text for our timeouts:
-/// `Command ['gallery-dl', ...] timed out after N seconds`.
+/// `Command '['gallery-dl', ...]' timed out after N seconds`.
 struct PythonTimeout;
 
 impl PythonTimeout {
@@ -262,12 +262,12 @@ impl PythonTimeout {
         let secs = timeout.as_secs();
         if timeout.subsec_nanos() == 0 {
             format!(
-                "Command {} timed out after {secs} seconds",
+                "Command '{}' timed out after {secs} seconds",
                 python_repr_list(cmd)
             )
         } else {
             format!(
-                "Command {} timed out after {} seconds",
+                "Command '{}' timed out after {} seconds",
                 python_repr_list(cmd),
                 timeout.as_secs_f64()
             )
@@ -470,6 +470,7 @@ mod tests {
                 results[0].2
             );
             assert!(results[0].2.contains("timed out"), "{}", results[0].2);
+            assert!(results[0].2.contains("Command '"), "{}", results[0].2);
         }
     }
 

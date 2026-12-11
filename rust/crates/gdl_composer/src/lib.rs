@@ -2,6 +2,7 @@
 use serde_json::{Map, Number, Value, json};
 const CONFIG_OPTIONS_ASSET: &str =
     include_str!("../../../../gallery_dl_app/assets/config-options.json");
+const CURATED_OPTIONS_ASSET: &str = include_str!("config-option-defaults.json");
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ComposerState {
@@ -170,6 +171,38 @@ pub fn _runtime_site_options(category: &str) -> Vec<(String, Value)> {
 pub fn config_option_definitions(category: &str) -> Vec<ConfigOptionSpec> {
     let site = category.trim().to_lowercase();
     let mut specs = std::collections::BTreeMap::<String, ConfigOptionSpec>::new();
+    let curated = serde_json::from_str::<Value>(CURATED_OPTIONS_ASSET).unwrap_or(Value::Null);
+    if let Some(general) = curated.get("general").and_then(Value::as_object) {
+        for (key, entry) in general {
+            let default = entry.get("default").cloned().unwrap_or(Value::Null);
+            specs.insert(
+                key.clone(),
+                ConfigOptionSpec {
+                    key: key.clone(),
+                    value_type: option_value_type(key, &default).into(),
+                    default,
+                    group: entry
+                        .get("group")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Documented")
+                        .into(),
+                    description: entry
+                        .get("description")
+                        .and_then(Value::as_str)
+                        .unwrap_or(key)
+                        .into(),
+                    choices: Vec::new(),
+                    sensitive: gdl_core::is_sensitive_option_key(key),
+                    scope: "general".into(),
+                    allowed_types: Vec::new(),
+                    string_items: false,
+                    example: String::new(),
+                    choice_help: std::collections::BTreeMap::new(),
+                    suggestions: Vec::new(),
+                },
+            );
+        }
+    }
     for entry in documented_config_options() {
         let path = entry.get("path").and_then(Value::as_str).unwrap_or("");
         let parts: Vec<_> = path.split('.').collect();
@@ -181,7 +214,7 @@ pub fn config_option_definitions(category: &str) -> Vec<ConfigOptionSpec> {
             continue;
         }
         let key = parts[2..].join(".");
-        if key.is_empty() || specs.contains_key(&key) {
+        if !simple_option_key(&key) || (parts[1] == "*" && specs.contains_key(&key)) {
             continue;
         }
         let default = entry.get("default").cloned().unwrap_or(Value::Null);
@@ -227,7 +260,18 @@ pub fn config_option_definitions(category: &str) -> Vec<ConfigOptionSpec> {
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .into(),
-                choice_help: std::collections::BTreeMap::new(),
+                choice_help: entry
+                    .get("choice_help")
+                    .and_then(Value::as_object)
+                    .map(|values| {
+                        values
+                            .iter()
+                            .filter_map(|(key, value)| {
+                                value.as_str().map(|value| (key.clone(), value.to_owned()))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default(),
                 suggestions: entry
                     .get("suggestions")
                     .and_then(Value::as_array)
@@ -236,7 +280,107 @@ pub fn config_option_definitions(category: &str) -> Vec<ConfigOptionSpec> {
             },
         );
     }
+    if let Some(site_options) = curated
+        .get("sites")
+        .and_then(|sites| sites.get(&site))
+        .and_then(Value::as_object)
+    {
+        for (key, entry) in site_options {
+            let default = entry.get("default").cloned().unwrap_or(Value::Null);
+            specs.insert(
+                key.clone(),
+                ConfigOptionSpec {
+                    key: key.clone(),
+                    value_type: option_value_type(key, &default).into(),
+                    default,
+                    group: entry
+                        .get("group")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Documented")
+                        .into(),
+                    description: entry
+                        .get("description")
+                        .and_then(Value::as_str)
+                        .unwrap_or(key)
+                        .into(),
+                    choices: entry
+                        .get("choices")
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default(),
+                    sensitive: gdl_core::is_sensitive_option_key(key),
+                    scope: "site".into(),
+                    allowed_types: Vec::new(),
+                    string_items: false,
+                    example: String::new(),
+                    choice_help: std::collections::BTreeMap::new(),
+                    suggestions: Vec::new(),
+                },
+            );
+        }
+    }
+    for entry in documented_config_options() {
+        let path = entry.get("path").and_then(Value::as_str).unwrap_or("");
+        let parts: Vec<_> = path.split('.').collect();
+        if parts.len() != 3 || parts[0] != "extractor" || !(parts[1] == "*" || parts[1] == site) {
+            continue;
+        }
+        let Some(spec) = specs.get_mut(parts[2]) else {
+            continue;
+        };
+        spec.allowed_types = entry
+            .get("allowed_types")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        spec.string_items = entry
+            .get("string_items")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        spec.example = entry
+            .get("example")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        if let Some(choices) = entry.get("choices").and_then(Value::as_array) {
+            spec.choices = choices.clone();
+        }
+        spec.choice_help = entry
+            .get("choice_help")
+            .and_then(Value::as_object)
+            .map(|values| {
+                values
+                    .iter()
+                    .filter_map(|(key, value)| {
+                        value.as_str().map(|value| (key.clone(), value.to_owned()))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        spec.suggestions = entry
+            .get("suggestions")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if parts[2] == "extension-map"
+            && let Some(default) = entry.get("default")
+        {
+            spec.default = default.clone();
+        }
+    }
     specs.into_values().collect()
+}
+
+fn simple_option_key(key: &str) -> bool {
+    let mut chars = key.chars();
+    chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
 pub fn _merge_dict(base: &Value, update: &Value) -> Value {
@@ -261,12 +405,37 @@ pub fn read_json_config(path: Option<&str>, required: bool) -> (Value, Option<St
     if !path.is_file() {
         return (json!({}), Some("Config path is not a file.".into()));
     }
-    let result = std::fs::read_to_string(&path)
-        .map_err(|error| error.to_string())
-        .and_then(|text| gdl_config::parse_config_json(&text).map(Value::Object));
+    let result = gdl_core::read_text_safely(&path).and_then(|text| {
+        gdl_config::parse_config_json(&text)
+            .map(Value::Object)
+            .map_err(|error| composer_config_error(&text, error))
+    });
     match result {
         Ok(value) => (value, None),
         Err(error) => (json!({}), Some(error)),
+    }
+}
+
+fn composer_config_error(text: &str, error: String) -> String {
+    if error.starts_with("Duplicate settings keys")
+        || error.starts_with("Config root")
+        || error.starts_with("Numeric values")
+    {
+        return error;
+    }
+    match serde_json::from_str::<Value>(text) {
+        Err(parse_error) => {
+            let rendered = parse_error.to_string();
+            let message = rendered
+                .rsplit_once(" at line ")
+                .map_or(rendered.as_str(), |(message, _)| message);
+            format!(
+                "Invalid JSON at line {}, column {}: {message}. Check commas between items and double quotes around names.",
+                parse_error.line(),
+                parse_error.column()
+            )
+        }
+        Ok(_) => error,
     }
 }
 pub fn _read_json_config(path: Option<&str>, required: bool) -> (Value, Option<String>) {
@@ -404,14 +573,15 @@ pub fn _add_value(parts: &mut Vec<String>, flag: &str, value: &str) {
     }
 }
 pub fn config_example_value(example: &str) -> Option<Value> {
-    for (i, _) in example
+    for (index, _) in example
         .char_indices()
         .filter(|(_, c)| *c == '[' || *c == '{')
     {
-        if let Ok(v) = serde_json::from_str::<Value>(&example[i..])
-            && (v.is_array() || v.is_object())
+        let mut stream = serde_json::Deserializer::from_str(&example[index..]).into_iter::<Value>();
+        if let Some(Ok(value)) = stream.next()
+            && (value.is_array() || value.is_object())
         {
-            return Some(v);
+            return Some(value);
         }
     }
     None
@@ -438,6 +608,7 @@ pub fn composer_oauth_target(site: &str, instance: &str) -> Result<String, Strin
         .strip_prefix("https://")
         .or_else(|| host.strip_prefix("http://"))
         .unwrap_or(host);
+    let authority = authority.strip_suffix('/').unwrap_or(authority);
     if authority.contains('/')
         || authority.contains('@')
         || authority.contains('?')
@@ -472,6 +643,9 @@ pub fn composer_oauth_target(site: &str, instance: &str) -> Result<String, Strin
     Ok(format!("oauth:mastodon:{host}"))
 }
 pub fn parse_typed_config_value(text: &str, kind: &str) -> Result<Value, String> {
+    if kind.trim().is_empty() {
+        return Ok(Value::String(text.to_owned()));
+    }
     match kind.trim().to_lowercase().as_str() {
         "text" => Ok(Value::String(text.into())),
         "boolean" => match text.trim().to_lowercase().as_str() {
@@ -479,13 +653,28 @@ pub fn parse_typed_config_value(text: &str, kind: &str) -> Result<Value, String>
             "false" | "0" | "no" | "off" => Ok(Value::Bool(false)),
             _ => Err("Boolean value must be true or false".into()),
         },
-        "integer" => text
-            .trim()
-            .parse::<i64>()
-            .map(|n| json!(n))
-            .map_err(|_| "Enter a valid integer".into()),
-        "number" => text
-            .trim()
+        "integer" => {
+            let value = text.trim();
+            let digits = value
+                .strip_prefix('-')
+                .or_else(|| value.strip_prefix('+'))
+                .unwrap_or(value);
+            if digits.is_empty()
+                || digits.starts_with('_')
+                || digits.ends_with('_')
+                || digits.contains("__")
+            {
+                return Err("Enter a valid integer".into());
+            }
+            let normalized = value.replace('_', "");
+            let normalized = normalized.strip_prefix('+').unwrap_or(&normalized);
+            normalized
+                .parse::<Number>()
+                .map(Value::Number)
+                .map_err(|_| "Enter a valid integer".into())
+        }
+        "number" => normalize_python_float(text.trim())
+            .unwrap_or_else(|| text.trim().to_owned())
             .parse::<f64>()
             .ok()
             .and_then(Number::from_f64)
@@ -497,6 +686,21 @@ pub fn parse_typed_config_value(text: &str, kind: &str) -> Result<Value, String>
         }
         _ => Err(format!("Unsupported value type: {kind}")),
     }
+}
+
+fn normalize_python_float(text: &str) -> Option<String> {
+    let chars: Vec<char> = text.chars().collect();
+    for (index, ch) in chars.iter().enumerate() {
+        if *ch == '_'
+            && !(index > 0
+                && index + 1 < chars.len()
+                && chars[index - 1].is_ascii_digit()
+                && chars[index + 1].is_ascii_digit())
+        {
+            return None;
+        }
+    }
+    Some(text.replace('_', ""))
 }
 pub fn site_archive_options(
     path: &str,
@@ -553,15 +757,15 @@ pub fn pixiv_site_options(
             selected.push(v)
         }
     }
-    if !["japanese", "translated", "original"].contains(&tags) {
-        return Err("Pixiv tags must be japanese, translated, or original".into());
-    }
     let u = match ugoira.trim().to_lowercase().as_str() {
         "true" | "yes" | "on" => json!(true),
         "false" | "no" | "off" => json!(false),
         "original" => json!("original"),
         _ => return Err("Ugoira must be enabled, disabled, or original".into()),
     };
+    if !["japanese", "translated", "original"].contains(&tags) {
+        return Err("Pixiv tags must be japanese, translated, or original".into());
+    }
     Ok(
         json!({"metadata":metadata,"metadata-bookmark":metadata_bookmark,"captions":captions,"comments":comments,"tags":tags,"ugoira":u,"include":selected}),
     )
@@ -649,45 +853,40 @@ pub fn apply_config_editor_drafts_full(
     general_removals: &[String],
     site_removals: &Map<String, Value>,
 ) -> Value {
-    let mut out = apply_config_editor_drafts(data, general, sites, general_removals);
-    let Some(ex) = out.get_mut("extractor").and_then(Value::as_object_mut) else {
-        return out;
-    };
-    for (category, keys) in site_removals {
-        if let Some(block) = ex.get_mut(category).and_then(Value::as_object_mut) {
-            for key in keys
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-            {
-                block.remove(key);
-            }
-            if block.is_empty() {
-                ex.remove(category);
+    let mut base = data.clone();
+    if let Some(ex) = base.get_mut("extractor").and_then(Value::as_object_mut) {
+        for (category, keys) in site_removals {
+            if let Some(block) = ex.get_mut(category).and_then(Value::as_object_mut) {
+                for key in keys
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                {
+                    block.remove(key);
+                }
+                if block.is_empty() {
+                    ex.remove(category);
+                }
             }
         }
     }
-    out
+    apply_config_editor_drafts(&base, general, sites, general_removals)
 }
 
 pub fn apply_config_path_drafts(
     data: &Value,
     overrides: &[(gdl_config::ConfigPath, Value)],
     removals: &[gdl_config::ConfigPath],
-) -> Value {
+) -> Result<Value, String> {
     let mut out = data.as_object().cloned().unwrap_or_default();
     for path in removals {
-        if let Ok(next) = gdl_config::edit_config_path(&out, path, None, true) {
-            out = next;
-        }
+        out = gdl_config::edit_config_path(&out, path, None, true)?;
     }
     for (path, value) in overrides {
-        if let Ok(next) = gdl_config::edit_config_path(&out, path, Some(value), false) {
-            out = next;
-        }
+        out = gdl_config::edit_config_path(&out, path, Some(value), false)?;
     }
-    Value::Object(out)
+    Ok(Value::Object(out))
 }
 
 fn merge_dict(base: &Value, update: &Value) -> Value {
@@ -916,19 +1115,17 @@ pub fn config_defaults(data: &Value) -> Value {
     let cookies = ex.and_then(|o| o.get("cookies"));
     let (browser, profile, domain, file) = match cookies {
         Some(Value::Array(items)) if !items.is_empty() => (
-            items[0].as_str().unwrap_or("").to_lowercase(),
+            python_scalar_string(&items[0]).to_lowercase(),
             items
                 .get(1)
-                .filter(|v| !v.is_null())
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned(),
+                .filter(|v| python_truthy(v))
+                .map(python_scalar_string)
+                .unwrap_or_default(),
             items
                 .get(4)
-                .filter(|v| !v.is_null())
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned(),
+                .filter(|v| python_truthy(v))
+                .map(python_scalar_string)
+                .unwrap_or_default(),
             String::new(),
         ),
         Some(Value::String(v)) => ("none".into(), String::new(), String::new(), v.clone()),
@@ -937,14 +1134,7 @@ pub fn config_defaults(data: &Value) -> Value {
     let dir = ex.and_then(|o| o.get("directory"));
     let exact = dir.is_some_and(|v| v.as_array().is_some_and(Vec::is_empty));
     let directories: Vec<String> = match dir {
-        Some(Value::Array(a)) => a
-            .iter()
-            .map(|v| {
-                v.as_str()
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| v.to_string())
-            })
-            .collect(),
+        Some(Value::Array(a)) => a.iter().map(python_scalar_string).collect(),
         Some(Value::String(s)) => vec![s.clone()],
         _ => Vec::new(),
     };
@@ -966,10 +1156,11 @@ pub fn config_defaults(data: &Value) -> Value {
         "cookies_browser": browser, "cookies_profile": profile, "cookies_domain": domain, "cookies_file": file,
         "cookies_update": match ex.and_then(|o| o.get("cookies-update")) {
             Some(Value::Bool(value)) => *value,
+            Some(Value::Number(number)) => number.as_f64().is_some_and(|v| v != 0.0),
             Some(value) => gdl_core::safe_bool(value.as_str(), true),
             None => true,
         },
-        "archive_enabled": ex.and_then(|o|o.get("archive")).is_some_and(|v| !v.is_null() && v != ""),
+        "archive_enabled": ex.and_then(|o|o.get("archive")).is_some_and(python_truthy),
         "archive_path": ex.and_then(|o|o.get("archive")).cloned().unwrap_or(json!("")),
         "retries": ex.and_then(|o|o.get("retries")).cloned().unwrap_or(json!(0)),
         "timeout": ex.and_then(|o|o.get("timeout")).cloned().unwrap_or(json!(0)),
@@ -980,8 +1171,29 @@ pub fn config_defaults(data: &Value) -> Value {
         "windows_filenames": ex.and_then(|o|o.get("path-restrict")).and_then(Value::as_str)==Some("windows"),
         "metadata_json": pp.iter().any(|v|v.get("name").and_then(Value::as_str)==Some("metadata") && v.get("filename").and_then(Value::as_str)!=Some("info.json")),
         "info_json": has("metadata",Some("info.json")),
-        "archive_format": if pp.iter().any(|v|v.get("name").and_then(Value::as_str)==Some("zip") && v.get("extension").and_then(Value::as_str)==Some("cbz")) {"cbz"} else if has("zip",None) {"zip"} else {"none"}
+        "archive_format": pp.iter().find(|v| v.get("name").and_then(Value::as_str)==Some("zip")).map(|v| if v.get("extension").and_then(Value::as_str)==Some("cbz") {"cbz"} else {"zip"}).unwrap_or("none")
     })
+}
+
+fn python_scalar_string(value: &Value) -> String {
+    match value {
+        Value::Null => "None".to_owned(),
+        Value::Bool(true) => "True".to_owned(),
+        Value::Bool(false) => "False".to_owned(),
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
+fn python_truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(value) => *value,
+        Value::Number(number) => number.as_f64().is_some_and(|value| value != 0.0),
+        Value::String(value) => !value.is_empty(),
+        Value::Array(value) => !value.is_empty(),
+        Value::Object(value) => !value.is_empty(),
+    }
 }
 
 #[cfg(test)]
@@ -999,6 +1211,10 @@ mod tests {
             Ok("oauth:reddit".into())
         );
         assert!(composer_oauth_target("mastodon", "https://example.social").is_ok());
+        assert_eq!(
+            composer_oauth_target("mastodon", "https://mastodon.social/"),
+            Ok("oauth:mastodon:https://mastodon.social/".into())
+        );
     }
     #[test]
     fn redacts_nested() {
@@ -1014,5 +1230,128 @@ mod tests {
     #[test]
     fn config_example() {
         assert_eq!(config_example_value("x [1,2]"), Some(json!([1, 2])));
+        assert_eq!(
+            config_example_value("Range: [1, 2] (default)"),
+            Some(json!([1, 2]))
+        );
+        assert_eq!(
+            config_example_value("[\"{category}\"]\n{\"a\":1}"),
+            Some(json!(["{category}"]))
+        );
+    }
+
+    #[test]
+    fn composer_python_parity_regressions() {
+        assert_eq!(parse_typed_config_value("raw", ""), Ok(json!("raw")));
+        assert_eq!(parse_typed_config_value("1_0", "integer"), Ok(json!(10)));
+        assert_eq!(parse_typed_config_value("1_0.5", "number"), Ok(json!(10.5)));
+        assert_eq!(
+            parse_typed_config_value("99999999999999999999", "integer")
+                .expect("bigint")
+                .to_string(),
+            "99999999999999999999"
+        );
+        let general = Map::new();
+        let sites = serde_json::from_value::<Map<String, Value>>(json!({"pixiv":{"timeout":45}}))
+            .expect("sites");
+        let removals = serde_json::from_value::<Map<String, Value>>(json!({"pixiv":["timeout"]}))
+            .expect("removals");
+        assert_eq!(
+            apply_config_editor_drafts_full(&json!({}), &general, &sites, &[], &removals),
+            json!({"extractor":{"pixiv":{"timeout":45}}})
+        );
+        let path = vec![
+            gdl_config::ConfigPathPart::Key("output".into()),
+            gdl_config::ConfigPathPart::Key("progress".into()),
+        ];
+        assert!(
+            apply_config_path_drafts(&json!({"output":"invalid"}), &[(path, json!(true))], &[])
+                .is_err()
+        );
+        assert!(
+            pixiv_site_options(&[], false, false, false, false, "bogus", "bogus")
+                .expect_err("invalid Pixiv options")
+                .contains("Ugoira")
+        );
+    }
+
+    #[test]
+    fn option_catalog_and_defaults_keep_python_curated_values() {
+        let general = config_option_definitions("");
+        assert!(general.iter().any(|spec| spec.key == "metadata-parent"));
+        let reddit = config_option_definitions("reddit");
+        let api = reddit
+            .iter()
+            .find(|spec| spec.key == "api")
+            .expect("reddit api");
+        assert_eq!(api.default, json!("auto"));
+        assert_eq!(api.group, "API");
+        assert!(reddit.iter().any(|spec| spec.key == "user-agent-oauth"));
+        assert!(!reddit.iter().any(|spec| spec.key == "user.only"));
+        let pixiv = config_option_definitions("pixiv");
+        assert!(!pixiv.iter().any(|spec| spec.key.contains('.')));
+        let videos = config_option_definitions("reddit")
+            .into_iter()
+            .find(|spec| spec.key == "videos")
+            .expect("video option");
+        assert_eq!(videos.choice_help.len(), 4);
+
+        let defaults = config_defaults(&json!({"extractor":{
+            "cookies-update":0,
+            "cookies":[42,7],
+            "directory":[null,true,5,"x"],
+            "postprocessors":[{"name":"zip"},{"name":"zip","extension":"cbz"}]
+        }}));
+        assert_eq!(defaults["cookies_update"], false);
+        assert_eq!(defaults["cookies_browser"], "42");
+        assert_eq!(defaults["cookies_profile"], "7");
+        assert_eq!(defaults["directory"], json!(["None", "True", "5", "x"]));
+        assert_eq!(defaults["archive_format"], "zip");
+    }
+
+    #[test]
+    fn config_reader_preserves_big_json_integers() {
+        let path = std::env::temp_dir().join(format!("gdl-bigint-{}.json", std::process::id()));
+        std::fs::write(&path, r#"{"id":123456789012345678901234567890}"#).expect("fixture");
+        let (config, error) = read_json_config(Some(path.to_string_lossy().as_ref()), true);
+        assert!(error.is_none(), "{error:?}");
+        assert_eq!(config["id"].to_string(), "123456789012345678901234567890");
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn config_reader_formats_json_error_like_python() {
+        let path = std::env::temp_dir().join(format!("gdl-bad-json-{}.json", std::process::id()));
+        std::fs::write(&path, r#"{"extractor" {}}"#).expect("fixture");
+        let (_, error) = read_json_config(Some(path.to_string_lossy().as_ref()), true);
+        assert!(
+            error
+                .as_deref()
+                .is_some_and(|error| error.starts_with("Invalid JSON at line 1, column "))
+        );
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn config_reader_accepts_utf8_bom_and_utf16() {
+        let base = std::env::temp_dir().join(format!("gdl-bom-config-{}", std::process::id()));
+        let utf8 = base.with_extension("utf8.json");
+        std::fs::write(&utf8, b"\xef\xbb\xbf{\"extractor\":{}}").expect("utf8 fixture");
+        assert_eq!(
+            read_json_config(Some(utf8.to_string_lossy().as_ref()), true),
+            (json!({"extractor":{}}), None)
+        );
+        let utf16 = base.with_extension("utf16.json");
+        let mut encoded = vec![0xff, 0xfe];
+        for unit in "{\"extractor\":{}}".encode_utf16() {
+            encoded.extend(unit.to_le_bytes());
+        }
+        std::fs::write(&utf16, encoded).expect("utf16 fixture");
+        assert_eq!(
+            read_json_config(Some(utf16.to_string_lossy().as_ref()), true),
+            (json!({"extractor":{}}), None)
+        );
+        let _ = std::fs::remove_file(utf8);
+        let _ = std::fs::remove_file(utf16);
     }
 }

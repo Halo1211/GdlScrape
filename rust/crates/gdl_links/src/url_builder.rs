@@ -1214,7 +1214,7 @@ fn has_valid_http_shape(value: &str) -> bool {
         Some((host, port)) => (host, Some(port)),
         None => (hostport, None),
     };
-    !host.is_empty() && port.is_none_or(is_valid_port)
+    !host.is_empty() && !host.contains(':') && port.is_none_or(is_valid_port)
 }
 
 #[cfg(test)]
@@ -1878,6 +1878,7 @@ mod tests {
             Ok("HTTPS://x.com/artist".to_string())
         );
         assert!(validate_url_shape("https://x.com:8080/a").is_ok());
+        assert!(validate_url_shape("https://example.com:80:90/file.jpg").is_err());
         // Python rewraps its internal port error into the website message.
         for invalid in [
             "https://x.com:/a",

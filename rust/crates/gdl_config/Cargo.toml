@@ -7,7 +7,7 @@ license.workspace = true
 [dependencies]
 gdl_core = { path = "../gdl_core" }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
 
 [lints]
 workspace = true

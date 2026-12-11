@@ -1,0 +1,960 @@
+{
+  "general": {
+    "filename": {
+      "default": "{filename}.{extension}",
+      "group": "Paths",
+      "description": "Filename format string."
+    },
+    "directory": {
+      "default": [
+        "{category}"
+      ],
+      "group": "Paths",
+      "description": "Directory path segments as a JSON list."
+    },
+    "base-directory": {
+      "default": "./gallery-dl/",
+      "group": "Paths",
+      "description": "Root directory for downloaded files."
+    },
+    "path-restrict": {
+      "default": "auto",
+      "group": "Paths",
+      "description": "Characters to replace in generated path names."
+    },
+    "path-replace": {
+      "default": "_",
+      "group": "Paths",
+      "description": "Replacement text for restricted path characters."
+    },
+    "path-remove": {
+      "default": "\\u0000-\\u001f\\u007f",
+      "group": "Paths",
+      "description": "Characters removed from generated paths."
+    },
+    "path-strip": {
+      "default": "auto",
+      "group": "Paths",
+      "description": "Characters stripped from the end of path segments."
+    },
+    "path-convert": {
+      "default": null,
+      "group": "Paths",
+      "description": "Conversions applied to generated path segments."
+    },
+    "path-extended": {
+      "default": true,
+      "group": "Paths",
+      "description": "Use Windows extended-length paths."
+    },
+    "extension-map": {
+      "default": {},
+      "group": "Paths",
+      "description": "Map file extensions to replacements."
+    },
+    "archive": {
+      "default": null,
+      "group": "Archive",
+      "description": "SQLite download archive path."
+    },
+    "archive-format": {
+      "default": null,
+      "group": "Archive",
+      "description": "Format string used as the archive item ID."
+    },
+    "archive-prefix": {
+      "default": null,
+      "group": "Archive",
+      "description": "Prefix prepended to archive IDs."
+    },
+    "archive-pragma": {
+      "default": [],
+      "group": "Archive",
+      "description": "SQLite PRAGMA statements as a JSON list."
+    },
+    "archive-event": {
+      "default": [
+        "file"
+      ],
+      "group": "Archive",
+      "description": "Events that write entries to the archive."
+    },
+    "archive-mode": {
+      "default": "file",
+      "group": "Archive",
+      "description": "Archive lookup/write mode."
+    },
+    "archive-table": {
+      "default": null,
+      "group": "Archive",
+      "description": "Custom SQLite table name."
+    },
+    "skip": {
+      "default": true,
+      "group": "Download",
+      "description": "Behavior for files already present or archived."
+    },
+    "skip-filter": {
+      "default": null,
+      "group": "Download",
+      "description": "Condition controlling which skipped files count."
+    },
+    "download": {
+      "default": true,
+      "group": "Download",
+      "description": "Enable or disable file downloads."
+    },
+    "fallback": {
+      "default": true,
+      "group": "Download",
+      "description": "Use fallback URLs when the primary URL fails."
+    },
+    "file-filter": {
+      "default": null,
+      "group": "Filters",
+      "description": "Condition applied to individual files."
+    },
+    "file-range": {
+      "default": null,
+      "group": "Filters",
+      "description": "Range applied to extracted files."
+    },
+    "file-unique": {
+      "default": false,
+      "group": "Filters",
+      "description": "Remove duplicate files."
+    },
+    "post-filter": {
+      "default": null,
+      "group": "Filters",
+      "description": "Condition applied to posts."
+    },
+    "post-range": {
+      "default": null,
+      "group": "Filters",
+      "description": "Range applied to posts."
+    },
+    "child-filter": {
+      "default": null,
+      "group": "Filters",
+      "description": "Condition applied to child extractors."
+    },
+    "child-range": {
+      "default": null,
+      "group": "Filters",
+      "description": "Range applied to child extractors."
+    },
+    "child-unique": {
+      "default": false,
+      "group": "Filters",
+      "description": "Remove duplicate child extractor targets."
+    },
+    "date-before": {
+      "default": null,
+      "group": "Filters",
+      "description": "Ignore entries newer than this date."
+    },
+    "date-after": {
+      "default": null,
+      "group": "Filters",
+      "description": "Ignore entries older than this date."
+    },
+    "blacklist": {
+      "default": null,
+      "group": "Filters",
+      "description": "Blocked child extractor categories."
+    },
+    "whitelist": {
+      "default": null,
+      "group": "Filters",
+      "description": "Allowed child extractor categories."
+    },
+    "tags-blacklist": {
+      "default": null,
+      "group": "Filters",
+      "description": "Blocked metadata tags."
+    },
+    "tags-whitelist": {
+      "default": null,
+      "group": "Filters",
+      "description": "Allowed metadata tags."
+    },
+    "user-agent": {
+      "default": "auto",
+      "group": "Network",
+      "description": "HTTP User-Agent header."
+    },
+    "referer": {
+      "default": true,
+      "group": "Network",
+      "description": "Send extractor-derived Referer headers."
+    },
+    "headers": {
+      "default": {},
+      "group": "Network",
+      "description": "Additional HTTP headers as a JSON object."
+    },
+    "browser": {
+      "default": null,
+      "group": "Network",
+      "description": "Browser/TLS impersonation preset."
+    },
+    "proxy": {
+      "default": null,
+      "group": "Network",
+      "description": "HTTP/SOCKS proxy URL."
+    },
+    "proxy-env": {
+      "default": true,
+      "group": "Network",
+      "description": "Read proxy settings from environment variables."
+    },
+    "retries": {
+      "default": 4,
+      "group": "Network",
+      "description": "Maximum retry count for failed requests."
+    },
+    "retry-codes": {
+      "default": [],
+      "group": "Network",
+      "description": "Additional HTTP status codes to retry."
+    },
+    "timeout": {
+      "default": 30.0,
+      "group": "Network",
+      "description": "Request timeout in seconds."
+    },
+    "verify": {
+      "default": true,
+      "group": "Network",
+      "description": "Verify TLS certificates."
+    },
+    "truststore": {
+      "default": false,
+      "group": "Network",
+      "description": "Use the operating-system certificate store."
+    },
+    "sleep": {
+      "default": 0,
+      "group": "Rate limits",
+      "description": "Delay before each download."
+    },
+    "sleep-skip": {
+      "default": 0,
+      "group": "Rate limits",
+      "description": "Delay after skipping a file."
+    },
+    "sleep-request": {
+      "default": 0,
+      "group": "Rate limits",
+      "description": "Minimum interval between HTTP requests."
+    },
+    "sleep-extractor": {
+      "default": 0,
+      "group": "Rate limits",
+      "description": "Delay before starting an extractor."
+    },
+    "sleep-retries": {
+      "default": "lin=1",
+      "group": "Rate limits",
+      "description": "Delay/backoff before retrying requests."
+    },
+    "sleep-429": {
+      "default": 60.0,
+      "group": "Rate limits",
+      "description": "Delay/backoff after HTTP 429."
+    },
+    "parent": {
+      "default": false,
+      "group": "Hierarchy",
+      "description": "Mark the extractor as a parent."
+    },
+    "parent-directory": {
+      "default": false,
+      "group": "Hierarchy",
+      "description": "Use the parent directory for child extractors."
+    },
+    "parent-metadata": {
+      "default": false,
+      "group": "Hierarchy",
+      "description": "Forward parent metadata to child extractors."
+    },
+    "parent-session": {
+      "default": false,
+      "group": "Hierarchy",
+      "description": "Share the HTTP session with child extractors."
+    },
+    "parent-skip": {
+      "default": false,
+      "group": "Hierarchy",
+      "description": "Share skip counts with parent extractors."
+    },
+    "keywords": {
+      "default": {},
+      "group": "Metadata",
+      "description": "Custom metadata values as a JSON object."
+    },
+    "keywords-default": {
+      "default": null,
+      "group": "Metadata",
+      "description": "Fallback for missing metadata fields."
+    },
+    "metadata-extractor": {
+      "default": "_extr",
+      "group": "Metadata",
+      "description": "Field name for extractor metadata."
+    },
+    "metadata-parent": {
+      "default": "_parent",
+      "group": "Metadata",
+      "description": "Field name for parent metadata."
+    },
+    "metadata-path": {
+      "default": "_path",
+      "group": "Metadata",
+      "description": "Field name for path metadata."
+    },
+    "metadata-url": {
+      "default": "_url",
+      "group": "Metadata",
+      "description": "Field name for URL metadata."
+    },
+    "postprocessors": {
+      "default": null,
+      "group": "Post-processing",
+      "description": "Postprocessor definitions as JSON."
+    },
+    "cookies": {
+      "default": null,
+      "group": "Authentication",
+      "description": "Cookie file, browser source, or cookie object."
+    },
+    "cookies-update": {
+      "default": true,
+      "group": "Authentication",
+      "description": "Write refreshed cookies back to their source."
+    },
+    "username": {
+      "default": null,
+      "group": "Authentication",
+      "description": "Login username."
+    },
+    "password": {
+      "default": null,
+      "group": "Authentication",
+      "description": "Login password or API key for supported sites."
+    },
+    "netrc": {
+      "default": false,
+      "group": "Authentication",
+      "description": "Enable .netrc authentication."
+    },
+    "input": {
+      "default": true,
+      "group": "Behavior",
+      "description": "Allow interactive input prompts."
+    },
+    "init": {
+      "default": "lazy",
+      "group": "Behavior",
+      "description": "When extractor internals are initialized."
+    }
+  },
+  "sites": {
+    "pixiv": {
+      "captions": {
+        "default": false,
+        "group": "Content",
+        "description": "Download artwork captions.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "comments": {
+        "default": false,
+        "group": "Content",
+        "description": "Fetch comments.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "include": {
+        "default": [
+          "artworks"
+        ],
+        "group": "Content",
+        "description": "Related profile sections to include.",
+        "choices": [
+          "artworks",
+          "avatar",
+          "background",
+          "favorite",
+          "novel-user",
+          "novel-bookmark",
+          "sketch"
+        ]
+      },
+      "max-posts": {
+        "default": null,
+        "group": "Limits",
+        "description": "Maximum number of posts.",
+        "choices": []
+      },
+      "metadata": {
+        "default": false,
+        "group": "Metadata",
+        "description": "Fetch extended metadata.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "metadata-bookmark": {
+        "default": false,
+        "group": "Metadata",
+        "description": "Fetch bookmark metadata.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "sanity": {
+        "default": true,
+        "group": "Behavior",
+        "description": "Enable Pixiv sanity checks.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "tags": {
+        "default": "japanese",
+        "group": "Metadata",
+        "description": "Tag translation/language mode.",
+        "choices": [
+          "japanese",
+          "translated",
+          "original"
+        ]
+      },
+      "ugoira": {
+        "default": true,
+        "group": "Content",
+        "description": "Download Ugoira or original frame archive.",
+        "choices": [
+          true,
+          false,
+          "original"
+        ]
+      },
+      "refresh-token": {
+        "default": null,
+        "group": "Authentication",
+        "description": "Pixiv OAuth refresh token.",
+        "choices": []
+      }
+    },
+    "pixiv-novel": {
+      "covers": {
+        "default": false,
+        "group": "Novels",
+        "description": "Download novel cover images.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "embeds": {
+        "default": false,
+        "group": "Novels",
+        "description": "Download images embedded in novels.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "full-series": {
+        "default": false,
+        "group": "Novels",
+        "description": "Download all novels in a series.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "metadata": {
+        "default": false,
+        "group": "Metadata",
+        "description": "Fetch extended novel author metadata.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "metadata-bookmark": {
+        "default": false,
+        "group": "Metadata",
+        "description": "Fetch tags on bookmarked novels.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "comments": {
+        "default": false,
+        "group": "Metadata",
+        "description": "Fetch novel comments.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "tags": {
+        "default": "japanese",
+        "group": "Metadata",
+        "description": "Novel tag language.",
+        "choices": [
+          "japanese",
+          "translated",
+          "original"
+        ]
+      },
+      "refresh-token": {
+        "default": null,
+        "group": "Authentication",
+        "description": "Pixiv OAuth refresh token for novels.",
+        "choices": []
+      }
+    },
+    "reddit": {
+      "api": {
+        "default": "auto",
+        "group": "API",
+        "description": "Choose auto, OAuth, or REST endpoints.",
+        "choices": [
+          "auto",
+          "oauth",
+          "rest"
+        ]
+      },
+      "comments": {
+        "default": 0,
+        "group": "Content",
+        "description": "Approximate number of comments to fetch.",
+        "choices": []
+      },
+      "morecomments": {
+        "default": false,
+        "group": "Content",
+        "description": "Resolve additional comment stubs.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "embeds": {
+        "default": true,
+        "group": "Content",
+        "description": "Download media embedded in comments.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "date-min": {
+        "default": 0,
+        "group": "Filters",
+        "description": "Minimum submission date/timestamp.",
+        "choices": []
+      },
+      "date-max": {
+        "default": 253402210800,
+        "group": "Filters",
+        "description": "Maximum submission date/timestamp.",
+        "choices": []
+      },
+      "id-min": {
+        "default": null,
+        "group": "Filters",
+        "description": "Minimum Reddit submission ID.",
+        "choices": []
+      },
+      "id-max": {
+        "default": null,
+        "group": "Filters",
+        "description": "Maximum Reddit submission ID.",
+        "choices": []
+      },
+      "limit": {
+        "default": null,
+        "group": "Limits",
+        "description": "Results per API query.",
+        "choices": []
+      },
+      "pinned": {
+        "default": true,
+        "group": "Content",
+        "description": "Process pinned submissions.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "previews": {
+        "default": true,
+        "group": "Content",
+        "description": "Use Reddit previews when child downloads fail.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "recursion": {
+        "default": 0,
+        "group": "Hierarchy",
+        "description": "Maximum recursive submission depth.",
+        "choices": []
+      },
+      "selftext": {
+        "default": null,
+        "group": "Content",
+        "description": "Follow links in submission selftext.",
+        "choices": [
+          true,
+          false,
+          null
+        ]
+      },
+      "videos": {
+        "default": "dash",
+        "group": "Content",
+        "description": "Video handling mode.",
+        "choices": [
+          true,
+          false,
+          "ytdl",
+          "dash"
+        ]
+      },
+      "client-id": {
+        "default": null,
+        "group": "Authentication",
+        "description": "Reddit installed-app client ID.",
+        "choices": []
+      },
+      "user-agent-oauth": {
+        "default": null,
+        "group": "Authentication",
+        "description": "OAuth API User-Agent identity.",
+        "choices": []
+      },
+      "refresh-token": {
+        "default": null,
+        "group": "Authentication",
+        "description": "Reddit OAuth refresh token.",
+        "choices": []
+      }
+    },
+    "kemono": {
+      "files": {
+        "default": null,
+        "group": "Content",
+        "description": "File types/generators to download.",
+        "choices": []
+      },
+      "duplicates": {
+        "default": false,
+        "group": "Content",
+        "description": "Allow duplicate file hashes by type.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "revisions": {
+        "default": false,
+        "group": "Content",
+        "description": "Download post revisions.",
+        "choices": [
+          true,
+          false,
+          "unique"
+        ]
+      },
+      "order-revisions": {
+        "default": "desc",
+        "group": "Ordering",
+        "description": "Revision order.",
+        "choices": [
+          "asc",
+          "desc"
+        ]
+      },
+      "order-posts": {
+        "default": null,
+        "group": "Ordering",
+        "description": "Post order.",
+        "choices": [
+          "asc",
+          "desc"
+        ]
+      },
+      "comments": {
+        "default": false,
+        "group": "Content",
+        "description": "Fetch comments.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "dms": {
+        "default": false,
+        "group": "Content",
+        "description": "Fetch direct messages where supported.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "announcements": {
+        "default": false,
+        "group": "Content",
+        "description": "Fetch creator announcements.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "archives": {
+        "default": false,
+        "group": "Content",
+        "description": "Fetch archive-file metadata.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "archives-format": {
+        "default": "list",
+        "group": "Content",
+        "description": "Archive metadata container format.",
+        "choices": [
+          "list",
+          "dict",
+          "object"
+        ]
+      },
+      "metadata": {
+        "default": true,
+        "group": "Metadata",
+        "description": "Fetch creator profile metadata.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "original": {
+        "default": false,
+        "group": "Content",
+        "description": "Prefer original files over thumbnails.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "max-posts": {
+        "default": null,
+        "group": "Limits",
+        "description": "Maximum number of posts.",
+        "choices": []
+      }
+    },
+    "coomer": {
+      "files": {
+        "default": null,
+        "group": "Content",
+        "description": "File types/generators to download.",
+        "choices": []
+      },
+      "duplicates": {
+        "default": false,
+        "group": "Content",
+        "description": "Allow duplicate file hashes by type.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "revisions": {
+        "default": false,
+        "group": "Content",
+        "description": "Download post revisions.",
+        "choices": [
+          true,
+          false,
+          "unique"
+        ]
+      },
+      "order-revisions": {
+        "default": "desc",
+        "group": "Ordering",
+        "description": "Revision order.",
+        "choices": [
+          "asc",
+          "desc"
+        ]
+      },
+      "order-posts": {
+        "default": null,
+        "group": "Ordering",
+        "description": "Post order.",
+        "choices": [
+          "asc",
+          "desc"
+        ]
+      },
+      "comments": {
+        "default": false,
+        "group": "Content",
+        "description": "Fetch comments.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "dms": {
+        "default": false,
+        "group": "Content",
+        "description": "Fetch direct messages where supported.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "announcements": {
+        "default": false,
+        "group": "Content",
+        "description": "Fetch creator announcements.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "archives": {
+        "default": false,
+        "group": "Content",
+        "description": "Fetch archive-file metadata.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "archives-format": {
+        "default": "list",
+        "group": "Content",
+        "description": "Archive metadata container format.",
+        "choices": [
+          "list",
+          "dict",
+          "object"
+        ]
+      },
+      "metadata": {
+        "default": true,
+        "group": "Metadata",
+        "description": "Fetch creator profile metadata.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "original": {
+        "default": false,
+        "group": "Content",
+        "description": "Prefer original files over thumbnails.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "max-posts": {
+        "default": null,
+        "group": "Limits",
+        "description": "Maximum number of posts.",
+        "choices": []
+      }
+    },
+    "deviantart": {
+      "include": {
+        "default": "gallery",
+        "group": "Content",
+        "description": "Profile sections to include.",
+        "choices": []
+      },
+      "folders": {
+        "default": false,
+        "group": "Content",
+        "description": "Process gallery folders.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "journals": {
+        "default": "html",
+        "group": "Content",
+        "description": "Journal output mode.",
+        "choices": [
+          false,
+          "html",
+          "text"
+        ]
+      },
+      "mature": {
+        "default": true,
+        "group": "Content",
+        "description": "Include mature content when authorized.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "original": {
+        "default": false,
+        "group": "Content",
+        "description": "Prefer original files.",
+        "choices": [
+          true,
+          false
+        ]
+      },
+      "quality": {
+        "default": 100,
+        "group": "Content",
+        "description": "Image quality percentage.",
+        "choices": []
+      },
+      "client-id": {
+        "default": null,
+        "group": "Authentication",
+        "description": "DeviantArt API client ID.",
+        "choices": []
+      },
+      "client-secret": {
+        "default": null,
+        "group": "Authentication",
+        "description": "DeviantArt API client secret.",
+        "choices": []
+      },
+      "refresh-token": {
+        "default": null,
+        "group": "Authentication",
+        "description": "OAuth refresh token.",
+        "choices": []
+      }
+    }
+  }
+}

@@ -9,16 +9,30 @@
 
 /// Report whether `text` parses as a single Python expression.
 pub(crate) fn is_valid_expression(text: &str) -> bool {
-    if text.contains('\0') || text.len() > 16 * 1024 {
+    if text.contains('\0') {
         return false;
     }
     let Ok(tokens) = tokenize(text) else {
         return false;
     };
-    if tokens.len() > 512 {
+    if maximum_nesting(&tokens) > 512 {
         return false;
     }
     Parser { tokens, pos: 0 }.parse_eval().is_ok()
+}
+
+fn maximum_nesting(tokens: &[Token]) -> usize {
+    let mut depth = 0usize;
+    let mut maximum = 0usize;
+    for token in tokens {
+        if matches!(token, Token::Op(op) if matches!(op.as_str(), "(" | "[" | "{")) {
+            depth += 1;
+            maximum = maximum.max(depth);
+        } else if matches!(token, Token::Op(op) if matches!(op.as_str(), ")" | "]" | "}")) {
+            depth = depth.saturating_sub(1);
+        }
+    }
+    maximum
 }
 
 // ---------------------------------------------------------------------------
@@ -401,16 +415,19 @@ impl Tokenizer {
                 self.pos += 2;
                 let mut digits = 0;
                 let mut last_underscore = false;
+                let mut initial_underscore = true;
                 while let Some(c) = self.peek() {
                     if c == '_' {
-                        if digits == 0 || last_underscore {
+                        if last_underscore || (digits == 0 && !initial_underscore) {
                             return Err(());
                         }
                         last_underscore = true;
+                        initial_underscore = false;
                         self.pos += 1;
                     } else if valid_digit(c) {
                         digits += 1;
                         last_underscore = false;
+                        initial_underscore = false;
                         self.pos += 1;
                     } else {
                         break;
@@ -444,7 +461,14 @@ impl Tokenizer {
             self.pos += 1;
             self.scan_digits()?;
         }
-        if matches!(self.peek(), Some('e' | 'E')) {
+        let exponent_digits = if matches!(self.peek(), Some('e' | 'E')) {
+            let after_marker = usize::from(matches!(self.peek_at(1), Some('+' | '-')));
+            self.peek_at(1 + after_marker)
+                .is_some_and(|c| c.is_ascii_digit())
+        } else {
+            false
+        };
+        if exponent_digits {
             self.pos += 1;
             if matches!(self.peek(), Some('+' | '-')) {
                 self.pos += 1;
@@ -1219,14 +1243,17 @@ impl Parser {
         let mut keyword_seen = false;
         let mut double_star_seen = false;
         loop {
-            if double_star_seen {
+            if double_star_seen
+                && !self.at_op("**")
+                && !(matches!(self.peek(), Token::Name(name) if !is_keyword(name))
+                    && self.peek_at(1).op("="))
+            {
                 return Err(());
             }
-            if self.eat_op("**") {
+            let double_star = self.eat_op("**");
+            if double_star || self.eat_op("*") {
                 self.parse_test()?;
-                double_star_seen = true;
-            } else if self.eat_op("*") {
-                self.parse_test()?;
+                double_star_seen |= double_star;
             } else if matches!(self.peek(), Token::Name(name) if !is_keyword(name))
                 && self.peek_at(1).op("=")
             {
@@ -1284,7 +1311,7 @@ impl Parser {
             }
             return Ok(());
         }
-        self.parse_test()?;
+        self.parse_named_expression()?;
         if self.eat_op(":") {
             if self.can_start_test() {
                 self.parse_test()?;
@@ -1385,6 +1412,11 @@ mod tests {
             "f'{x!r:>10}'",
             "await x",
             "(yield 1)",
+            "0x_ff",
+            "0b_1",
+            "1if 1else 2",
+            "f(**a, b=1)",
+            "x[a:=1]",
         ] {
             assert!(is_valid_expression(text), "{text:?} should be valid");
         }
@@ -1445,5 +1477,12 @@ mod tests {
         assert!(!is_valid_expression("x\ny"));
         assert!(!is_valid_expression("  x"));
         assert!(is_valid_expression("(x\n)"));
+    }
+
+    #[test]
+    fn valid_long_filter_expressions_are_not_size_limited() {
+        let expression = format!("{}x", "x and ".repeat(300));
+        assert!(is_valid_expression(&expression));
+        assert!(is_valid_expression(&format!("'{}'", "x".repeat(17_000))));
     }
 }

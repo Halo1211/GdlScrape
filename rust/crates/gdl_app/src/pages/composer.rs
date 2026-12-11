@@ -6121,6 +6121,27 @@ fn credential_save_error(vm: &ComposerViewModel, indonesian: bool) -> Option<Str
     None
 }
 
+fn config_save_guard(
+    vm: &ComposerViewModel,
+    active_workers: usize,
+    indonesian: bool,
+) -> Option<String> {
+    if active_workers > 0 {
+        return Some(tr(
+            indonesian,
+            "Wait for the current download to finish before changing the config.",
+            "Tunggu unduhan selesai sebelum mengubah config.",
+        ));
+    }
+    if !vm.state.cookies_file.is_empty() {
+        let (valid, message) = gdl_core::validate_cookies_txt(&vm.state.cookies_file);
+        if !valid {
+            return Some(message);
+        }
+    }
+    credential_save_error(vm, indonesian)
+}
+
 /// Handle every `composer-*` UI action (see `ui/composer.slint`).
 pub fn handle_composer_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &str) -> bool {
     match action {
@@ -6418,9 +6439,19 @@ pub fn handle_composer_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
             }
         }
         "composer-save-as" => {
-            let (target_hint, json_text) = {
-                let Ok(app) = app_arc.lock() else { return true };
+            let (target_hint, json_text, vm, indonesian) = {
+                let Ok(mut app) = app_arc.lock() else {
+                    return true;
+                };
+                let indonesian = window.get_indonesian();
                 let vm = view_model_from_window(window, &app);
+                if let Some(error) =
+                    config_save_guard(&vm, app.controller.active_workers, indonesian)
+                {
+                    global(window).set_active_tab(TAB_AUTH);
+                    show_message_at(window, &mut app, "Save config failed", &error);
+                    return true;
+                }
                 let proposed = proposed_config(&vm);
                 (
                     config_target_for(&app),
@@ -6428,9 +6459,12 @@ pub fn handle_composer_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
                         "{}\n",
                         serde_json::to_string_pretty(&proposed).unwrap_or_else(|_| "{}".to_owned())
                     ),
+                    vm,
+                    indonesian,
                 )
             };
             let hint = target_hint.to_string_lossy().into_owned();
+            let check_app = Arc::clone(app_arc);
             spawn_and_post(
                 window,
                 app_arc,
@@ -6443,7 +6477,45 @@ pub fn handle_composer_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
                     match picked {
                         Some(path) => {
                             let _ = hint;
-                            match write_config_text(&path, &json_text) {
+                            let active_workers = check_app
+                                .lock()
+                                .map(|app| app.controller.active_workers)
+                                .unwrap_or(usize::MAX);
+                            if let Some(error) = config_save_guard(&vm, active_workers, indonesian)
+                            {
+                                return Some((path, Some(error)));
+                            }
+                            let save_text = if path.exists() {
+                                let target_text = path.to_string_lossy().into_owned();
+                                let (existing, load_error) =
+                                    gdl_composer::read_json_config(Some(&target_text), false);
+                                if let Some(error) = load_error {
+                                    return Some((path, Some(error)));
+                                }
+                                let mut target_vm = vm.clone();
+                                target_vm.existing = existing;
+                                let answer = rfd::MessageDialog::new()
+                                    .set_title(tr(indonesian, "Update config", "Perbarui config"))
+                                    .set_description(tr(
+                                        indonesian,
+                                        &format!("Merge Composer settings into:\n{}\n\nUnknown options are preserved and a backup is created. Config and backup may contain login secrets in plain text. Continue?", path.display()),
+                                        &format!("Gabungkan pengaturan Composer ke:\n{}\n\nOpsi yang tidak dikelola tetap dipertahankan dan backup dibuat. Config dan backup dapat berisi secret login dalam bentuk teks biasa. Lanjutkan?", path.display()),
+                                    ))
+                                    .set_buttons(rfd::MessageButtons::YesNo)
+                                    .show();
+                                if answer != rfd::MessageDialogResult::Yes {
+                                    return None;
+                                }
+                                let proposed = proposed_config(&target_vm);
+                                format!(
+                                    "{}\n",
+                                    serde_json::to_string_pretty(&proposed)
+                                        .unwrap_or_else(|_| "{}".to_owned())
+                                )
+                            } else {
+                                json_text
+                            };
+                            match write_config_text(&path, &save_text) {
                                 Ok(_) => Some((path, None::<String>)),
                                 Err(error) => Some((path, Some(error))),
                             }
@@ -7752,6 +7824,18 @@ mod tests {
         let custom = initial_state("D:/media", 500, dir);
         assert_eq!(custom.destination, "D:/media");
         assert_eq!(custom.retries, 99);
+    }
+
+    #[test]
+    fn save_as_uses_the_same_worker_cookie_and_plaintext_credential_guards() {
+        let mut vm = sample_vm();
+        assert!(config_save_guard(&vm, 1, false).is_some());
+        vm.state.secret_value = "hunter2".to_owned();
+        vm.state.auth_category = "pixiv".to_owned();
+        vm.state.secret_key = "password".to_owned();
+        assert!(config_save_guard(&vm, 0, false).is_some());
+        vm.credential_ack = true;
+        assert_eq!(config_save_guard(&vm, 0, false), None);
     }
 
     #[test]

@@ -82,6 +82,15 @@ pub(crate) fn app_dir_path() -> PathBuf {
     gdl_core::app_data_dir().unwrap_or_else(|_| PathBuf::from("."))
 }
 
+fn migrate_legacy_history(store: &FeatureStore, legacy_path: &Path) -> Result<usize, String> {
+    store
+        .migrate_jsonl_history(legacy_path)
+        .map_err(|error| error.to_string())
+}
+
+const SCHEDULE_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
+const SESSION_AUTOSAVE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
+
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
@@ -174,6 +183,16 @@ pub(crate) struct GuiServices {
     store: Option<Arc<FeatureStore>>,
     jobs_snapshot: Arc<Mutex<Vec<DownloadJob>>>,
     confirm: Arc<Mutex<ConfirmState>>,
+    account_context: Arc<Mutex<AccountConfigContext>>,
+    secret_vault: Arc<gdl_store::SecretVault>,
+}
+
+#[derive(Default)]
+struct AccountConfigContext {
+    config_path: Option<String>,
+    active_account_profile_id: Option<i64>,
+    runtime_dir: PathBuf,
+    run_config_path: Option<PathBuf>,
 }
 
 impl GuiServices {
@@ -291,6 +310,41 @@ impl QueueServices for GuiServices {
         store.record_history(&record).map_err(|e| e.to_string())
     }
 
+    fn prepare_active_account_config(
+        &mut self,
+        account_profile_id: Option<i64>,
+        use_active_default: bool,
+    ) -> Result<Option<String>, String> {
+        let Some(store) = &self.store else {
+            let context = lock(&self.account_context);
+            if (use_active_default && context.active_account_profile_id.is_some())
+                || (!use_active_default && account_profile_id.is_some())
+            {
+                return Err("Account profiles are unavailable because the feature store could not be opened.".to_owned());
+            }
+            return Ok(None);
+        };
+        let mut context = lock(&self.account_context);
+        let mut manager = gdl_manage::SecureConfigManager::new(
+            store,
+            &self.secret_vault,
+            context.runtime_dir.clone(),
+        )
+        .with_config_path(context.config_path.clone())
+        .with_active_account_profile_id(context.active_account_profile_id);
+        let path =
+            manager.prepare_active_account_config(account_profile_id, use_active_default, false)?;
+        context.run_config_path = path.clone();
+        Ok(path.map(|path| path.to_string_lossy().into_owned()))
+    }
+
+    fn cleanup_run_account_config(&mut self) {
+        let path = lock(&self.account_context).run_config_path.take();
+        if let Some(path) = path {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
     fn notify_finished(&mut self) {
         self.push_message("Finished", "Download run finished.", "info");
     }
@@ -345,6 +399,10 @@ pub(crate) struct App {
     /// Stage-2 composer state (generated-form/reference pendings, path
     /// overrides, OAuth process; see `pages::composer::Stage2State`).
     pub composer_stage2: pages::composer::Stage2State,
+    pub pending_schedule_advances: BTreeMap<i64, (f64, f64)>,
+    pub last_schedule_poll: Instant,
+    last_session_autosave: Instant,
+    account_context: Arc<Mutex<AccountConfigContext>>,
 }
 
 impl App {
@@ -357,14 +415,39 @@ impl App {
                 eprintln!("feature store unavailable: {error}");
             })
             .ok();
+        if let Some(store) = &store {
+            match gdl_manage::legacy_history_path() {
+                Ok(path) => {
+                    if let Err(error) = migrate_legacy_history(store, &path) {
+                        eprintln!("legacy history migration failed: {error}");
+                    }
+                }
+                Err(error) => eprintln!("legacy history path unavailable: {error}"),
+            }
+            let _ = gdl_manage::start_management_services(
+                store,
+                &gdl_manage::secure_runtime_dir_in(&app_dir),
+            );
+        }
         let messages = Arc::new(Mutex::new(Vec::new()));
         let jobs_snapshot = Arc::new(Mutex::new(Vec::new()));
         let confirm_state = Arc::new(Mutex::new(ConfirmState::new()));
+        let account_context = Arc::new(Mutex::new(AccountConfigContext {
+            runtime_dir: gdl_manage::secure_runtime_dir_in(&app_dir),
+            ..AccountConfigContext::default()
+        }));
+        let secret_vault = Arc::new(gdl_store::SecretVault::new(
+            gdl_core::app_data_dir()
+                .unwrap_or_else(|_| std::path::PathBuf::from("."))
+                .join(gdl_store::VAULT_FILE),
+        ));
         let services = GuiServices {
             messages: Arc::clone(&messages),
             store: store.clone(),
             jobs_snapshot: Arc::clone(&jobs_snapshot),
             confirm: Arc::clone(&confirm_state),
+            account_context: Arc::clone(&account_context),
+            secret_vault: Arc::clone(&secret_vault),
         };
         let mut controller = QueueController::with_parts(
             Box::new(gdl_worker::DownloadWorkerFactory::new()),
@@ -372,6 +455,10 @@ impl App {
         );
         controller.gdl_cmd = gdl_core::find_gallery_dl().unwrap_or_default();
         controller.config_path = gdl_core::detect_config_path();
+        {
+            let mut context = lock(&account_context);
+            context.config_path = controller.config_path.clone();
+        }
         controller.output_dir = "./downloads".to_owned();
         // Python starts Dark (`window.py`: `current_theme = "dark"`,
         // `application.py` installs the dark palette first; a saved theme
@@ -380,7 +467,9 @@ impl App {
         // before the first settings sync would otherwise persist
         // `theme: false` and reopen Light on the next launch.
         controller.dark_theme_enabled = true;
-        controller.autosave_path = QueueController::default_autosave_path();
+        // The queue crate's minimal autosave contains a raw executable path;
+        // the GUI writes the full, redacted session payload on its timer.
+        controller.autosave_path = None;
         // Replay the Python `AppWindow.__init__` order: env probe, then
         // counts.  (`_load_autosave_silently` runs on a worker thread from
         // `run_gui` and posts the editor text back to the GUI thread.)
@@ -400,11 +489,7 @@ impl App {
             models_dirty: true,
             link_builder: pages::link_builder::LinkBuilderState::default(),
             manage: pages::manage::ManageState::new(),
-            secret_vault: Arc::new(gdl_store::SecretVault::new(
-                gdl_core::app_data_dir()
-                    .unwrap_or_else(|_| std::path::PathBuf::from("."))
-                    .join(gdl_store::VAULT_FILE),
-            )),
+            secret_vault,
             active_account_profile_id: None,
             composer_existing_config: serde_json::json!({}),
             composer_config_error: None,
@@ -422,12 +507,22 @@ impl App {
             editor_path_snapshots: std::collections::BTreeMap::new(),
             editor_postprocessor: None,
             composer_stage2: pages::composer::Stage2State::default(),
+            pending_schedule_advances: BTreeMap::new(),
+            last_schedule_poll: Instant::now(),
+            last_session_autosave: Instant::now(),
+            account_context,
         }
     }
 
     fn sync_jobs_snapshot(&self) {
         let mut snapshot = lock(&self.jobs_snapshot);
         *snapshot = self.controller.jobs.clone();
+    }
+
+    pub(crate) fn sync_account_context(&self) {
+        let mut context = lock(&self.account_context);
+        context.config_path = self.controller.config_path.clone();
+        context.active_account_profile_id = self.active_account_profile_id;
     }
 
     /// Drain service messages into the controller log; returns the first
@@ -565,6 +660,7 @@ pub(crate) fn refresh(window: &AppWindow, app: &mut App, rebuild_models: bool) {
 /// Slint equivalent of the Python QTimer/eta timers.  Runs on the GUI
 /// thread but only touches in-memory state; all blocking work is spawned.
 pub(crate) fn poll(window: &AppWindow, app_arc: &Arc<Mutex<App>>) {
+    let mut autosave_due = false;
     {
         let Ok(mut app) = app_arc.lock() else {
             return;
@@ -572,6 +668,21 @@ pub(crate) fn poll(window: &AppWindow, app_arc: &Arc<Mutex<App>>) {
         let debounced = app.controller.poll_debounce();
         let delayed = app.controller.poll_delayed_start();
         let drained = app.controller.drain_worker_events();
+        if app.last_schedule_poll.elapsed() >= SCHEDULE_POLL_INTERVAL {
+            app.last_schedule_poll = Instant::now();
+            if let Some(store) = app.store.clone() {
+                let mut host = GuiSchedulerHost {
+                    window,
+                    app: &mut app,
+                    store: &store,
+                };
+                gdl_manage::poll_schedules(&mut host);
+            }
+        }
+        if app.last_session_autosave.elapsed() >= SESSION_AUTOSAVE_INTERVAL {
+            app.last_session_autosave = Instant::now();
+            autosave_due = true;
+        }
         let rebuild = debounced.is_some() || delayed.is_some() || drained > 0;
         if window.get_show_manage()
             && app.controller.active_workers == 0
@@ -599,6 +710,9 @@ pub(crate) fn poll(window: &AppWindow, app_arc: &Arc<Mutex<App>>) {
             app.models_dirty = true;
         }
         refresh(window, &mut app, rebuild);
+    }
+    if autosave_due {
+        pages::run::autosave_full_session(window, app_arc);
     }
     // A confirmation raised inside the delayed-start path resumes by
     // starting now, not by re-running a UI action.
@@ -804,6 +918,7 @@ pub(crate) fn sync_settings_from_window(window: &AppWindow, app: &mut App) {
     } else {
         "English".to_owned()
     };
+    app.sync_account_context();
     app.sync_jobs_snapshot();
 }
 
@@ -1740,6 +1855,9 @@ fn handle_controller_action(
     match action {
         "download" | "pause" | "cancel-row" | "retry" | "stop" => {
             pages::run::run_controller_action(window, &mut app, action, snapshot);
+            if action == "download" {
+                app.sync_jobs_snapshot();
+            }
         }
         "clear-input" => pages::dashboard::clear_input_controller_action(window, &mut app),
         "toggle-audit" => {
@@ -1892,6 +2010,84 @@ fn composer_screen(name: &str) -> Option<(bool, i32, i32)> {
     Some((config, tab, preview))
 }
 
+struct GuiSchedulerHost<'a> {
+    window: &'a AppWindow,
+    app: &'a mut App,
+    store: &'a FeatureStore,
+}
+
+impl gdl_manage::SchedulerHost for GuiSchedulerHost<'_> {
+    type QueueState = gdl_queue::QueueSnapshot;
+
+    fn schedule_store(&self) -> &dyn gdl_manage::ScheduleStore {
+        self.store
+    }
+    fn active_workers(&self) -> usize {
+        self.app.controller.active_workers
+    }
+    fn delay_timer_active(&self) -> bool {
+        self.app.controller.delayed_start_at.is_some()
+    }
+    fn management_closed(&self) -> bool {
+        false
+    }
+    fn pending_schedule_advances(&mut self) -> &mut BTreeMap<i64, (f64, f64)> {
+        &mut self.app.pending_schedule_advances
+    }
+    fn scheduled_queue_restore(&mut self) -> &mut Option<String> {
+        &mut self.app.controller.scheduled_queue_restore
+    }
+    fn scheduled_queue_state(&mut self) -> &mut Option<Self::QueueState> {
+        &mut self.app.controller.scheduled_queue_state
+    }
+    fn queue_text(&self) -> String {
+        self.app.controller.editor_text.clone()
+    }
+    fn set_queue_text(&mut self, text: &str) -> Result<(), String> {
+        self.app.controller.editor_text = text.to_owned();
+        self.window.set_commands_text(text.into());
+        Ok(())
+    }
+    fn flush_pending_text_edits(&mut self) -> Result<bool, String> {
+        if self.app.controller.debounce_pending {
+            self.app.controller.poll_debounce();
+        }
+        Ok(!self.app.controller.debounce_pending)
+    }
+    fn capture_queue_state(&mut self) -> Result<Self::QueueState, String> {
+        Ok(self.app.controller.capture_queue_state())
+    }
+    fn restore_queue_state(&mut self, state: &Self::QueueState) -> Result<bool, String> {
+        Ok(self.app.controller.restore_queue_state(state.clone()))
+    }
+    fn rebuild_from_text(&mut self) -> Result<bool, String> {
+        Ok(self.app.controller.rebuild_from_text())
+    }
+    fn clear_jobs(&mut self) {
+        self.app.controller.jobs.clear();
+        self.app.controller.results.clear();
+        self.app.controller.populate_queue_table();
+    }
+    fn start_download_now(
+        &mut self,
+        source: &str,
+        account_profile_id: Option<i64>,
+        use_account_override: bool,
+    ) -> Result<bool, String> {
+        let started = self.app.controller.start_download_now_with(
+            source,
+            account_profile_id,
+            use_account_override,
+        );
+        self.app.sync_jobs_snapshot();
+        self.app.models_dirty = true;
+        Ok(started)
+    }
+    fn append_log(&mut self, message: &str) {
+        self.app.controller.append_log(message);
+    }
+}
+
 fn run_gui(screen: Option<&str>) -> Result<(), slint::PlatformError> {
     let window = AppWindow::new()?;
     // Dark first, like Python (`application.py` sets the dark palette/QSS
@@ -1921,6 +2117,23 @@ fn run_gui(screen: Option<&str>) -> Result<(), slint::PlatformError> {
         refresh(&window, &mut app, true);
     }
 
+    if let Ok(mut app) = app_arc.lock()
+        && let Some(store) = app.store.clone()
+    {
+        let mut recovery_ui = GuiRecoveryUi {
+            window: &window,
+            app: &mut app,
+        };
+        if let Err(error) =
+            gdl_manage::offer_crash_recovery(store.as_ref(), &mut recovery_ui, 0, false)
+        {
+            recovery_ui
+                .app
+                .controller
+                .append_log(&format!("[recovery] {error}"));
+        }
+    }
+
     // History + autosave load on worker threads (blocking reads).
     if let Ok(app) = app_arc.lock() {
         if let Some(store) = app.store.clone() {
@@ -1935,7 +2148,7 @@ fn run_gui(screen: Option<&str>) -> Result<(), slint::PlatformError> {
                 });
             });
         }
-        if let Some(autosave_path) = app.controller.autosave_path.clone() {
+        if let Some(autosave_path) = QueueController::default_autosave_path() {
             spawn_and_post(
                 &window,
                 &app_arc,
@@ -2307,6 +2520,49 @@ fn run_gui(screen: Option<&str>) -> Result<(), slint::PlatformError> {
     result
 }
 
+struct GuiRecoveryUi<'a> {
+    window: &'a AppWindow,
+    app: &'a mut App,
+}
+
+impl gdl_manage::RecoveryUi for GuiRecoveryUi<'_> {
+    fn question(&mut self, title: &str, text: &str) -> Result<bool, String> {
+        let answer = rfd::MessageDialog::new()
+            .set_title(title)
+            .set_description(text)
+            .set_buttons(rfd::MessageButtons::YesNo)
+            .show();
+        Ok(answer == rfd::MessageDialogResult::Yes)
+    }
+
+    fn information(&mut self, title: &str, text: &str) {
+        self.app.controller.append_log(&format!("[{title}] {text}"));
+        self.window.set_message_title(title.into());
+        self.window.set_message_text(text.into());
+        self.window.set_show_message(true);
+    }
+
+    fn warning(&mut self, title: &str, text: &str) {
+        self.app.controller.append_log(&format!("[{title}] {text}"));
+        self.window.set_message_title(title.into());
+        self.window.set_message_text(text.into());
+        self.window.set_show_message(true);
+    }
+
+    fn set_queue_text(&mut self, text: &str) -> Result<(), String> {
+        self.app.controller.editor_text = text.to_owned();
+        self.app.controller.rebuild_from_text();
+        self.window.set_commands_text(text.into());
+        Ok(())
+    }
+
+    fn start_download(&mut self) {
+        self.app.controller.start_download_now();
+        self.app.sync_jobs_snapshot();
+        self.app.models_dirty = true;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2434,9 +2690,16 @@ mod tests {
             store: None,
             jobs_snapshot: Arc::new(Mutex::new(Vec::new())),
             confirm: Arc::clone(&state),
+            account_context: Arc::new(Mutex::new(AccountConfigContext::default())),
+            secret_vault: Arc::new(gdl_store::SecretVault::new(
+                std::env::temp_dir().join("gdl-app-test-vault"),
+            )),
         };
         // Regression: confirm() must not auto-yes any more.
         assert!(!services.confirm("Dedupe", "Remove duplicates?"));
+        assert_eq!(services.prepare_active_account_config(None, true), Ok(None));
+        lock(&services.account_context).active_account_profile_id = Some(7);
+        assert!(services.prepare_active_account_config(None, true).is_err());
         // After the popup Confirm arms approval, the resumed action's
         // confirm() consumes it exactly once.
         lock(&state).approve();
@@ -2466,5 +2729,82 @@ mod tests {
         assert!(snippet.contains("\"archive\""));
         assert!(snippet.contains("gallery-dl-archive.sqlite3"), "{snippet}");
         assert!(snippet.contains("journal_mode=WAL"), "{snippet}");
+    }
+
+    #[test]
+    fn app_startup_migrates_python_jsonl_history() {
+        let dir =
+            std::env::temp_dir().join(format!("gdl-app-history-migration-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp directory");
+        let store = FeatureStore::new(dir.join("library.sqlite3")).expect("feature store");
+        let history = dir.join("job_history.jsonl");
+        std::fs::write(
+            &history,
+            "{\"url\":\"https://example.com/a\",\"status\":\"done\"}\n",
+        )
+        .expect("legacy history");
+        assert_eq!(
+            migrate_legacy_history(&store, &history).expect("migration"),
+            1
+        );
+        assert_eq!(store.list_history(10, "").expect("history rows").len(), 1);
+        assert_eq!(SCHEDULE_POLL_INTERVAL, std::time::Duration::from_secs(30));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn account_secret_fields_are_masked_in_manage_ui() {
+        let source = include_str!("../ui/manage.slint");
+        assert!(source.contains("account-password; input-type: InputType.password"));
+        assert!(source.contains("account-secret-key; input-type: InputType.password"));
+    }
+
+    #[test]
+    fn management_services_are_wired_into_startup_and_the_30_second_poll() {
+        let source = include_str!("app.rs");
+        assert!(source.contains("gdl_manage::offer_crash_recovery"));
+        assert!(source.contains("gdl_manage::poll_schedules(&mut host)"));
+        assert!(source.contains(
+            "SCHEDULE_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30)"
+        ));
+        assert!(source.contains("app.last_schedule_poll.elapsed() >= SCHEDULE_POLL_INTERVAL"));
+    }
+
+    #[test]
+    fn history_writer_uses_the_refreshed_jobs_snapshot() {
+        let dir =
+            std::env::temp_dir().join(format!("gdl-app-history-snapshot-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp directory");
+        let store =
+            Arc::new(FeatureStore::new(dir.join("library.sqlite3")).expect("feature store"));
+        let jobs_snapshot = Arc::new(Mutex::new(vec![DownloadJob {
+            raw: "https://example.com/a".to_owned(),
+            is_command: false,
+            url: "https://example.com/a".to_owned(),
+            service: "pixiv".to_owned(),
+            ident: "12345".to_owned(),
+            dest: String::new(),
+            tag: String::new(),
+            notes: String::new(),
+            enabled: true,
+        }]));
+        let mut services = GuiServices {
+            messages: Arc::new(Mutex::new(Vec::new())),
+            store: Some(Arc::clone(&store)),
+            jobs_snapshot,
+            confirm: Arc::new(Mutex::new(ConfirmState::new())),
+            account_context: Arc::new(Mutex::new(AccountConfigContext::default())),
+            secret_vault: Arc::new(gdl_store::SecretVault::new(dir.join("vault.json"))),
+        };
+        services
+            .write_history(0, &JobResult::new(0, "done"))
+            .expect("history write");
+        let rows = store.list_history(10, "").expect("history rows");
+        assert_eq!(rows[0]["service"], "pixiv");
+        assert_eq!(rows[0]["item_id"], "12345");
+        assert_eq!(rows[0]["url"], "https://example.com/a");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

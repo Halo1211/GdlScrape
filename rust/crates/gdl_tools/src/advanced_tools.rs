@@ -2197,10 +2197,7 @@ pub struct PolicyEditorRow<'a> {
 /// fall back to `default`, then the result is clamped to the bounds
 /// (including a clamped default).
 fn clamped_policy_int(value: Option<&str>, default: i64, minimum: i64, maximum: i64) -> i64 {
-    let parsed = value
-        .and_then(|text| text.trim().parse::<i64>().ok())
-        .unwrap_or(default);
-    parsed.max(minimum).min(maximum)
+    gdl_core::safe_int(value, default, Some(minimum), Some(maximum))
 }
 
 /// `save_policy()`: build the service-policy dict from table rows —
@@ -3250,6 +3247,19 @@ mod tests {
         // Empty text falls back to the spin value, then clamps to 20.
         assert_eq!(danbooru.get("retries"), Some(&20));
         assert_eq!(danbooru.get("delay"), Some(&0));
+        let python_numbers = save_service_policy_rows(
+            &[PolicyEditorRow {
+                service: Some("big"),
+                workers: Some("1_0"),
+                retries: Some("9999999999999999999999"),
+                delay: Some("9999999999999999999999"),
+            }],
+            0,
+        );
+        let big = python_numbers.get("big").expect("big policy");
+        assert_eq!(big.get("workers"), Some(&10));
+        assert_eq!(big.get("retries"), Some(&20));
+        assert_eq!(big.get("delay"), Some(&3600));
         let mut existing = ServicePolicy::new();
         existing.insert("workers".to_owned(), 3);
         assert_eq!(

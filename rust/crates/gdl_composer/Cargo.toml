@@ -8,7 +8,7 @@ license.workspace = true
 gdl_core = { path = "../gdl_core" }
 gdl_config = { path = "../gdl_config" }
 gdl_logic = { path = "../gdl_logic" }
-serde_json = "1"
+serde_json = { version = "1", features = ["arbitrary_precision"] }
 
 [lints]
 workspace = true

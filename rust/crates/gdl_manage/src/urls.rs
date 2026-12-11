@@ -76,6 +76,19 @@ fn validate_bracketed_host(host: &str) -> Result<(), String> {
     if address_text.parse::<std::net::Ipv6Addr>().is_ok() {
         return Ok(());
     }
+    if let Some(future) = address_text
+        .strip_prefix('v')
+        .or_else(|| address_text.strip_prefix('V'))
+        && let Some((version, address)) = future.split_once('.')
+        && !version.is_empty()
+        && version.bytes().all(|byte| byte.is_ascii_hexdigit())
+        && !address.is_empty()
+        && address
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=:".contains(&byte))
+    {
+        return Ok(());
+    }
     if address_text.parse::<std::net::Ipv4Addr>().is_ok() {
         return Err("An IPv4 address cannot be in brackets".to_owned());
     }
@@ -88,6 +101,9 @@ fn parse_netloc(netloc: &str, parsed: &mut ParsedUrl) -> Result<(), String> {
     let hostinfo = match netloc.rfind('@') {
         Some(at) => {
             let userinfo = &netloc[..at];
+            if userinfo.contains(['[', ']']) {
+                return Err("Invalid IPv6 URL".to_owned());
+            }
             match userinfo.split_once(':') {
                 Some((username, password)) => {
                     parsed.username = Some(username.to_owned());
@@ -115,6 +131,9 @@ fn parse_netloc(netloc: &str, parsed: &mut ParsedUrl) -> Result<(), String> {
             None => Ok(None),
         };
         return Ok(());
+    }
+    if hostinfo.contains(['[', ']']) {
+        return Err("Invalid IPv6 URL".to_owned());
     }
     match hostinfo.split_once(':') {
         Some((host, port_text)) => {
@@ -189,6 +208,11 @@ mod tests {
         let parsed = parse_url("https://[::1]:8080/a").expect("ipv6");
         assert_eq!(parsed.hostname.as_deref(), Some("::1"));
         assert_eq!(parsed.port, Ok(Some(8080)));
+        assert!(parse_url("http://a[b]/x").is_err());
+        assert!(parse_url("http://a]b/x").is_err());
+        assert!(parse_url("http://a[b]:80/x").is_err());
+        assert!(parse_url("http://x[y]@a/x").is_err());
+        assert!(parse_url("http://[v1.fe]/x").is_ok());
     }
 
     #[test]

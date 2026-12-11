@@ -55,7 +55,13 @@ pub(crate) fn output_by_tag_text(jobs: &[DownloadJob], output_dir: &str) -> Stri
                 && job.raw == job.url
                 && (job.dest.is_empty() || job.dest == "-")
             {
-                let folder = format!("{base}/{}", job.tag.trim()).replace('\\', "/");
+                let tag = gdl_core::safe_filename(job.tag.trim());
+                let folder = if base.is_empty() {
+                    tag
+                } else {
+                    format!("{base}/{tag}")
+                }
+                .replace('\\', "/");
                 format!(
                     "gallery-dl -d \"{}\" {}",
                     folder.replace('"', "\\\""),
@@ -714,6 +720,16 @@ mod tests {
         assert!(text.contains("# set one\n#@notes keep this note\ngallery-dl -d \"D:/base/set one\" https://example.com/a"));
         assert!(text.ends_with("https://example.com/b"));
         assert!(!text.contains("D:/base/set one\" https://example.com/b"));
+    }
+
+    #[test]
+    fn output_by_tag_sanitizes_untrusted_tags_before_building_paths() {
+        let traversal = job("site", "../../../../Windows/Temp", "https://example.com/a");
+        let dot = job("site", "..", "https://example.com/b");
+        let text = output_by_tag_text(&[traversal, dot], "D:/out");
+        assert!(text.contains("D:/out/_.._.._.._Windows_Temp"), "{text}");
+        assert!(text.contains("D:/out/untagged"), "{text}");
+        assert!(!text.contains("D:/out/../../"), "{text}");
     }
 
     #[test]

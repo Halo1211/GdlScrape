@@ -190,10 +190,11 @@ pub(crate) fn handle_run_action(
                         app.controller.append_log("[session] load cancelled because a run started while the dialog was open.");
                         return;
                     }
-                    apply_session_json(window, app, &text);
-                    app.controller
-                        .append_log(&format!("[session] loaded: {}", path.display()));
-                    app.models_dirty = true;
+                    if apply_session_json(window, app, &text) {
+                        app.controller
+                            .append_log(&format!("[session] loaded: {}", path.display()));
+                        app.models_dirty = true;
+                    }
                 },
             );
         }
@@ -245,17 +246,20 @@ pub(crate) fn session_json(
         let Ok(app) = app_arc.lock() else {
             return "{}".to_owned();
         };
+        let (persisted_commands, persisted_gdl_cmd) =
+            persisted_session_secrets(&app.controller.editor_text, &app.controller.gdl_cmd);
         serde_json::json!({
             "schema": 4,
-            "commands": app.controller.editor_text,
+            "commands": persisted_commands,
             "output_dir": app.controller.output_dir,
-            "gdl_cmd": app.controller.gdl_cmd,
-            "config_path": app.controller.config_path,
+            "gdl_cmd": persisted_gdl_cmd,
+            "config_path": app.controller.config_path.as_deref().unwrap_or_default(),
             "workers": app.controller.worker_count_setting,
             "cookies": app.controller.cookies_browser,
             "retries": app.controller.retries_setting,
             "delay_minutes": app.controller.delay_minutes,
             "compress": app.controller.compress_enabled,
+            "archive": app.controller.archive_format,
             "archive_format": app.controller.archive_format,
             "convert_webp": app.controller.convert_webp,
             "audit_mode": app.controller.audit_mode,
@@ -278,6 +282,76 @@ pub(crate) fn session_json(
     serde_json::to_string_pretty(&settings).unwrap_or_else(|_| "{}".to_owned())
 }
 
+pub(crate) fn persisted_session_secrets(commands: &str, gdl_cmd: &str) -> (String, String) {
+    let safe_commands = gdl_core::redact_sensitive_database_text(commands);
+    let safe_gdl_cmd = if gdl_core::redact_sensitive_text(gdl_cmd) == gdl_cmd {
+        gdl_cmd.to_owned()
+    } else {
+        String::new()
+    };
+    (safe_commands, safe_gdl_cmd)
+}
+
+fn validate_session_commands(commands: &str) -> Result<(), String> {
+    gdl_core::parse_text_database(commands).map(|_| ())
+}
+
+fn validate_session_value(value: &serde_json::Value) -> Result<(), String> {
+    if !value.is_object()
+        || ["commands", "gdl_cmd", "config_path", "output_dir"]
+            .iter()
+            .any(|key| value.get(*key).is_some_and(|item| !item.is_string()))
+    {
+        return Err("invalid session field types".to_owned());
+    }
+    if let Some(commands) = value.get("commands").and_then(serde_json::Value::as_str) {
+        validate_session_commands(commands)?;
+    }
+    Ok(())
+}
+
+fn session_safe_int(value: &serde_json::Value, default: i64, minimum: i64, maximum: i64) -> i64 {
+    let default = default.clamp(minimum, maximum);
+    let text = match value {
+        serde_json::Value::String(text) => Some(text.clone()),
+        serde_json::Value::Number(number) => Some(
+            number
+                .as_i64()
+                .or_else(|| number.as_f64().map(|number| number as i64))
+                .unwrap_or(default)
+                .to_string(),
+        ),
+        serde_json::Value::Bool(value) => Some(if *value { "1" } else { "0" }.to_owned()),
+        _ => None,
+    };
+    gdl_core::safe_int(text.as_deref(), default, Some(minimum), Some(maximum))
+}
+
+fn valid_saved_executable(command: &str) -> bool {
+    let path = std::path::Path::new(command);
+    if path.components().count() > 1 || command.contains(['/', '\\']) {
+        path.is_file()
+    } else {
+        gdl_core::command_executable_available(Some(command))
+    }
+}
+
+fn accept_saved_executable(command: &str, executable_exists: bool) -> bool {
+    let command = command.trim();
+    !command.is_empty()
+        && !command.contains(gdl_core::REDACTED)
+        && gdl_core::redact_sensitive_text(command) == command
+        && executable_exists
+}
+
+fn archive_format_from_session(value: &serde_json::Value) -> Option<&str> {
+    let format = value
+        .get("archive")
+        .or_else(|| value.get("archive_format"))?
+        .as_str()?;
+    ["zip", "7z", "tar"].contains(&format).then_some(format)
+}
+
 pub(crate) fn autosave_full_session(window: &AppWindow, app_arc: &Arc<Mutex<App>>) {
     let Some(path) = gdl_queue::QueueController::default_autosave_path() else {
         return;
@@ -286,11 +360,15 @@ pub(crate) fn autosave_full_session(window: &AppWindow, app_arc: &Arc<Mutex<App>
     let _ = gdl_core::atomic_write_text(path, &text);
 }
 
-pub(crate) fn apply_session_json(window: &AppWindow, app: &mut App, text: &str) {
+pub(crate) fn apply_session_json(window: &AppWindow, app: &mut App, text: &str) -> bool {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
         app.controller.append_log("[session] invalid session file.");
-        return;
+        return false;
     };
+    if let Err(error) = validate_session_value(&value) {
+        app.controller.append_log(&format!("[session] {error}."));
+        return false;
+    }
     let get_string = |key: &str| value.get(key).and_then(serde_json::Value::as_str);
     if let Some(commands) = get_string("commands") {
         app.controller.editor_text = commands.to_owned();
@@ -301,8 +379,11 @@ pub(crate) fn apply_session_json(window: &AppWindow, app: &mut App, text: &str) 
         window.set_output_dir_text(output.into());
     }
     if let Some(gdl) = get_string("gdl_cmd") {
-        app.controller.gdl_cmd = gdl.to_owned();
-        window.set_gdl_cmd_text(gdl.into());
+        let gdl = gdl.trim();
+        if accept_saved_executable(gdl, valid_saved_executable(gdl)) {
+            app.controller.gdl_cmd = gdl.to_owned();
+            window.set_gdl_cmd_text(gdl.into());
+        }
     }
     if let Some(config) = get_string("config_path") {
         app.controller.config_path = Some(config.to_owned());
@@ -315,24 +396,33 @@ pub(crate) fn apply_session_json(window: &AppWindow, app: &mut App, text: &str) 
         app.controller.help_language = language.to_owned();
         window.set_indonesian(language.eq_ignore_ascii_case("Indonesia"));
     }
-    if let Some(workers) = value.get("workers").and_then(serde_json::Value::as_i64) {
-        let workers = workers.clamp(1, 32);
+    if let Some(workers_value) = value.get("workers") {
+        let workers = session_safe_int(
+            workers_value,
+            app.controller.worker_count_setting as i64,
+            1,
+            32,
+        );
         app.controller.worker_count_setting = workers as usize;
         window.set_workers_value(workers as i32);
         log::sync_log_filter_items(window, workers as usize);
     }
-    if let Some(cookies) = get_string("cookies") {
+    if let Some(cookies) = get_string("cookies")
+        && [
+            "none", "chrome", "firefox", "edge", "brave", "chromium", "opera",
+        ]
+        .contains(&cookies)
+    {
         app.controller.cookies_browser = cookies.to_owned();
         window.set_cookies_value(cookies.into());
     }
-    if let Some(retries) = value.get("retries").and_then(serde_json::Value::as_i64) {
+    if let Some(retries_value) = value.get("retries") {
+        let retries = session_safe_int(retries_value, app.controller.retries_setting, 0, 20);
         app.controller.retries_setting = retries;
         window.set_retries_value(retries as i32);
     }
-    if let Some(delay) = value
-        .get("delay_minutes")
-        .and_then(serde_json::Value::as_i64)
-    {
+    if let Some(delay_value) = value.get("delay_minutes") {
+        let delay = session_safe_int(delay_value, app.controller.delay_minutes, 0, 1440);
         app.controller.delay_minutes = delay;
         window.set_delay_value(delay as i32);
     }
@@ -340,7 +430,7 @@ pub(crate) fn apply_session_json(window: &AppWindow, app: &mut App, text: &str) 
         app.controller.compress_enabled = compress;
         window.set_compress_checked(compress);
     }
-    if let Some(format) = get_string("archive_format") {
+    if let Some(format) = archive_format_from_session(&value) {
         app.controller.archive_format = format.to_owned();
         window.set_archive_value(format.into());
     }
@@ -367,32 +457,45 @@ pub(crate) fn apply_session_json(window: &AppWindow, app: &mut App, text: &str) 
         window.global::<crate::app::Theme>().set_dark(dark);
         app.controller.dark_theme_enabled = dark;
     }
-    if let Some(id) = value
-        .get("active_account_profile_id")
-        .and_then(serde_json::Value::as_i64)
-    {
-        app.active_account_profile_id = Some(id);
+    if let Some(id) = value.get("active_account_profile_id") {
+        let id = session_safe_int(id, 0, 0, i64::MAX);
+        app.active_account_profile_id = (id > 0).then_some(id);
+        app.controller.active_account_profile_id = app.active_account_profile_id;
     }
     if let Some(policy) = value
         .get("service_policy")
-        .and_then(serde_json::Value::as_object)
-        && let Ok(parsed) = serde_json::from_value(serde_json::Value::Object(policy.clone()))
+        .filter(|policy| policy.is_object())
     {
-        app.controller.service_policy = parsed;
+        app.controller.service_policy = gdl_core::sanitize_service_policy(policy);
     }
     if let Some(strategy) = value
         .get("retry_strategy")
         .and_then(serde_json::Value::as_object)
-        && let Ok(parsed) = serde_json::from_value(serde_json::Value::Object(strategy.clone()))
     {
-        app.controller.retry_strategy = parsed;
+        let mut normalized = gdl_queue::default_retry_strategy();
+        for (key, value) in strategy {
+            if let (Some(target), Some(value)) = (normalized.get_mut(key), value.as_bool()) {
+                *target = value;
+            }
+        }
+        app.controller.retry_strategy = normalized;
     }
-    app.controller.rebuild_from_text();
+    if !app.controller.rebuild_from_text() {
+        app.controller
+            .append_log("[session] queue could not be rebuilt.");
+        return false;
+    }
+    app.sync_account_context();
+    true
 }
 
 #[cfg(test)]
 mod tests {
-    use super::theme_dark_from_session_value;
+    use super::{
+        accept_saved_executable, archive_format_from_session, persisted_session_secrets,
+        session_safe_int, theme_dark_from_session_value, validate_session_commands,
+        validate_session_value,
+    };
     use serde_json::json;
 
     #[test]
@@ -433,5 +536,69 @@ mod tests {
         assert_eq!(theme_dark_from_session_value(&json!(1)), None);
         assert_eq!(theme_dark_from_session_value(&json!(null)), None);
         assert_eq!(theme_dark_from_session_value(&json!(["dark"])), None);
+    }
+
+    #[test]
+    fn session_persistence_redacts_commands_and_discards_secret_executable_text() {
+        let (commands, gdl_cmd) = persisted_session_secrets(
+            "gallery-dl --password hunter2 https://example.com/a",
+            "gallery-dl -o password=hunter2",
+        );
+        assert!(!commands.contains("hunter2"));
+        assert!(commands.contains(gdl_core::REDACTED));
+        assert!(gdl_cmd.is_empty());
+        assert_eq!(
+            persisted_session_secrets("https://example.com", "gallery-dl").1,
+            "gallery-dl"
+        );
+    }
+
+    #[test]
+    fn session_commands_are_validated_before_the_restore_mutates_state() {
+        let oversized = "x".repeat(gdl_core::MAX_COMMAND_LINE_CHARS + 1);
+        assert!(validate_session_commands(&oversized).is_err());
+        assert!(validate_session_commands("https://example.com/a").is_ok());
+        assert!(validate_session_value(&json!({"commands": 42})).is_err());
+        assert!(validate_session_value(&json!({"commands": "https://example.com/a"})).is_ok());
+    }
+
+    #[test]
+    fn session_restore_keeps_the_current_executable_for_blank_or_unsafe_values() {
+        assert!(!accept_saved_executable("", true));
+        assert!(!accept_saved_executable("***REDACTED***", true));
+        assert!(!accept_saved_executable(
+            "gallery-dl --password hunter2",
+            true
+        ));
+        assert!(accept_saved_executable("gallery-dl", true));
+    }
+
+    #[test]
+    fn session_archive_schema_accepts_python_archive_key() {
+        assert_eq!(
+            archive_format_from_session(&json!({"archive": "7z"})),
+            Some("7z")
+        );
+        assert_eq!(
+            archive_format_from_session(&json!({"archive_format": "tar"})),
+            Some("tar")
+        );
+        assert_eq!(
+            archive_format_from_session(&json!({"archive": "rar"})),
+            None
+        );
+    }
+
+    #[test]
+    fn session_normalization_clamps_and_filters_python_compatible_values() {
+        assert_eq!(session_safe_int(&json!(-1), 0, 0, 20), 0);
+        assert_eq!(session_safe_int(&json!("9999"), 0, 0, 1440), 1440);
+        assert_eq!(session_safe_int(&json!("bad"), 0, 1, 32), 1);
+        assert_eq!(
+            gdl_core::sanitize_service_policy(
+                &json!({"site": {"workers": 999, "retries": -4, "delay": 9000}})
+            )["site"]["workers"],
+            32
+        );
     }
 }

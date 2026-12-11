@@ -90,9 +90,11 @@ fn check_cancelled(stop_event: Option<&AtomicBool>, message: &str) -> io::Result
 }
 
 fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
+    #[cfg(windows)]
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"));
+    #[cfg(not(windows))]
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+    home.map(PathBuf::from)
 }
 
 /// `Path.expanduser` equivalent (without `~user` lookup, like `gdl_core`).
@@ -150,11 +152,14 @@ fn temp_suffix() -> String {
 fn create_temp_file(directory: &Path, target_name: &str) -> io::Result<(File, PathBuf)> {
     for _ in 0..64 {
         let candidate = directory.join(format!(".{target_name}.{}.tmp", temp_suffix()));
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&candidate)
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
         {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        match options.open(&candidate) {
             Ok(file) => return Ok((file, candidate)),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(error) => return Err(error),
@@ -169,7 +174,14 @@ fn create_temp_file(directory: &Path, target_name: &str) -> io::Result<(File, Pa
 fn create_unique_dir(parent: &Path, prefix: &str) -> io::Result<PathBuf> {
     for _ in 0..64 {
         let candidate = parent.join(format!("{prefix}{}", temp_suffix()));
-        match fs::create_dir(&candidate) {
+        #[allow(unused_mut)]
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        match builder.create(&candidate) {
             Ok(()) => return Ok(candidate),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(error) => return Err(error),
@@ -2356,6 +2368,33 @@ mod tests {
         };
         assert!(!message.contains("background-task-secret"));
         assert!(message.contains("***REDACTED***"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn report_temporary_files_and_directories_are_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = temp_root("private-temp");
+        let (file, file_path) = create_temp_file(&root, "backup.zip").expect("private file");
+        drop(file);
+        let directory = create_unique_dir(&root, ".snapshot-").expect("private directory");
+        assert_eq!(
+            fs::metadata(file_path)
+                .expect("file mode")
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+        assert_eq!(
+            fs::metadata(&directory)
+                .expect("directory mode")
+                .permissions()
+                .mode()
+                & 0o777,
+            0o700
+        );
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]

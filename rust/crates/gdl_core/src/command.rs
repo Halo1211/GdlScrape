@@ -510,10 +510,11 @@ pub fn split_command(input: &str) -> Vec<String> {
 }
 
 fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .filter(|path| !path.as_os_str().is_empty())
+    crate::fsutil::preferred_home_dir(
+        std::env::var_os("HOME"),
+        std::env::var_os("USERPROFILE"),
+        cfg!(windows),
+    )
 }
 
 /// `os.path.expanduser` equivalent for `~` and `~/...` / `~\...` forms.

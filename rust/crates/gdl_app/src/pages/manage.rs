@@ -6,7 +6,7 @@ use gdl_manage::accounts::{
     ProfileForm, SaveProfileOutcome,
 };
 use gdl_store::FeatureStore;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 fn now_seconds() -> f64 {
     std::time::SystemTime::now()
@@ -398,10 +398,7 @@ pub fn schedule_rows(state: &ManageState) -> Vec<String> {
             let id = row.get("id").and_then(Value::as_i64).unwrap_or_default();
             let enabled = row.get("enabled").and_then(Value::as_i64).unwrap_or(0) != 0;
             let name = row.get("name").and_then(Value::as_str).unwrap_or("");
-            let mode = row
-                .get("schedule_mode")
-                .and_then(Value::as_str)
-                .unwrap_or("");
+            let mode = row.get("frequency").and_then(Value::as_str).unwrap_or("");
             let next = row
                 .get("next_run_at")
                 .and_then(Value::as_f64)
@@ -434,30 +431,12 @@ pub fn select_schedule(state: &mut ManageState, index: i32) {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_owned();
-    state.schedule_mode = row
-        .get("schedule_mode")
-        .and_then(Value::as_str)
-        .unwrap_or("interval")
-        .to_owned();
-    state.schedule_interval = row
-        .get("interval_minutes")
-        .and_then(Value::as_i64)
-        .unwrap_or(60) as i32;
-    state.schedule_daily = row
-        .get("daily_time")
-        .and_then(Value::as_str)
-        .unwrap_or("09:00")
-        .to_owned();
-    state.schedule_weekly = row
-        .get("weekly_days")
-        .and_then(Value::as_str)
-        .unwrap_or("mon")
-        .to_owned();
-    state.schedule_weekly_time = row
-        .get("weekly_time")
-        .and_then(Value::as_str)
-        .unwrap_or("09:00")
-        .to_owned();
+    let form = gdl_manage::ScheduleForm::from_record(row);
+    state.schedule_mode = form.frequency;
+    state.schedule_interval = form.interval_minutes.clamp(1, i32::MAX as i64) as i32;
+    state.schedule_daily = form.time_of_day.clone();
+    state.schedule_weekly = form.weekdays;
+    state.schedule_weekly_time = form.time_of_day;
     state.schedule_enabled = row.get("enabled").and_then(Value::as_i64).unwrap_or(0) != 0;
 }
 
@@ -475,43 +454,37 @@ pub fn new_schedule(state: &mut ManageState) {
 }
 
 pub fn save_schedule(state: &mut ManageState, store: &FeatureStore) {
-    let command = state.schedule_command.trim().to_owned();
-    if command.is_empty() {
-        state.schedule_status = "Schedule command is empty.".to_owned();
-        return;
-    }
+    let command = match gdl_manage::prepare_schedule_commands(&state.schedule_command) {
+        Ok(command) => command,
+        Err(error) => {
+            state.schedule_status = error;
+            return;
+        }
+    };
     let existing = state.selected_schedule_index_id();
-    let mut values = Map::new();
-    values.insert(
-        "name".to_owned(),
-        Value::String(if state.schedule_name.trim().is_empty() {
+    let form = gdl_manage::ScheduleForm {
+        name: if state.schedule_name.trim().is_empty() {
             "Schedule".to_owned()
         } else {
             state.schedule_name.trim().to_owned()
-        }),
-    );
-    values.insert("command_text".to_owned(), Value::String(command));
-    values.insert(
-        "schedule_mode".to_owned(),
-        Value::String(state.schedule_mode.clone()),
-    );
-    values.insert(
-        "interval_minutes".to_owned(),
-        Value::from(state.schedule_interval.max(1)),
-    );
-    values.insert(
-        "daily_time".to_owned(),
-        Value::String(state.schedule_daily.clone()),
-    );
-    values.insert(
-        "weekly_days".to_owned(),
-        Value::String(state.schedule_weekly.clone()),
-    );
-    values.insert(
-        "weekly_time".to_owned(),
-        Value::String(state.schedule_weekly_time.clone()),
-    );
-    values.insert("enabled".to_owned(), Value::from(state.schedule_enabled));
+        },
+        frequency: state.schedule_mode.clone(),
+        interval_minutes: i64::from(state.schedule_interval.max(1)),
+        time_of_day: if state.schedule_mode == "weekly" {
+            state.schedule_weekly_time.clone()
+        } else {
+            state.schedule_daily.clone()
+        },
+        weekdays: state.schedule_weekly.clone(),
+        enabled: state.schedule_enabled,
+        account_profile_id: None,
+        command_text: command.raw,
+    };
+    let mut values = form
+        .to_values(&command.safe)
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
     // preserve account_profile_id if editing
     if let Some(id) = existing
         && let Some(row) = state
@@ -838,5 +811,44 @@ mod tests {
             history_rows(&state),
             ["2025-01-02 03:04:05  [done]  pixiv  https://example.com/a"]
         );
+    }
+
+    #[test]
+    fn schedule_editor_reads_database_schema_and_round_trips_frequency_fields() {
+        let record = serde_json::json!({
+            "id": 4, "name": "weekly", "frequency": "weekly", "interval_minutes": 60,
+            "time_of_day": "10:30", "weekdays": "0,2", "enabled": 1,
+            "command_text": "https://example.com"
+        });
+        let mut state = ManageState::default();
+        state.schedules.push(record);
+        select_schedule(&mut state, 0);
+        assert_eq!(state.schedule_mode, "weekly");
+        assert_eq!(state.schedule_weekly_time, "10:30");
+        assert_eq!(state.schedule_weekly, "0,2");
+        assert!(schedule_rows(&state)[0].contains("weekly"));
+    }
+
+    #[test]
+    fn schedule_save_uses_feature_store_column_names() {
+        let dir =
+            std::env::temp_dir().join(format!("gdl-app-schedule-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp directory");
+        let store = FeatureStore::new(dir.join("library.sqlite3")).expect("feature store");
+        let mut state = ManageState {
+            schedule_name: "weekly".to_owned(),
+            schedule_command: "https://example.com/a".to_owned(),
+            schedule_mode: "weekly".to_owned(),
+            schedule_weekly: "mon,fri".to_owned(),
+            schedule_weekly_time: "10:30".to_owned(),
+            ..ManageState::default()
+        };
+        save_schedule(&mut state, &store);
+        let saved = store.list_schedules().expect("schedule rows");
+        assert_eq!(saved[0]["frequency"], "weekly");
+        assert_eq!(saved[0]["weekdays"], "mon,fri");
+        assert_eq!(saved[0]["time_of_day"], "10:30");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
