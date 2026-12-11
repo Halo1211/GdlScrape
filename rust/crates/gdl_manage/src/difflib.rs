@@ -20,9 +20,9 @@ fn find_longest_match(
     let mut bestj = blo;
     let mut bestsize = 0usize;
     let mut j2len: HashMap<usize, usize> = HashMap::new();
-    for i in alo..ahi {
+    for (i, element) in a.iter().enumerate().take(ahi).skip(alo) {
         let mut newj2len: HashMap<usize, usize> = HashMap::new();
-        if let Some(indices) = b2j.get(&a[i]) {
+        if let Some(indices) = b2j.get(element) {
             for &j in indices {
                 if j < blo {
                     continue;
@@ -46,7 +46,9 @@ fn find_longest_match(
         bestj -= 1;
         bestsize += 1;
     }
-    while besti + bestsize < ahi && bestj + bestsize < bhi && a[besti + bestsize] == b[bestj + bestsize]
+    while besti + bestsize < ahi
+        && bestj + bestsize < bhi
+        && a[besti + bestsize] == b[bestj + bestsize]
     {
         bestsize += 1;
     }

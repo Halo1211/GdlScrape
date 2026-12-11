@@ -4,12 +4,8 @@
 //! implemented: scheme, netloc, userinfo, hostname and port, with CPython's
 //! validation errors for malformed bracketed hosts and invalid ports.
 
-use serde_json::Value;
-
-use crate::python_compat::python_int_value;
-
 /// Result of splitting a URL the way `urllib.parse.urlsplit` does.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParsedUrl {
     pub scheme: String,
     pub netloc: String,
@@ -18,6 +14,19 @@ pub struct ParsedUrl {
     pub hostname: Option<String>,
     /// `Err(())` mirrors the `ValueError` raised by Python's `port` property.
     pub port: Result<Option<u16>, ()>,
+}
+
+impl Default for ParsedUrl {
+    fn default() -> Self {
+        Self {
+            scheme: String::new(),
+            netloc: String::new(),
+            username: None,
+            password: None,
+            hostname: None,
+            port: Ok(None),
+        }
+    }
 }
 
 fn split_scheme(url: &str) -> (String, &str) {
@@ -44,10 +53,22 @@ fn parse_port(text: &str) -> Result<Option<u16>, ()> {
     if text.is_empty() {
         return Ok(None);
     }
-    // Python's `port` property is `int(port, 10)` followed by a range check,
-    // so signs, whitespace and underscores behave like `int()`.
-    let value = python_int_value(&Value::String(text.to_owned())).ok_or(())?;
-    u16::try_from(value).map(Some).map_err(|_| ())
+    // CPython requires an ASCII digit string before converting and then
+    // checks the 0..=65535 range ("Port could not be cast..." otherwise).
+    if !text.chars().all(|c| c.is_ascii_digit()) {
+        return Err(());
+    }
+    let value: u32 = text
+        .chars()
+        .try_fold(0u32, |acc, c| {
+            acc.checked_mul(10)?
+                .checked_add(c.to_digit(10).unwrap_or(0))
+        })
+        .ok_or(())?;
+    if value > 65535 {
+        return Err(());
+    }
+    Ok(Some(value as u16))
 }
 
 fn validate_bracketed_host(host: &str) -> Result<(), String> {
@@ -159,7 +180,10 @@ mod tests {
 
     #[test]
     fn rejects_malformed_bracketed_hosts() {
-        assert_eq!(parse_url("https://[invalid"), Err("Invalid IPv6 URL".to_owned()));
+        assert_eq!(
+            parse_url("https://[invalid"),
+            Err("Invalid IPv6 URL".to_owned())
+        );
         assert!(parse_url("https://[x]/a").is_err());
         assert!(parse_url("https://[127.0.0.1]/a").is_err());
         let parsed = parse_url("https://[::1]:8080/a").expect("ipv6");
@@ -171,6 +195,8 @@ mod tests {
     fn invalid_ports_are_reported_like_python() {
         assert_eq!(parse_url("http://host:abc/").expect("url").port, Err(()));
         assert_eq!(parse_url("http://host:99999/").expect("url").port, Err(()));
+        assert_eq!(parse_url("http://host:+80/").expect("url").port, Err(()));
+        assert_eq!(parse_url("http://host: 80/").expect("url").port, Err(()));
         assert_eq!(parse_url("http://host:/").expect("url").port, Ok(None));
         assert_eq!(parse_url("http://host:0/").expect("url").port, Ok(Some(0)));
     }

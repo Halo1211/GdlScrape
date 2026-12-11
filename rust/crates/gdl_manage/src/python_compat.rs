@@ -91,11 +91,7 @@ pub fn python_repr(value: &Value) -> String {
     match value {
         Value::Array(items) => format!(
             "[{}]",
-            items
-                .iter()
-                .map(python_repr)
-                .collect::<Vec<_>>()
-                .join(", ")
+            items.iter().map(python_repr).collect::<Vec<_>>().join(", ")
         ),
         Value::Object(entries) => format!(
             "{{{}}}",

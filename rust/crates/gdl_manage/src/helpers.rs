@@ -111,11 +111,7 @@ pub fn account_site_error(value: &str, catalog: &[String]) -> String {
 }
 
 /// Build gallery-dl's `BROWSER[/DOMAIN][:PROFILE]` cookie source syntax.
-pub fn browser_cookie_source(
-    browser: &str,
-    profile: &str,
-    domain: &str,
-) -> Result<String, String> {
+pub fn browser_cookie_source(browser: &str, profile: &str, domain: &str) -> Result<String, String> {
     let name = browser.trim().to_lowercase();
     if name.is_empty()
         || name.chars().any(char::is_whitespace)
@@ -168,7 +164,11 @@ pub fn unique_hex_token() -> String {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |duration| duration.as_nanos() as u64);
     let counter = NEXT.fetch_add(1, Ordering::Relaxed);
-    format!("{nanos:016x}{:08x}{:08x}", std::process::id(), counter as u32)
+    format!(
+        "{nanos:016x}{:08x}{:08x}",
+        std::process::id(),
+        counter as u32
+    )
 }
 
 fn sanitize_account_site(site: &str) -> String {
@@ -189,9 +189,7 @@ fn sanitize_account_site(site: &str) -> String {
             in_invalid_run = true;
         }
     }
-    let trimmed = sanitized
-        .trim_matches(|c| c == '-' || c == '.')
-        .to_owned();
+    let trimmed = sanitized.trim_matches(|c| c == '-' || c == '.').to_owned();
     if trimmed.is_empty() {
         "account".to_owned()
     } else {
@@ -225,9 +223,7 @@ pub fn oauth_target(site: &str, instance: &str) -> Result<String, String> {
         } else {
             category.as_str()
         };
-        return Err(format!(
-            "{shown} does not support OAuth in gallery-dl"
-        ));
+        return Err(format!("{shown} does not support OAuth in gallery-dl"));
     }
     let instance_value = instance.trim();
     if category != "mastodon" {
@@ -313,13 +309,8 @@ pub fn account_action_argv(
 
 /// Trim prose punctuation without corrupting balanced URL parentheses.
 pub fn normalize_clipboard_url_candidate(value: &str) -> String {
-    let mut url: String = value
-        .trim_end_matches(|c: char| matches!(c, '.' | ',' | ';'))
-        .to_owned();
-    loop {
-        let Some(closing) = url.chars().next_back() else {
-            break;
-        };
+    let mut url: String = value.trim_end_matches(['.', ',', ';']).to_owned();
+    while let Some(closing) = url.chars().next_back() {
         let opening = match closing {
             ')' => '(',
             ']' => '[',
@@ -458,7 +449,8 @@ mod tests {
 
     #[test]
     fn installed_categories_include_documented_sites_and_catalog() {
-        let categories = installed_extractor_categories(Some(&["Custom".to_owned(), "  ".to_owned()]));
+        let categories =
+            installed_extractor_categories(Some(&["Custom".to_owned(), "  ".to_owned()]));
         assert!(categories.contains(&"pixiv".to_owned()));
         assert!(categories.contains(&"danbooru".to_owned()));
         assert!(categories.contains(&"custom".to_owned()));
@@ -537,7 +529,10 @@ mod tests {
             argv.windows(2)
                 .any(|pair| pair == ["-o", "extractor.input=true"])
         );
-        assert_eq!(argv.last().map(String::as_str), Some("oauth:mastodon:mastodon.social"));
+        assert_eq!(
+            argv.last().map(String::as_str),
+            Some("oauth:mastodon:mastodon.social")
+        );
         let clear = account_action_argv(
             "gallery-dl",
             "clear_site",
@@ -548,8 +543,15 @@ mod tests {
         )
         .expect("clear");
         assert_eq!(clear[clear.len() - 2..], ["--cache-clear", "pixiv"]);
-        let all = account_action_argv("gallery-dl", "clear_all", "pixiv", "C:/cache.sqlite3", "", "")
-            .expect("all");
+        let all = account_action_argv(
+            "gallery-dl",
+            "clear_all",
+            "pixiv",
+            "C:/cache.sqlite3",
+            "",
+            "",
+        )
+        .expect("all");
         assert_eq!(all[all.len() - 2..], ["--cache-clear", "ALL"]);
         assert_eq!(
             account_action_argv("gallery-dl", "nope", "pixiv", "C:/cache.sqlite3", "", ""),
@@ -569,16 +571,17 @@ mod tests {
         let name = path.file_name().and_then(|n| n.to_str()).expect("name");
         assert!(name.starts_with("pixiv-"), "{name}");
         assert!(name.ends_with(".sqlite3"), "{name}");
-        assert_eq!(
-            path.extension().and_then(|e| e.to_str()),
-            Some("sqlite3")
-        );
+        assert_eq!(path.extension().and_then(|e| e.to_str()), Some("sqlite3"));
         // The random part is 32 lowercase hex characters.
         let token = name
             .trim_start_matches("pixiv-")
             .trim_end_matches(".sqlite3");
         assert_eq!(token.len(), 32);
-        assert!(token.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
+        assert!(
+            token
+                .chars()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+        );
     }
 
     #[test]
@@ -639,7 +642,10 @@ mod tests {
         ];
         let text = library_records_to_database_text(&rows);
         assert!(text.starts_with("# T\n#@notes first note\nhttps://example.com/a"));
-        assert!(text.contains("gallery-dl -d F:/Out https://example.com/b"), "{text}");
+        assert!(
+            text.contains("gallery-dl -d F:/Out https://example.com/b"),
+            "{text}"
+        );
     }
 
     #[test]
@@ -691,10 +697,7 @@ mod tests {
             format_schedule_timestamp(&Value::from(f64::INFINITY)),
             "Invalid timestamp"
         );
-        assert_eq!(
-            format_schedule_timestamp(&json!(null)),
-            "Invalid timestamp"
-        );
+        assert_eq!(format_schedule_timestamp(&json!(null)), "Invalid timestamp");
     }
 
     #[test]
