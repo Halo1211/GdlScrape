@@ -43,7 +43,8 @@ export component TransfersPage inherits VerticalBox {
     // One bordered table surface (header + rows) that stretches to the
     // bottom of the card, like the Python QTableWidget: with an empty
     // queue the table background still fills the remaining card height.
-    // Column widths are the fixed PySide6 widths (38/100/125/250/95/92/105)
+    // Column widths are the fixed PySide6 widths (38/100/125/250/95/92/105,
+    // last column "Stats" per UiShellMixin.apply_language_to_ui)
     // with centred header labels; spare width stays blank at the right.
     Rectangle {
         vertical-stretch: 1;
@@ -66,7 +67,7 @@ export component TransfersPage inherits VerticalBox {
                     Text { text: root.indonesian ? "Tujuan" : "Destination"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 250px; horizontal-alignment: center; vertical-alignment: center; }
                     Text { text: "Tag"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 95px; horizontal-alignment: center; vertical-alignment: center; }
                     Text { text: "Status"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 92px; horizontal-alignment: center; vertical-alignment: center; }
-                    Text { text: root.indonesian ? "Berkas" : "Files"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 105px; horizontal-alignment: center; vertical-alignment: center; }
+                    Text { text: root.indonesian ? "Statistik" : "Stats"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 105px; horizontal-alignment: center; vertical-alignment: center; }
                 }
                 Rectangle {
                     y: parent.height - 1px;
@@ -118,6 +119,13 @@ export component TransfersPage inherits VerticalBox {
             }
             pointer-event(event) => {
                 if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                    // Qt selects the row under the cursor before the
+                    // context menu acts on it.
+                    let row-idx = Math.floor((self.pressed-y - 32px) / Theme.table-row-height);
+                    if (row-idx >= 0 && row-idx < root.queue-model.length) {
+                        root.selected-row = row-idx;
+                        root.row-selected(row-idx);
+                    }
                     root.ctx-x = Math.min(self.pressed-x, Math.max(0px, parent.width - 224px));
                     root.ctx-y = Math.min(self.pressed-y, Math.max(0px, parent.height - 335px));
                     ctx-menu-popup.show();

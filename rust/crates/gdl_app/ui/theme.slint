@@ -172,7 +172,10 @@ export global Theme {
     in-out property <bool> dark: true;
     // fonts
     out property <string> font-body-family: "Segoe UI, Inter, Helvetica Neue, Arial, sans-serif";
-    out property <string> font-mono-family: "Cascadia Mono, JetBrains Mono, Consolas, monospace";
+    // Slint takes a single font family (the Qt QSS fallback list does not
+    // resolve), so use Python's first choice; it ships with Windows
+    // Terminal / Windows 11 and matches the QPlainTextEdit rendering.
+    out property <string> font-mono-family: "Cascadia Mono";
     out property <length> font-size-base: 12px;
     out property <length> font-size-mono: 11px;
     out property <length> font-size-title: 24px;

@@ -85,6 +85,10 @@ export component ManageDialog inherits Rectangle {
                         SubtleText { text: root.indonesian ? "Aksi pemeliharaan aplikasi dan file. Backup dapat berisi data login; simpan secara pribadi." : "Application/file maintenance actions. Backups may contain login data; keep them private."; }
                         HorizontalLayout { spacing: 8px; GdlButton { text: root.indonesian ? "Buka data aplikasi" : "Open app data"; clicked => { root.ui-action("open-app-data"); } } GdlButton { text: root.indonesian ? "Cadangkan config" : "Backup config"; clicked => { root.ui-action("backup-config"); } } GdlButton { text: root.indonesian ? "Cadangkan data aplikasi" : "Backup app data"; clicked => { root.ui-action("backup-app-data"); } } }
                         HorizontalLayout { spacing: 8px; GdlButton { text: root.indonesian ? "Periksa kesehatan" : "Health check"; clicked => { root.ui-action("health"); } } GdlButton { text: root.indonesian ? "Periksa versi" : "Check version"; clicked => { root.ui-action("version"); } } GdlButton { text: root.indonesian ? "Buka folder output" : "Open output folder"; clicked => { root.ui-action("open-output"); } } }
+                        // The dashboard has no Tools/System tabs (screen
+                        // 01): those pages are reached from here, the
+                        // maintenance hub, like Feature Hub / Config.
+                        HorizontalLayout { spacing: 8px; GdlButton { text: "Feature Hub"; clicked => { root.ui-action("feature-hub"); } } GdlButton { text: root.indonesian ? "Alat Utama" : "Main Tools"; clicked => { root.ui-action("show-tools-page"); } } GdlButton { text: root.indonesian ? "Sistem" : "System"; clicked => { root.ui-action("show-system-page"); } } }
                         Rectangle { vertical-stretch: 1; }
                     }
 

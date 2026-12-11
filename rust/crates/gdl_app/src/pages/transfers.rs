@@ -191,6 +191,75 @@ pub(crate) fn preview_controller_action(
     window.set_show_message(true);
 }
 
+/// Queue-table context-menu actions (screen 06, `show_queue_context_menu`
+/// in queue_controller.py).  Returns the clipboard text for the two copy
+/// actions; every other action is applied to the controller directly and
+/// reports through the queued `QueueServices` messages like Python.
+pub(crate) fn apply_queue_context_action(
+    controller: &mut gdl_queue::QueueController,
+    action: &str,
+) -> Option<String> {
+    match action {
+        "queue-copy-url" => controller.copy_selected_url(),
+        "queue-copy-command" => controller.copy_selected_command(),
+        "queue-open-destination" => {
+            controller.open_selected_destination();
+            None
+        }
+        "queue-retry-selected" => {
+            controller.retry_selected();
+            None
+        }
+        "cancel-row" => {
+            controller.cancel_selected();
+            None
+        }
+        "queue-move-up" => {
+            controller.move_selected(-1);
+            None
+        }
+        "queue-move-down" => {
+            controller.move_selected(1);
+            None
+        }
+        "queue-move-top" => {
+            controller.move_selected_top();
+            None
+        }
+        "queue-move-bottom" => {
+            controller.move_selected_bottom();
+            None
+        }
+        "queue-delete-selected" => {
+            controller.delete_selected();
+            None
+        }
+        _ => None,
+    }
+}
+
+/// `queue-context` controller arm: run the action, write any copy text to
+/// the clipboard, and mirror a rewritten editor (move/delete resync the
+/// editor from the jobs, like `sync_editor_from_jobs`) back to the widget.
+pub(crate) fn queue_context_controller_action(
+    window: &AppWindow,
+    app: &mut App,
+    action: &str,
+    snapshot: &ActionSnapshot,
+) {
+    let clipboard_text = apply_queue_context_action(&mut app.controller, action);
+    if let Some(text) = clipboard_text
+        && let Err(error) = crate::pages::composer::copy_to_clipboard(&text)
+    {
+        app.controller
+            .append_log(&format!("[queue] clipboard copy failed: {error}"));
+    }
+    if app.controller.editor_text != snapshot.editor_text {
+        window.set_commands_text(app.controller.editor_text.clone().into());
+        app.models_dirty = true;
+    }
+}
+
 /// `dedupe` controller arm (Queue tools / Run quick tools).
 pub(crate) fn dedupe_controller_action(window: &AppWindow, app: &mut App) {
     if app.controller.remove_exact_duplicates() {
@@ -228,5 +297,140 @@ mod tests {
     fn canonical_queue_filter_maps_indonesian_labels() {
         assert_eq!(canonical_queue_filter("Selesai"), "Done");
         assert_eq!(canonical_queue_filter("Cancelled"), "Cancelled");
+    }
+
+    fn controller_with_three_jobs() -> gdl_queue::QueueController {
+        let mut controller = gdl_queue::QueueController::new();
+        controller.editor_text = concat!(
+            "https://example.com/a\n",
+            "https://user:pass@example.com/b?access_token=secret-value\n",
+            "https://example.com/c"
+        )
+        .to_owned();
+        assert!(controller.rebuild_from_text());
+        assert_eq!(controller.jobs.len(), 3);
+        controller
+    }
+
+    fn job_urls(controller: &gdl_queue::QueueController) -> Vec<String> {
+        controller.jobs.iter().map(|job| job.url.clone()).collect()
+    }
+
+    #[test]
+    fn context_copy_url_joins_selected_urls_and_redacts_secrets() {
+        let mut controller = controller_with_three_jobs();
+        controller.set_selection(&[0, 1, 2]);
+        let text = apply_queue_context_action(&mut controller, "queue-copy-url")
+            .expect("copy URL returns clipboard text");
+        assert!(text.starts_with("https://example.com/a\n"), "{text}");
+        assert!(text.contains("https://example.com/c"), "{text}");
+        // Python redacts before the text reaches the clipboard.
+        assert!(!text.contains("secret-value"), "{text}");
+        assert!(!text.contains("user:pass"), "{text}");
+        assert!(text.contains("***REDACTED***"), "{text}");
+    }
+
+    #[test]
+    fn context_copy_command_uses_the_raw_editor_line() {
+        let mut controller = controller_with_three_jobs();
+        controller.set_selection(&[1]);
+        let text = apply_queue_context_action(&mut controller, "queue-copy-command")
+            .expect("copy Command returns clipboard text");
+        assert!(text.starts_with("https://"), "{text}");
+        assert!(text.contains("example.com/b"), "{text}");
+        assert!(!text.contains("secret-value"), "{text}");
+        assert!(text.contains("***REDACTED***"), "{text}");
+    }
+
+    #[test]
+    fn context_copy_without_selection_returns_nothing() {
+        let mut controller = controller_with_three_jobs();
+        assert_eq!(
+            apply_queue_context_action(&mut controller, "queue-copy-url"),
+            None
+        );
+        assert_eq!(job_urls(&controller).len(), 3);
+    }
+
+    #[test]
+    fn context_move_top_down_and_delete_reorder_jobs_and_editor() {
+        let mut controller = controller_with_three_jobs();
+        controller.set_selection(&[2]);
+        assert_eq!(
+            apply_queue_context_action(&mut controller, "queue-move-top"),
+            None
+        );
+        assert_eq!(job_urls(&controller)[0].as_str(), "https://example.com/c");
+        assert_eq!(controller.selected_indices(), vec![0]);
+        assert!(
+            controller.editor_text.starts_with("https://example.com/c"),
+            "{}",
+            controller.editor_text
+        );
+
+        assert_eq!(
+            apply_queue_context_action(&mut controller, "queue-move-down"),
+            None
+        );
+        assert_eq!(job_urls(&controller)[1].as_str(), "https://example.com/c");
+        assert_eq!(controller.selected_indices(), vec![1]);
+
+        assert_eq!(
+            apply_queue_context_action(&mut controller, "queue-delete-selected"),
+            None
+        );
+        assert_eq!(controller.jobs.len(), 2);
+        assert!(
+            !job_urls(&controller)
+                .iter()
+                .any(|url| url == "https://example.com/c")
+        );
+        assert!(!controller.editor_text.contains("https://example.com/c"));
+    }
+
+    #[test]
+    fn context_move_requires_exactly_one_selected_row() {
+        let mut controller = controller_with_three_jobs();
+        let before = job_urls(&controller).to_vec();
+        controller.set_selection(&[0, 1]);
+        apply_queue_context_action(&mut controller, "queue-move-up");
+        assert_eq!(job_urls(&controller), before);
+    }
+
+    #[test]
+    fn context_retry_is_blocked_while_a_run_is_active() {
+        let mut controller = controller_with_three_jobs();
+        controller.set_selection(&[0]);
+        controller.active_workers = 1;
+        let editor_before = controller.editor_text.clone();
+        assert_eq!(
+            apply_queue_context_action(&mut controller, "queue-retry-selected"),
+            None
+        );
+        assert_eq!(controller.jobs.len(), 3);
+        assert_eq!(controller.editor_text, editor_before);
+    }
+
+    #[test]
+    fn context_cancel_without_a_run_is_a_noop() {
+        let mut controller = controller_with_three_jobs();
+        controller.set_selection(&[0]);
+        assert_eq!(
+            apply_queue_context_action(&mut controller, "cancel-row"),
+            None
+        );
+        assert_eq!(controller.jobs.len(), 3);
+    }
+
+    #[test]
+    fn context_open_destination_without_a_folder_is_a_noop() {
+        let mut controller = controller_with_three_jobs();
+        controller.set_selection(&[0]);
+        controller.output_dir = String::new();
+        assert_eq!(
+            apply_queue_context_action(&mut controller, "queue-open-destination"),
+            None
+        );
+        assert_eq!(controller.jobs.len(), 3);
     }
 }

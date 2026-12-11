@@ -1440,6 +1440,18 @@ fn handle_link_builder_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
     refresh(window, &mut app, false);
 }
 
+/// Dashboard pages reached from the Manage dialog (the dashboard tab bar
+/// only carries TRANSFER/LOG/WORKERS/HISTORY, as in Python; the legacy
+/// Run/Tools/System side pages live behind Manage / Feature Hub / Config).
+/// Tools is page 5 and System is page 6 in `DashboardView`.
+fn dashboard_page_for_action(action: &str) -> Option<i32> {
+    match action {
+        "show-tools-page" => Some(5),
+        "show-system-page" => Some(6),
+        _ => None,
+    }
+}
+
 fn handle_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &str) {
     handle_action_inner(window, app_arc, action);
     if let Ok(app) = app_arc.lock() {
@@ -1502,7 +1514,13 @@ fn handle_action_inner(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &s
         return;
     }
     if action == "feature-hub" {
+        window.set_show_manage(false);
         window.set_show_feature_hub(true);
+        return;
+    }
+    if let Some(page) = dashboard_page_for_action(action) {
+        window.set_show_manage(false);
+        window.set_active_page(page);
         return;
     }
     if action == "manage" {
@@ -1606,9 +1624,31 @@ fn handle_action_inner(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &s
         )
     };
     match action {
-        "download" | "pause" | "retry" | "cancel-row" | "stop" | "resume-unfinished"
-        | "clear-input" | "dedupe" | "preview" | "dry-run" | "group-sort" | "sort-service"
-        | "sort-tag" | "retry-strategy" | "rate-policy" | "toggle-audit" => {
+        "download"
+        | "pause"
+        | "retry"
+        | "cancel-row"
+        | "stop"
+        | "resume-unfinished"
+        | "clear-input"
+        | "dedupe"
+        | "preview"
+        | "dry-run"
+        | "group-sort"
+        | "sort-service"
+        | "sort-tag"
+        | "retry-strategy"
+        | "rate-policy"
+        | "toggle-audit"
+        | "queue-copy-url"
+        | "queue-copy-command"
+        | "queue-open-destination"
+        | "queue-retry-selected"
+        | "queue-move-up"
+        | "queue-move-down"
+        | "queue-move-top"
+        | "queue-move-bottom"
+        | "queue-delete-selected" => {
             handle_controller_action(window, app_arc, action, &snapshot);
         }
         "import" | "paste" | "composer" | "manage" | "help-copy" | "help-export-txt"
@@ -1707,6 +1747,17 @@ fn handle_controller_action(
         }
         "preview" => pages::transfers::preview_controller_action(window, &mut app, snapshot),
         "dedupe" => pages::transfers::dedupe_controller_action(window, &mut app),
+        "queue-copy-url"
+        | "queue-copy-command"
+        | "queue-open-destination"
+        | "queue-retry-selected"
+        | "queue-move-up"
+        | "queue-move-down"
+        | "queue-move-top"
+        | "queue-move-bottom"
+        | "queue-delete-selected" => {
+            pages::transfers::queue_context_controller_action(window, &mut app, action, snapshot);
+        }
         "resume-unfinished" | "dry-run" | "group-sort" | "sort-service" | "sort-tag"
         | "retry-strategy" | "rate-policy" | "output-by-tag" => {
             pages::tools::tools_controller_action(window, &mut app, action, snapshot);
@@ -2177,6 +2228,15 @@ fn run_gui() -> Result<(), slint::PlatformError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn manage_page_actions_map_to_tools_and_system_pages() {
+        // DashboardView page indices: 0..3 tabs, 4 Run, 5 Tools, 6 System.
+        assert_eq!(dashboard_page_for_action("show-tools-page"), Some(5));
+        assert_eq!(dashboard_page_for_action("show-system-page"), Some(6));
+        assert_eq!(dashboard_page_for_action("feature-hub"), None);
+        assert_eq!(dashboard_page_for_action("queue-copy-url"), None);
+    }
 
     #[test]
     fn identifies_engine_flag_only_as_first_argument() {
