@@ -1791,6 +1791,13 @@ pub(crate) fn write_text_and_report(
 
 pub fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let screen = match requested_screen(&args) {
+        Ok(screen) => screen,
+        Err(message) => {
+            eprintln!("{message}");
+            return std::process::ExitCode::FAILURE;
+        }
+    };
     if engine_mode(&args) {
         let forwarded: Vec<String> = args.into_iter().skip(1).collect();
         let command = gdl_core::find_gallery_dl().unwrap_or_else(|| "gallery-dl".to_owned());
@@ -1813,14 +1820,79 @@ pub fn main() -> std::process::ExitCode {
             }
         };
     }
-    if let Err(error) = run_gui() {
+    if let Err(error) = run_gui(screen.as_deref()) {
         eprintln!("Unable to start GdlScrape: {error}");
         std::process::ExitCode::FAILURE
     } else {
         std::process::ExitCode::SUCCESS
     }
 }
-fn run_gui() -> Result<(), slint::PlatformError> {
+
+fn requested_screen(args: &[String]) -> Result<Option<String>, String> {
+    let mut requested = std::env::var("GDL_SCREEN").ok();
+    let mut index = 0;
+    while index < args.len() {
+        if args[index] == "--screen" {
+            let value = args
+                .get(index + 1)
+                .filter(|value| !value.starts_with("--"))
+                .ok_or_else(|| "Usage: GdlScrape.exe [--screen <name>]".to_owned())?;
+            requested = Some(value.clone());
+            index += 1;
+        }
+        index += 1;
+    }
+    Ok(requested)
+}
+
+fn composer_screen(name: &str) -> Option<(bool, i32, i32)> {
+    let config = name.starts_with("44_config_builder_")
+        || name.starts_with("45_config_builder_")
+        || name.starts_with("46_config_builder_")
+        || name.starts_with("47_config_builder_")
+        || name.starts_with("48_config_builder_")
+        || name.starts_with("49_config_builder_")
+        || name.starts_with("50_config_builder_")
+        || name.starts_with("51_config_builder_")
+        || name.starts_with("52_config_builder_")
+        || name.starts_with("53_config_builder_")
+        || name.starts_with("54_config_builder_");
+    let (tab, preview) = if config {
+        let number = name.get(..2)?.parse::<i32>().ok()?;
+        match number {
+            44 => (0, 1),
+            45 => (0, 1),
+            46 => (1, 1),
+            47 => (2, 1),
+            48 => (3, 1),
+            49 => (4, 1),
+            50 => (5, 1),
+            51 => (5, 0),
+            52 => (5, 1),
+            53 => (5, 2),
+            54 => (5, 3),
+            _ => return None,
+        }
+    } else {
+        let number = name.get(..2)?.parse::<i32>().ok()?;
+        match number {
+            34 => (0, 0),
+            35 => (1, 0),
+            36 => (2, 0),
+            37 => (3, 0),
+            38 => (4, 0),
+            39 => (5, 0),
+            40 => (5, 0),
+            41 => (5, 1),
+            42 => (5, 2),
+            43 => (1, 0),
+            _ => return None,
+        }
+    };
+    Some((config, tab, preview))
+}
+
+fn run_gui(screen: Option<&str>) -> Result<(), slint::PlatformError> {
     let window = AppWindow::new()?;
     // Dark first, like Python (`application.py` sets the dark palette/QSS
     // before the window exists); a theme saved in the autosave overrides
@@ -2220,6 +2292,16 @@ fn run_gui() -> Result<(), slint::PlatformError> {
         },
     );
 
+    if let Some(name) = screen {
+        if let Some((config_only, tab, preview_tab)) = composer_screen(name) {
+            pages::composer::open_composer(&window, &app_arc, config_only);
+            let props = window.global::<ComposerProps>();
+            props.set_active_tab(tab);
+            props.set_preview_tab(preview_tab);
+        } else {
+            eprintln!("Unknown GdlScrape screen name: {name}");
+        }
+    }
     let result = window.run();
     drop(timer);
     result
