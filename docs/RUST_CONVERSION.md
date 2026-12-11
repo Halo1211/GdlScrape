@@ -57,3 +57,7 @@ temuan mana yang valid dan **memperbaikinya sendiri**, lalu verifikasi ulang pen
   berbeda dari python-keyring.
 - `gdl_core::timestamp_slug` memakai UTC; Python memakai waktu lokal. Samakan (crate chrono/time).
 - `gdl_core::open_path` di Windows memakai `explorer.exe`; Python memakai `os.startfile`.
+- GUI: judul/versi tampil `v0.0.0`; harus memakai versi publik dari `core.py`/pyproject.
+- GUI: grafik aktivitas menampilkan data palsu saat throughput 0; harus kosong/riil.
+- GUI: tabel Transfers terpotong di bawah jendela; pastikan scroll/ukuran sesuai Python.
+- GUI: bandingkan screenshot berdampingan dengan aplikasi PySide6 asli (warna, ukuran, spasi).
