@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
 import { SectionLabel, SubtleText, Panel, ToolRow } from "widgets.slint";
 import { VerticalBox, ScrollView } from "std-widgets.slint";
+import { ReportsPanel, ArchivePanel } from "reports.slint";
 
 export component ToolsPage inherits ScrollView {
     in property <bool> indonesian: false;
@@ -8,8 +9,8 @@ export component ToolsPage inherits ScrollView {
                         VerticalLayout {
                             padding: 14px;
                             spacing: 10px;
-                            SectionLabel { text: "Main Tools"; }
-                            SubtleText { text: "Queue and Reports are placed here in the main frame. Archive and Compression are back inside Feature Hub."; }
+                            SectionLabel { text: root.indonesian ? "Alat Utama" : "Main Tools"; }
+                            SubtleText { text: root.indonesian ? "Antrean dan Laporan ada di frame utama. Archive dan Compression ada di Feature Hub." : "Queue and Reports are placed here in the main frame. Archive and Compression are back inside Feature Hub."; }
                             Panel {
                                 show-title: true;
                                 title: root.indonesian ? "Antrean" : "Queue";
@@ -17,23 +18,34 @@ export component ToolsPage inherits ScrollView {
                                     spacing: 6px;
                                     ToolRow { label: root.indonesian ? "Lanjutkan yang Belum Selesai" : "Resume Unfinished"; hint: "Run queued, failed, stopped, or cancelled rows that are not done."; action-id: "resume-unfinished"; activated(id) => { root.ui-action(id); } }
                                     ToolRow { label: root.indonesian ? "Kelompok/Urut" : "Group/Sort"; hint: "Show counts by service/tag and sort queue safely."; action-id: "group-sort"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: root.indonesian ? "Urut per Layanan" : "Sort by Service"; hint: "Sort the queue by service, then tag, then URL."; action-id: "sort-service"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: root.indonesian ? "Urut per Tag" : "Sort by Tag"; hint: "Sort the queue by tag, then service, then URL."; action-id: "sort-tag"; activated(id) => { root.ui-action(id); } }
                                     ToolRow { label: root.indonesian ? "Validasi Kering" : "Dry-run"; hint: "Validate final commands without starting downloads."; action-id: "dry-run"; activated(id) => { root.ui-action(id); } }
                                     ToolRow { label: root.indonesian ? "Strategi Coba Ulang" : "Retry Strategy"; hint: "Choose which error classes are safe to retry automatically."; action-id: "retry-strategy"; activated(id) => { root.ui-action(id); } }
                                     ToolRow { label: root.indonesian ? "Kebijakan Rate" : "Rate Policy"; hint: "Set optional per-service worker limit, retry count, and delay seconds."; action-id: "rate-policy"; activated(id) => { root.ui-action(id); } }
                                     ToolRow { label: root.indonesian ? "Output per Tag" : "Output by Tag"; hint: "Convert tagged URL rows into commands with tag-based destination folders."; action-id: "output-by-tag"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: root.indonesian ? "Pratinjau Impor" : "Import Preview"; hint: "Preview a link database file without changing the current queue."; action-id: "import-preview"; activated(id) => { root.ui-action(id); } }
                                 }
+                            }
+                            ReportsPanel {
+                                indonesian: root.indonesian;
+                                ui-action(id) => { root.ui-action(id); }
+                            }
+                            ArchivePanel {
+                                indonesian: root.indonesian;
+                                ui-action(id) => { root.ui-action(id); }
                             }
                             Panel {
                                 show-title: true;
-                                title: root.indonesian ? "Laporan" : "Reports";
+                                title: root.indonesian ? "Pembantu & Panduan" : "Helpers & Guides";
                                 VerticalBox {
                                     spacing: 6px;
-                                    ToolRow { label: root.indonesian ? "Ekspor Gagal" : "Export Failed"; hint: "Export failed, stopped, or cancelled commands."; action-id: "export-failed"; activated(id) => { root.ui-action(id); } }
-                                    ToolRow { label: root.indonesian ? "Ekspor Log" : "Export Logs"; hint: "Export combined logs to a text file."; action-id: "export-logs"; activated(id) => { root.ui-action(id); } }
-                                    ToolRow { label: root.indonesian ? "Analisis Log" : "Analyze Logs"; hint: "Classify current combined logs by likely error type."; action-id: "analyze-logs"; activated(id) => { root.ui-action(id); } }
-                                    ToolRow { label: "Error CSV"; hint: "Export failed/stopped/cancelled result summary to CSV."; action-id: "export-error-csv"; activated(id) => { root.ui-action(id); } }
-                                    ToolRow { label: "Error HTML"; hint: "Create an HTML error report."; action-id: "error-html"; activated(id) => { root.ui-action(id); } }
-                                    ToolRow { label: "Audit HTML"; hint: "Export a portable HTML troubleshooting report."; action-id: "audit-html"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: root.indonesian ? "Command Builder (Lama)" : "Command Builder (Legacy)"; hint: "Show the legacy gallery-dl command builder guide/preview."; action-id: "command-builder"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: root.indonesian ? "Panduan Config" : "Config Guide"; hint: "Open the gallery-dl config guide."; action-id: "config-guide"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: root.indonesian ? "Editor Kebijakan Layanan" : "Service Policy Editor"; hint: "Show/edit service rate policy (workers/retries/delay)."; action-id: "service-policy-editor"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: root.indonesian ? "Editor Strategi Coba Ulang" : "Retry Strategy Editor"; hint: "Choose which error types Retry Failed may retry."; action-id: "retry-strategy-editor"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: root.indonesian ? "Bantuan Dependensi" : "Dependency Helper"; hint: "Show dependency status and install hints."; action-id: "dependency-helper"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: root.indonesian ? "Notifikasi Selesai" : "Notify Finished"; hint: "Show a finished-notification test message."; action-id: "notify-finished"; activated(id) => { root.ui-action(id); } }
                                 }
                             }
                             Rectangle { vertical-stretch: 1; }

@@ -1,0 +1,74 @@
+// GdlScrape - content filter editor.
+//
+// Port of gallery_dl_app/content_filter_editor.py: pick file types
+// instead of writing filter expressions.  Widget order and labels match
+// the PySide6 ContentFilterEditor.  Exported for the Composer dialog;
+// `ContentFilterProps` carries the state so Rust can drive it
+// (pages/editor_content_filter.rs owns the logic).
+
+import { Theme } from "theme.slint";
+import { GdlButton } from "widgets.slint";
+import { ComboBox, LineEdit } from "std-widgets.slint";
+
+export global ContentFilterProps {
+    in-out property <bool> indonesian: false;
+    in-out property <[string]> choice-model: [];
+    in-out property <int> choice-index: 0;
+    in-out property <string> source-text: "";
+    in-out property <string> extensions-text: "";
+    in-out property <bool> extensions-visible: false;
+    in-out property <string> extensions-placeholder: "jpg, png, mp4";
+    in-out property <string> help-text: "";
+    in-out property <bool> apply-enabled: true;
+    in-out property <bool> reset-enabled: false;
+
+    callback choice-selected(int);
+    callback extensions-edited(string);
+    callback apply-clicked();
+    callback reset-clicked();
+}
+
+export component ContentFilterEditor inherits VerticalLayout {
+    spacing: 6px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+
+    Text {
+        text: ContentFilterProps.indonesian ? "Jenis file apa yang disimpan?" : "Which file types should be saved?";
+        color: Theme.label-fg;
+    }
+    Text {
+        text: ContentFilterProps.source-text;
+        wrap: word-wrap;
+        color: Theme.subtle-fg;
+    }
+    ComboBox {
+        model: ContentFilterProps.choice-model;
+        current-index <=> ContentFilterProps.choice-index;
+        selected(_) => { ContentFilterProps.choice-selected(self.current-index); }
+    }
+    if ContentFilterProps.extensions-visible : LineEdit {
+        text <=> ContentFilterProps.extensions-text;
+        placeholder-text: ContentFilterProps.extensions-placeholder;
+        edited(_) => { ContentFilterProps.extensions-edited(ContentFilterProps.extensions-text); }
+    }
+    Text {
+        text: ContentFilterProps.help-text;
+        wrap: word-wrap;
+        color: Theme.subtle-fg;
+    }
+    HorizontalLayout {
+        spacing: 6px;
+        GdlButton {
+            text: ContentFilterProps.indonesian ? "Pakai jenis file ini" : "Use these file types";
+            is-enabled: ContentFilterProps.apply-enabled;
+            clicked => { ContentFilterProps.apply-clicked(); }
+        }
+        GdlButton {
+            text: ContentFilterProps.indonesian ? "Pakai filter bersama/bawaan" : "Use shared/default filter";
+            is-enabled: ContentFilterProps.reset-enabled;
+            clicked => { ContentFilterProps.reset-clicked(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+}

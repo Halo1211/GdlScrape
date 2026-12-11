@@ -1,0 +1,410 @@
+// GdlScrape - task-oriented postprocessor editor.
+//
+// Port of gallery_dl_app/postprocessor_editor.py (PostprocessorEditor).
+// The widget order follows the PySide6 form: introduction, target site,
+// draft/shared summaries, add-action row, ordered action list, move /
+// remove controls, then the per-action settings groups (ZIP,
+// information file, custom text, JSON, animation, date) and result text.
+// Exported for the Composer dialog; `PostprocessorProps` carries the
+// state so Rust (pages/editor_postprocessor.rs) can drive it.
+
+import { Theme } from "theme.slint";
+import { GdlButton, CheckControl, SpinControl } from "widgets.slint";
+import { ComboBox, LineEdit, ScrollView, TextEdit } from "std-widgets.slint";
+
+export global PostprocessorProps {
+    in-out property <bool> indonesian: false;
+    in-out property <[string]> site-model: [];
+    in-out property <int> site-index: 0;
+    in-out property <string> source-text: "";
+    in-out property <string> shared-text: "";
+    in-out property <bool> shared-visible: false;
+
+    in-out property <[string]> task-model: [];
+    in-out property <int> task-index: 0;
+    in-out property <string> task-help-text: "";
+
+    in-out property <[string]> action-rows: [];
+    in-out property <int> selected-action: -1;
+    in-out property <bool> up-enabled: false;
+    in-out property <bool> down-enabled: false;
+    in-out property <bool> remove-enabled: false;
+
+    in-out property <bool> zip-visible: false;
+    in-out property <bool> zip-keep: false;
+    in-out property <[string]> compression-model: [];
+    in-out property <int> compression-index: 0;
+    in-out property <string> zip-files-text: "";
+    in-out property <bool> zip-files-enabled: true;
+
+    in-out property <bool> metadata-visible: false;
+    in-out property <bool> json-visible: false;
+    in-out property <bool> custom-visible: false;
+    in-out property <[string]> event-model: [];
+    in-out property <int> event-index: 0;
+    in-out property <string> filename-text: "";
+    in-out property <string> filename-placeholder: "";
+    in-out property <string> name-preview-text: "";
+    in-out property <[string]> location-model: [];
+    in-out property <int> location-index: 0;
+    in-out property <string> location-note-text: "";
+    in-out property <string> directory-text: "";
+    in-out property <bool> directory-read-only: false;
+    in-out property <string> content-text: "";
+    in-out property <[string]> indent-style-model: ["spaces", "tabs", "custom"];
+    in-out property <int> indent-style-index: 0;
+    in-out property <int> indent-value: 4;
+    in-out property <bool> indent-enabled: true;
+    in-out property <bool> ascii-checked: false;
+
+    in-out property <bool> animation-visible: false;
+    in-out property <[string]> animation-format-model: [];
+    in-out property <int> animation-format-index: 0;
+    in-out property <bool> animation-keep: false;
+
+    in-out property <bool> date-visible: false;
+    in-out property <string> date-value: "";
+
+    in-out property <string> result-text: "";
+
+    callback site-selected(int);
+    callback task-selected(int);
+    callback add-clicked();
+    callback action-selected(int);
+    callback up-clicked();
+    callback down-clicked();
+    callback remove-clicked();
+    callback zip-keep-toggled(bool);
+    callback compression-selected(int);
+    callback zip-files-edited(string);
+    callback event-selected(int);
+    callback filename-edited(string);
+    callback title-filename-clicked();
+    callback indent-style-selected(int);
+    callback indent-changed(int);
+    callback ascii-toggled(bool);
+    callback location-selected(int);
+    callback location-browse-clicked();
+    callback directory-edited(string);
+    callback content-edited(string);
+    callback animation-format-selected(int);
+    callback animation-keep-toggled(bool);
+    callback date-edited(string);
+    callback advanced-clicked();
+    callback use-default-clicked();
+}
+
+component EditorNote inherits Text {
+    wrap: word-wrap;
+    color: Theme.subtle-fg;
+    font-size: Theme.font-size-base;
+}
+
+component Caption inherits Text {
+    color: Theme.label-fg;
+    font-weight: 600;
+}
+
+export component PostprocessorEditor inherits VerticalLayout {
+    spacing: 6px;
+
+    EditorNote {
+        text: PostprocessorProps.indonesian
+            ? "Pilih apa yang dilakukan pada file unduhan. Menambah tindakan mengubah draft; tindakan dijalankan pada unduhan berikutnya setelah config disimpan."
+            : "Choose what should happen to downloaded files. Adding an action changes your draft; actions run on future downloads after you save config.";
+    }
+
+    Caption { text: PostprocessorProps.indonesian ? "Terapkan tindakan untuk" : "Apply these actions to"; }
+    ComboBox {
+        model: PostprocessorProps.site-model;
+        current-index <=> PostprocessorProps.site-index;
+        selected(_) => { PostprocessorProps.site-selected(self.current-index); }
+    }
+    EditorNote { text: PostprocessorProps.source-text; }
+    if PostprocessorProps.shared-visible : Rectangle {
+        background: Theme.card-base-bg;
+        border-color: Theme.card-base-border;
+        border-width: 1px;
+        border-radius: Theme.radius-card-base;
+        VerticalLayout {
+            padding: 8px;
+            EditorNote { text: PostprocessorProps.shared-text; }
+        }
+    }
+
+    Caption { text: PostprocessorProps.indonesian ? "Tambahkan tindakan baru" : "Add a new action"; }
+    HorizontalLayout {
+        spacing: 6px;
+        ComboBox {
+            horizontal-stretch: 1;
+            model: PostprocessorProps.task-model;
+            current-index <=> PostprocessorProps.task-index;
+            selected(_) => { PostprocessorProps.task-selected(self.current-index); }
+        }
+        GdlButton {
+            text: PostprocessorProps.indonesian ? "Tambahkan tindakan ini" : "Add this action";
+            clicked => { PostprocessorProps.add-clicked(); }
+        }
+    }
+    EditorNote { text: PostprocessorProps.task-help-text; }
+
+    Caption { text: PostprocessorProps.indonesian ? "Tindakan tambahan pada target ini (berurutan pada kejadian yang sama)" : "Actions added at this target (ordered within each event)"; }
+    Rectangle {
+        min-height: 85px;
+        max-height: 115px;
+        background: Theme.table-bg;
+        border-color: Theme.table-border;
+        border-width: 1px;
+        border-radius: Theme.radius-table;
+        ScrollView {
+            VerticalLayout {
+                for row[idx] in PostprocessorProps.action-rows : Rectangle {
+                    height: 24px;
+                    background: idx == PostprocessorProps.selected-action ? Theme.menu-selected-bg : (Math.mod(idx, 2) == 0 ? Theme.table-bg : Theme.table-alt-bg);
+                    TouchArea { clicked => { PostprocessorProps.action-selected(idx); } }
+                    Text {
+                        x: 6px;
+                        width: parent.width - 12px;
+                        text: row;
+                        color: Theme.label-fg;
+                        overflow: elide;
+                        vertical-alignment: center;
+                        font-size: Theme.font-size-eyebrow;
+                    }
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 6px;
+        GdlButton {
+            text: PostprocessorProps.indonesian ? "Naikkan" : "Move up";
+            kind: "mini";
+            is-enabled: PostprocessorProps.up-enabled;
+            clicked => { PostprocessorProps.up-clicked(); }
+        }
+        GdlButton {
+            text: PostprocessorProps.indonesian ? "Turunkan" : "Move down";
+            kind: "mini";
+            is-enabled: PostprocessorProps.down-enabled;
+            clicked => { PostprocessorProps.down-clicked(); }
+        }
+        GdlButton {
+            text: PostprocessorProps.indonesian ? "Hapus tindakan terpilih" : "Remove selected action";
+            kind: "mini";
+            is-enabled: PostprocessorProps.remove-enabled;
+            clicked => { PostprocessorProps.remove-clicked(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+
+    Caption { text: PostprocessorProps.indonesian ? "Pengaturan tindakan terpilih" : "Settings for the selected action"; }
+
+    // ZIP / CBZ settings -----------------------------------------------------
+    if PostprocessorProps.zip-visible : VerticalLayout {
+        spacing: 5px;
+        CheckControl {
+            text: PostprocessorProps.indonesian ? "Pertahankan juga file unduhan asli" : "Keep the original downloaded files too";
+            checked <=> PostprocessorProps.zip-keep;
+            toggled(value) => { PostprocessorProps.zip-keep-toggled(value); }
+        }
+        ComboBox {
+            model: PostprocessorProps.compression-model;
+            current-index <=> PostprocessorProps.compression-index;
+            selected(_) => { PostprocessorProps.compression-selected(self.current-index); }
+        }
+        Caption { text: PostprocessorProps.indonesian ? "File tambahan di dalam ZIP / CBZ (opsional)" : "Extra files to include in ZIP / CBZ (optional)"; }
+        Rectangle {
+            height: 75px;
+            background: Theme.editor-bg;
+            border-color: Theme.editor-border;
+            border-width: 1px;
+            border-radius: Theme.radius-editor;
+            TextEdit {
+                width: parent.width;
+                height: parent.height;
+                text <=> PostprocessorProps.zip-files-text;
+                enabled: PostprocessorProps.zip-files-enabled;
+                placeholder-text: "info.json\ntags.txt";
+                font-family: Theme.font-mono-family;
+                font-size: Theme.font-size-mono;
+                edited(_) => { PostprocessorProps.zip-files-edited(PostprocessorProps.zip-files-text); }
+            }
+        }
+        EditorNote {
+            text: PostprocessorProps.indonesian
+                ? "Satu file yang sudah ada per baris, dihitung dari folder unduhan media. Untuk info.json, tambahkan tindakan informasi sebelum ZIP dan tulis saat galeri dimulai. Pintasan CBZ + informasi menyiapkan kedua tindakan."
+                : "One existing file per line, relative to the media download folder. For info.json, add an information action before ZIP and write it when the gallery starts. The CBZ + information shortcut sets up both actions.";
+        }
+    }
+
+    // Information-file settings ---------------------------------------------
+    if PostprocessorProps.metadata-visible : VerticalLayout {
+        spacing: 5px;
+        ComboBox {
+            model: PostprocessorProps.event-model;
+            current-index <=> PostprocessorProps.event-index;
+            selected(_) => { PostprocessorProps.event-selected(self.current-index); }
+        }
+        Caption { text: PostprocessorProps.indonesian ? "Nama file informasi (opsional)" : "Information file name (optional)"; }
+        LineEdit {
+            text <=> PostprocessorProps.filename-text;
+            placeholder-text: PostprocessorProps.filename-placeholder;
+            edited(_) => { PostprocessorProps.filename-edited(PostprocessorProps.filename-text); }
+        }
+        HorizontalLayout {
+            GdlButton {
+                text: PostprocessorProps.indonesian ? "Pakai judul postingan + ID" : "Use post title + ID";
+                kind: "mini";
+                clicked => { PostprocessorProps.title-filename-clicked(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        EditorNote { text: PostprocessorProps.name-preview-text; }
+
+        Caption { text: PostprocessorProps.indonesian ? "Lokasi file informasi" : "Where to save information files"; }
+        HorizontalLayout {
+            spacing: 6px;
+            ComboBox {
+                horizontal-stretch: 1;
+                model: PostprocessorProps.location-model;
+                current-index <=> PostprocessorProps.location-index;
+                selected(_) => { PostprocessorProps.location-selected(self.current-index); }
+            }
+            GdlButton {
+                text: PostprocessorProps.indonesian ? "Pilih folder lain…" : "Choose another folder…";
+                kind: "mini";
+                clicked => { PostprocessorProps.location-browse-clicked(); }
+            }
+        }
+        EditorNote { text: PostprocessorProps.location-note-text; }
+
+        Caption { text: PostprocessorProps.indonesian ? "Tingkat subfolder (satu per baris; kosong = lokasi terpilih)" : "Subfolder levels (one per line; blank = chosen root)"; }
+        Rectangle {
+            height: 70px;
+            background: Theme.editor-bg;
+            border-color: Theme.editor-border;
+            border-width: 1px;
+            border-radius: Theme.radius-editor;
+            TextEdit {
+                width: parent.width;
+                height: parent.height;
+                text <=> PostprocessorProps.directory-text;
+                read-only: PostprocessorProps.directory-read-only;
+                placeholder-text: "metadata\n{category}";
+                font-family: Theme.font-mono-family;
+                font-size: Theme.font-size-mono;
+                edited(_) => { PostprocessorProps.directory-edited(PostprocessorProps.directory-text); }
+            }
+        }
+
+        if PostprocessorProps.custom-visible : VerticalLayout {
+            spacing: 5px;
+            Caption { text: PostprocessorProps.indonesian ? "Teks yang ditulis (boleh memakai placeholder metadata)" : "Text to write (metadata placeholders are allowed)"; }
+            Rectangle {
+                height: 90px;
+                background: Theme.editor-bg;
+                border-color: Theme.editor-border;
+                border-width: 1px;
+                border-radius: Theme.radius-editor;
+                TextEdit {
+                    width: parent.width;
+                    height: parent.height;
+                    text <=> PostprocessorProps.content-text;
+                    font-family: Theme.font-mono-family;
+                    font-size: Theme.font-size-mono;
+                    edited(_) => { PostprocessorProps.content-edited(PostprocessorProps.content-text); }
+                }
+            }
+            EditorNote {
+                text: PostprocessorProps.indonesian
+                    ? "Contoh: {content|description} memakai teks postingan, atau deskripsinya. Field mengikuti situs; pola disimpan tanpa dijalankan di sini."
+                    : "Example: {content|description} uses the post text, or its description. Available fields depend on the website; the pattern is saved without being executed here.";
+            }
+        }
+
+        if PostprocessorProps.json-visible : VerticalLayout {
+            spacing: 5px;
+            HorizontalLayout {
+                spacing: 6px;
+                Caption { text: PostprocessorProps.indonesian ? "Indentasi JSON" : "JSON indentation"; vertical-alignment: center; }
+                ComboBox {
+                    width: 150px;
+                    model: PostprocessorProps.indent-style-model;
+                    current-index <=> PostprocessorProps.indent-style-index;
+                    selected(_) => { PostprocessorProps.indent-style-selected(self.current-index); }
+                }
+                SpinControl {
+                    value <=> PostprocessorProps.indent-value;
+                    minimum: 0;
+                    maximum: 16;
+                    is-enabled: PostprocessorProps.indent-enabled;
+                    changed(value) => { PostprocessorProps.indent-changed(value); }
+                }
+                CheckControl {
+                    text: PostprocessorProps.indonesian ? "Ubah karakter Unicode menjadi kode escape" : "Escape non-ASCII characters";
+                    checked <=> PostprocessorProps.ascii-checked;
+                    toggled(value) => { PostprocessorProps.ascii-toggled(value); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+        }
+    }
+
+    // Animation settings ----------------------------------------------------
+    if PostprocessorProps.animation-visible : VerticalLayout {
+        spacing: 5px;
+        Caption { text: PostprocessorProps.indonesian ? "Hasil animasi" : "Animation output"; }
+        ComboBox {
+            model: PostprocessorProps.animation-format-model;
+            current-index <=> PostprocessorProps.animation-format-index;
+            selected(_) => { PostprocessorProps.animation-format-selected(self.current-index); }
+        }
+        CheckControl {
+            text: PostprocessorProps.indonesian ? "Pertahankan juga file animasi asli" : "Keep the original animation files too";
+            checked <=> PostprocessorProps.animation-keep;
+            toggled(value) => { PostprocessorProps.animation-keep-toggled(value); }
+        }
+        EditorNote {
+            text: PostprocessorProps.indonesian
+                ? "Hanya untuk Ugoira Pixiv/Danbooru. Video biasa dan gambar statis tetap seperti semula. MP4/WebM/GIF memerlukan FFmpeg di PATH atau ffmpeg-location di Opsi lain. Mode original dipilih saat menambah tindakan agar tidak dikonversi dua kali."
+                : "For Pixiv/Danbooru Ugoira only. Ordinary videos and still images are unchanged. MP4/WebM/GIF require FFmpeg on PATH or ffmpeg-location in More options. Original mode is selected when adding this action to avoid a second built-in conversion.";
+        }
+    }
+
+    // Modification-date settings --------------------------------------------
+    if PostprocessorProps.date-visible : VerticalLayout {
+        spacing: 5px;
+        Caption { text: PostprocessorProps.indonesian ? "Gunakan tanggal dari metadata situs" : "Use a date from website metadata"; }
+        LineEdit {
+            text <=> PostprocessorProps.date-value;
+            placeholder-text: "{date}";
+            edited(_) => { PostprocessorProps.date-edited(PostprocessorProps.date-value); }
+        }
+        EditorNote {
+            text: PostprocessorProps.indonesian
+                ? "Mengatur tanggal modifikasi file. {date} umum dipakai; sebagian situs memakai field lain seperti {status[date]}. Tanggal tidak dievaluasi di sini."
+                : "Sets the file's modification date. {date} is a common field; some sites use another field, such as {status[date]}. No date is evaluated here.";
+        }
+    }
+
+    Text {
+        text: PostprocessorProps.result-text;
+        wrap: word-wrap;
+        color: Theme.label-fg;
+    }
+
+    HorizontalLayout {
+        spacing: 6px;
+        GdlButton {
+            text: PostprocessorProps.indonesian ? "Opsi lain untuk tindakan ini…" : "More options for this action…";
+            clicked => { PostprocessorProps.advanced-clicked(); }
+        }
+        GdlButton {
+            text: PostprocessorProps.indonesian ? "Hapus tindakan tambahan target ini" : "Remove this target's additional actions";
+            kind: "ghost";
+            clicked => { PostprocessorProps.use-default-clicked(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+}

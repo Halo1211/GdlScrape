@@ -35,12 +35,8 @@ pub fn site_options(indonesian: bool) -> Vec<(String, String)> {
 }
 
 pub fn mode_options(site: &str, indonesian: bool) -> Vec<(String, String)> {
-    let mut keys: Vec<&str> = gdl_links::url_recipe_modes(site)
-        .unwrap_or(&[])
-        .iter()
-        .copied()
-        .collect();
-    if !keys.iter().any(|key| *key == "url") {
+    let mut keys: Vec<&str> = gdl_links::url_recipe_modes(site).unwrap_or(&[]).to_vec();
+    if !keys.contains(&"url") {
         keys.push("url");
     }
     keys.into_iter()
@@ -192,7 +188,7 @@ pub fn sync_state(state: &mut LinkBuilderState, indonesian: bool) {
         state.batch_text = batch_text;
     }
     let specs = field_specs(&state.site_key, &state.mode_key, indonesian);
-    let field_values: Vec<String> = state.fields.iter().cloned().collect();
+    let field_values: Vec<String> = state.fields.to_vec();
     match build_links(
         &state.site_key,
         &state.mode_key,

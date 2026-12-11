@@ -13,6 +13,28 @@ use crate::app::{
     refresh, show_report_messages, spawn_and_post,
 };
 
+/// Sort jobs by (service, tag, url) for Group/Sort Queue.
+pub(crate) fn sort_jobs_by_service(jobs: &mut [DownloadJob]) {
+    jobs.sort_by(|a, b| {
+        (a.service.as_str(), a.tag.as_str(), a.url.as_str()).cmp(&(
+            b.service.as_str(),
+            b.tag.as_str(),
+            b.url.as_str(),
+        ))
+    });
+}
+
+/// Sort jobs by (tag, service, url) for Group/Sort Queue.
+pub(crate) fn sort_jobs_by_tag(jobs: &mut [DownloadJob]) {
+    jobs.sort_by(|a, b| {
+        (a.tag.as_str(), a.service.as_str(), a.url.as_str()).cmp(&(
+            b.tag.as_str(),
+            b.service.as_str(),
+            b.url.as_str(),
+        ))
+    });
+}
+
 /// Rewrite plain-URL tagged rows into `gallery-dl -d "<out>/<tag>" <url>`
 /// commands (Tools -> Output by Tag).
 pub(crate) fn output_by_tag_text(jobs: &[DownloadJob], output_dir: &str) -> String {
@@ -118,6 +140,42 @@ pub(crate) fn tools_controller_action(
             window.set_message_title("Group/Sort".into());
             window.set_message_text(gdl_core::redact_sensitive_text(&text).into());
             window.set_show_message(true);
+        }
+        "sort-service" => {
+            if app.controller.active_workers > 0 {
+                app.controller
+                    .append_log("[queue] stop current download before sorting the queue.");
+                window.set_message_title("Sort Queue".into());
+                window.set_message_text("Stop current download before sorting the queue.".into());
+                window.set_show_message(true);
+                return;
+            }
+            app.controller.rebuild_from_text();
+            sort_jobs_by_service(&mut app.controller.jobs);
+            let text = gdl_core::jobs_to_database_text(&app.controller.jobs);
+            app.controller.editor_text = text.clone();
+            app.controller.rebuild_from_text();
+            window.set_commands_text(text.into());
+            app.controller.append_log("[queue] sorted by service");
+            app.models_dirty = true;
+        }
+        "sort-tag" => {
+            if app.controller.active_workers > 0 {
+                app.controller
+                    .append_log("[queue] stop current download before sorting the queue.");
+                window.set_message_title("Sort Queue".into());
+                window.set_message_text("Stop current download before sorting the queue.".into());
+                window.set_show_message(true);
+                return;
+            }
+            app.controller.rebuild_from_text();
+            sort_jobs_by_tag(&mut app.controller.jobs);
+            let text = gdl_core::jobs_to_database_text(&app.controller.jobs);
+            app.controller.editor_text = text.clone();
+            app.controller.rebuild_from_text();
+            window.set_commands_text(text.into());
+            app.controller.append_log("[queue] sorted by tag");
+            app.models_dirty = true;
         }
         "retry-strategy" => {
             let mut lines = vec!["Retry Strategy:".to_owned()];
@@ -453,4 +511,81 @@ pub(crate) fn handle_tools_action(
         _ => return false,
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gdl_core::DownloadJob;
+
+    fn job(service: &str, tag: &str, url: &str) -> DownloadJob {
+        DownloadJob {
+            raw: url.to_owned(),
+            is_command: false,
+            url: url.to_owned(),
+            service: service.to_owned(),
+            ident: String::new(),
+            dest: String::new(),
+            tag: tag.to_owned(),
+            notes: String::new(),
+            enabled: true,
+        }
+    }
+
+    #[test]
+    fn sort_jobs_by_service_groups_service_then_tag() {
+        let mut jobs = vec![
+            job("reddit", "b", "u2"),
+            job("kemono", "z", "u1"),
+            job("kemono", "a", "u3"),
+        ];
+        sort_jobs_by_service(&mut jobs);
+        assert_eq!(jobs[0].service, "kemono");
+        assert_eq!(jobs[0].tag, "a");
+        assert_eq!(jobs[2].service, "reddit");
+    }
+
+    #[test]
+    fn sort_jobs_by_tag_groups_tag_then_service() {
+        let mut jobs = vec![
+            job("reddit", "z", "u2"),
+            job("kemono", "a", "u1"),
+            job("coomer", "a", "u3"),
+        ];
+        sort_jobs_by_tag(&mut jobs);
+        assert_eq!(jobs[0].tag, "a");
+        assert_eq!(jobs[0].service, "coomer");
+        assert_eq!(jobs[2].tag, "z");
+    }
+
+    #[test]
+    fn output_by_tag_rewrites_plain_url_rows() {
+        let jobs = vec![
+            DownloadJob {
+                raw: "https://example.com/a".to_owned(),
+                is_command: false,
+                url: "https://example.com/a".to_owned(),
+                service: "kemono".to_owned(),
+                ident: String::new(),
+                dest: String::new(),
+                tag: "art".to_owned(),
+                notes: String::new(),
+                enabled: true,
+            },
+            DownloadJob {
+                raw: "gallery-dl https://example.com/b".to_owned(),
+                is_command: true,
+                url: "https://example.com/b".to_owned(),
+                service: "kemono".to_owned(),
+                ident: String::new(),
+                dest: String::new(),
+                tag: "art".to_owned(),
+                notes: String::new(),
+                enabled: true,
+            },
+        ];
+        let text = output_by_tag_text(&jobs, "C:/out");
+        assert!(text.contains("gallery-dl -d \"C:/out/art\" https://example.com/a"));
+        assert!(text.contains("gallery-dl https://example.com/b"));
+    }
 }

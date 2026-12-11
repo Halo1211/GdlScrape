@@ -1,4 +1,4 @@
-// GdlScrape — Download Composer / Config Builder dialog (stage 1).
+// GdlScrape — Download Composer / Config Builder dialog (stage 1 + studio editors stage 2).
 //
 // Python source: gallery_dl_app/composer.py
 //   * ComposerFlowchart (lines 1168-1335) -> ComposerFlowchart /
@@ -20,6 +20,10 @@
 import { Theme } from "theme.slint";
 import { GdlButton, Panel, CheckControl, SpinControl, FieldLabel, SectionLabel, SubtleText } from "widgets.slint";
 import { VerticalBox, HorizontalBox, ScrollView, ComboBox, LineEdit, TextEdit } from "std-widgets.slint";
+import { ConfigValueEditor } from "editor_config_value.slint";
+import { ContentFilterEditor } from "editor_content_filter.slint";
+import { PathRulesEditor } from "editor_path_rules.slint";
+import { PostprocessorEditor } from "editor_postprocessor.slint";
 
 export struct ComposerSiteRow {
     key: string,
@@ -83,6 +87,13 @@ export global ComposerProps {
     in-out property <bool> studio-show-all: false;
     in-out property <string> studio-status-text: "";
     in-out property <[ComposerStudioRow]> studio-model;
+    in-out property <[string]> studio-value-key-model: [];
+    in-out property <int> studio-value-key-index: 0;
+    in-out property <int> studio-path-kind-index: 0;
+    in-out property <[string]> example-model: [];
+    in-out property <int> example-index: 0;
+    in-out property <string> example-description: "";
+    in-out property <string> example-source: "";
     in-out property <[ComposerSiteRow]> site-model;
     in-out property <bool> exact-destination: false;
     in-out property <bool> archive-enabled: false;
@@ -291,7 +302,11 @@ export component SiteStudioDialog inherits Rectangle {
             HorizontalBox {
                 spacing: 6px;
                 GdlButton { text: root.indonesian ? "Pengaturan Situs" : "Website Settings"; kind: root.studio-tab == 0 ? "normal" : "ghost"; clicked => { root.studio-tab = 0; } }
-                GdlButton { text: root.indonesian ? "Semua pengaturan gallery-dl" : "All gallery-dl settings"; kind: root.studio-tab == 1 ? "normal" : "ghost"; clicked => { root.studio-tab = 1; } }
+                GdlButton { text: root.indonesian ? "Setelah Mengunduh" : "After downloading"; kind: root.studio-tab == 1 ? "normal" : "ghost"; clicked => { root.studio-tab = 1; root.ui-action("composer-studio-tab-postprocessor"); } }
+                GdlButton { text: root.indonesian ? "Nama File & Folder" : "File Names & Folders"; kind: root.studio-tab == 2 ? "normal" : "ghost"; clicked => { root.studio-tab = 2; root.ui-action("composer-studio-tab-paths"); } }
+                GdlButton { text: root.indonesian ? "Jenis File" : "File Types"; kind: root.studio-tab == 3 ? "normal" : "ghost"; clicked => { root.studio-tab = 3; root.ui-action("composer-studio-tab-filter"); } }
+                GdlButton { text: root.indonesian ? "Nilai Terstruktur" : "Structured Value"; kind: root.studio-tab == 4 ? "normal" : "ghost"; clicked => { root.studio-tab = 4; root.ui-action("composer-studio-tab-value"); } }
+                GdlButton { text: root.indonesian ? "Semua pengaturan gallery-dl" : "All gallery-dl settings"; kind: root.studio-tab == 5 ? "normal" : "ghost"; clicked => { root.studio-tab = 5; } }
             }
             if root.studio-tab == 0 : VerticalBox {
                 spacing: 8px;
@@ -347,10 +362,55 @@ export component SiteStudioDialog inherits Rectangle {
                     }
                 }
             }
-            if root.studio-tab == 1 : VerticalBox {
+            if root.studio-tab == 1 : ScrollView {
+                vertical-stretch: 1;
+                VerticalBox {
+                    spacing: 8px;
+                    PostprocessorEditor { }
+                }
+            }
+            if root.studio-tab == 2 : ScrollView {
+                vertical-stretch: 1;
+                VerticalBox {
+                    spacing: 8px;
+                    HorizontalBox {
+                        spacing: 6px;
+                        GdlButton { text: root.indonesian ? "Pola nama file" : "File name patterns"; kind: ComposerProps.studio-path-kind-index == 0 ? "normal" : "ghost"; clicked => { root.ui-action("composer-studio-path-filename"); } }
+                        GdlButton { text: root.indonesian ? "Pola folder" : "Folder patterns"; kind: ComposerProps.studio-path-kind-index == 1 ? "normal" : "ghost"; clicked => { root.ui-action("composer-studio-path-directory"); } }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    PathRulesEditor { }
+                }
+            }
+            if root.studio-tab == 3 : ScrollView {
+                vertical-stretch: 1;
+                VerticalBox {
+                    spacing: 8px;
+                    ContentFilterEditor { }
+                }
+            }
+            if root.studio-tab == 4 : ScrollView {
+                vertical-stretch: 1;
+                VerticalBox {
+                    spacing: 8px;
+                    HorizontalBox {
+                        spacing: 8px;
+                        FieldLabel { text: root.indonesian ? "Pengaturan" : "Setting"; vertical-alignment: center; }
+                        ComboBox {
+                            horizontal-stretch: 1;
+                            model: ComposerProps.studio-value-key-model;
+                            current-index <=> ComposerProps.studio-value-key-index;
+                            selected(_) => { root.ui-action("composer-studio-value-key"); }
+                        }
+                    }
+                    Text { text: ComposerProps.studio-status-text; color: Theme.subtle-fg; wrap: word-wrap; }
+                    ConfigValueEditor { }
+                }
+            }
+            if root.studio-tab == 5 : VerticalBox {
                 spacing: 8px;
                 vertical-stretch: 1;
-                SubtleText { text: root.indonesian ? "Semua pengaturan terdokumentasi gallery-dl akan tampil di sini (tahap 2). Tahap 1 menampilkan katalog opsi situs dari config_option_definitions pada tab Pengaturan Situs." : "All documented gallery-dl settings will appear here (stage 2). Stage 1 lists the per-site option catalog from config_option_definitions on the Website Settings tab."; }
+                SubtleText { text: root.indonesian ? "Semua pengaturan terdokumentasi gallery-dl ada di tab Pengaturan Situs. Perubahan lewat tab editor di atas langsung masuk draft dan diterapkan saat config disimpan." : "All documented gallery-dl settings are listed on the Website Settings tab. Changes made in the editor tabs above go straight into the draft and are applied when you save config."; }
                 Rectangle { vertical-stretch: 1; }
             }
             HorizontalBox {
@@ -505,14 +565,16 @@ export component ComposerDialog inherits Rectangle {
                         GdlButton { text: root.indonesian ? "Gunakan config yang sudah ada sebagai contoh…" : "Use an existing config as a starting point…"; kind: "mini"; clicked => { root.ui-action("composer-import-config"); } }
                         HorizontalBox {
                             spacing: 6px;
-                            LineEdit {
+                            ComboBox {
                                 horizontal-stretch: 1;
-                                placeholder-text: root.indonesian ? "Cari contoh berdasarkan situs atau tujuan…" : "Find examples by website or purpose…";
-                                enabled: false;
+                                model: ComposerProps.example-model;
+                                current-index <=> ComposerProps.example-index;
+                                selected(_) => { root.ui-action("composer-example-selected"); }
                             }
-                            ComboBox { model: [root.indonesian ? "(contoh bundel — tahap 2)" : "(bundled examples — stage 2)"]; enabled: false; }
-                            GdlButton { text: root.indonesian ? "Pakai contoh ini" : "Use this example"; kind: "mini"; is-enabled: false; }
+                            GdlButton { text: root.indonesian ? "Pakai contoh ini" : "Use this example"; kind: "mini"; is-enabled: ComposerProps.example-model.length > 0; clicked => { root.ui-action("composer-use-example"); } }
                         }
+                        if ComposerProps.example-description != "" : SubtleText { text: ComposerProps.example-description; }
+                        if ComposerProps.example-source != "" : SubtleText { text: ComposerProps.example-source; }
                         FieldLabel { text: (root.indonesian ? "Folder unduhan: " : "Download folder: ") + ComposerProps.destination-text; }
                         GdlButton { text: root.indonesian ? "1. Pilih folder unduhan…" : "1. Choose download folder…"; kind: "mini"; clicked => { root.ui-action("composer-browse-folder"); } }
                         GdlButton { text: root.indonesian ? "2. Pilih situs…" : "2. Choose a website…"; kind: "mini"; clicked => { root.ui-action("composer-open-studio"); } }

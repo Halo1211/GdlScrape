@@ -72,10 +72,10 @@ fn parse_weekdays(value: &str) -> Vec<u8> {
             "sun" | "sunday" | "0" | "7" => Some(6),
             _ => None,
         };
-        if let Some(d) = day {
-            if !out.contains(&d) {
-                out.push(d);
-            }
+        if let Some(d) = day
+            && !out.contains(&d)
+        {
+            out.push(d);
         }
     }
     if out.is_empty() {
@@ -223,33 +223,35 @@ pub fn new_account(state: &mut ManageState) {
     state.account_status = String::new();
 }
 
-pub fn pull_account_form(
-    state: &mut ManageState,
-    name: &str,
-    site: &str,
-    auth: &str,
-    username: &str,
-    password: &str,
-    browser: &str,
-    browser_profile: &str,
-    cookie_file: &str,
-    secret_key: &str,
-    oauth_instance: &str,
-    cache_path: &str,
-) {
-    state.account_form.name = name.to_owned();
-    state.account_form.site = site.trim().to_lowercase();
-    state.account_form.auth_kind = auth_label_to_kind(auth);
-    state.account_form.username = username.to_owned();
-    state.account_form.api_username = username.to_owned();
-    state.account_form.password = password.to_owned();
-    state.account_form.api_secret = password.to_owned();
-    state.account_form.browser = browser.to_owned();
-    state.account_form.browser_profile = browser_profile.to_owned();
-    state.account_form.cookie_file = cookie_file.to_owned();
-    state.account_form.secret_key = secret_key.to_owned();
-    state.account_form.oauth_instance = oauth_instance.to_owned();
-    state.account_form.cache_file = cache_path.to_owned();
+/// Raw account-form field texts pulled from the Slint window.
+pub struct AccountFormValues<'a> {
+    pub name: &'a str,
+    pub site: &'a str,
+    pub auth: &'a str,
+    pub username: &'a str,
+    pub password: &'a str,
+    pub browser: &'a str,
+    pub browser_profile: &'a str,
+    pub cookie_file: &'a str,
+    pub secret_key: &'a str,
+    pub oauth_instance: &'a str,
+    pub cache_path: &'a str,
+}
+
+pub fn pull_account_form(state: &mut ManageState, values: &AccountFormValues<'_>) {
+    state.account_form.name = values.name.to_owned();
+    state.account_form.site = values.site.trim().to_lowercase();
+    state.account_form.auth_kind = auth_label_to_kind(values.auth);
+    state.account_form.username = values.username.to_owned();
+    state.account_form.api_username = values.username.to_owned();
+    state.account_form.password = values.password.to_owned();
+    state.account_form.api_secret = values.password.to_owned();
+    state.account_form.browser = values.browser.to_owned();
+    state.account_form.browser_profile = values.browser_profile.to_owned();
+    state.account_form.cookie_file = values.cookie_file.to_owned();
+    state.account_form.secret_key = values.secret_key.to_owned();
+    state.account_form.oauth_instance = values.oauth_instance.to_owned();
+    state.account_form.cache_file = values.cache_path.to_owned();
 }
 
 pub fn save_account(state: &mut ManageState, store: &FeatureStore, vault: &gdl_store::SecretVault) {
@@ -505,16 +507,14 @@ pub fn save_schedule(state: &mut ManageState, store: &FeatureStore) {
     );
     values.insert("enabled".to_owned(), Value::from(state.schedule_enabled));
     // preserve account_profile_id if editing
-    if let Some(id) = existing {
-        if let Some(row) = state
+    if let Some(id) = existing
+        && let Some(row) = state
             .schedules
             .iter()
             .find(|r| r.get("id").and_then(Value::as_i64) == Some(id))
-        {
-            if let Some(v) = row.get("account_profile_id") {
-                values.insert("account_profile_id".to_owned(), v.clone());
-            }
-        }
+        && let Some(v) = row.get("account_profile_id")
+    {
+        values.insert("account_profile_id".to_owned(), v.clone());
     }
     // compute next_run_at
     let next = next_run_for(state);

@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { FieldLabel, GdlButton, Panel } from "widgets.slint";
+import { FieldLabel, GdlButton, Panel, SubtleText } from "widgets.slint";
 import { VerticalBox, HorizontalBox, ScrollView, LineEdit } from "std-widgets.slint";
 
 export component SystemPage inherits ScrollView {
@@ -38,8 +38,22 @@ export component SystemPage inherits ScrollView {
                                     GdlButton { text: root.indonesian ? "Cek Versi gallery-dl" : "Check gallery-dl version"; clicked => { root.ui-action("version"); } }
                                     GdlButton { text: root.indonesian ? "Validasi Config" : "Validate Config"; clicked => { root.ui-action("validate-config"); } }
                                     GdlButton { text: root.indonesian ? "Buka/Buat Config" : "Open/Create Config"; clicked => { root.ui-action("open-config"); } }
+                                    GdlButton { text: root.indonesian ? "Panduan Config" : "Config Guide"; clicked => { root.ui-action("config-guide"); } }
+                                    GdlButton { text: root.indonesian ? "Template Config" : "Config Template"; clicked => { root.ui-action("config-template"); } }
                                     GdlButton { text: root.indonesian ? "Perancang Download" : "Download Composer"; clicked => { root.ui-action("composer"); } }
                                     GdlButton { text: root.indonesian ? "Buka Output Default" : "Open Default Output"; clicked => { root.ui-action("open-output"); } }
+                                    GdlButton { text: root.indonesian ? "Buka Folder Data App" : "Open App Data"; clicked => { root.ui-action("open-app-data"); } }
+                                    GdlButton { text: root.indonesian ? "Bantuan Dependensi" : "Dependency Helper"; clicked => { root.ui-action("dependency-helper"); } }
+                                }
+                            }
+                            Panel {
+                                show-title: true;
+                                title: root.indonesian ? "Perilaku Jendela" : "Window Behavior";
+                                VerticalBox {
+                                    spacing: 6px;
+                                    SubtleText { text: root.indonesian ? "Keluar saat unduhan berjalan akan meminta konfirmasi dan sesi disimpan otomatis." : "Exiting while downloads are running asks for confirmation and autosaves the session."; }
+                                    SubtleText { text: root.indonesian ? "Seret & lepas file .txt/.csv/.xlsx ke jendela untuk memuat/menambah antrian (jika didukung backend)." : "Drag and drop .txt/.csv/.xlsx files onto the window to load/append the queue (when supported by the backend)."; }
+                                    SubtleText { text: root.indonesian ? "Notifikasi selesai ditampilkan saat antrian selesai." : "A finished notification is shown when the queue completes."; }
                                 }
                             }
                             Rectangle { vertical-stretch: 1; }

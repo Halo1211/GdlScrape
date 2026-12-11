@@ -198,3 +198,26 @@ sesuai tugas (2).
 | `link_builder.py` title/instructions, site/mode selectors, three fields, batch, preview and actions | `ui/link_builder.slint::LinkBuilderDialog` | Partial: layout and labels; recipe state/actions are not yet bound to controls |
 | `theme.slint` palette and `widgets.slint` button/text styles | both new Slint components | Reuses shared theme tokens and `GdlButton`/`SubtleText` |
 | `management.py` destructive account/cache actions | existing `ConfirmDialog` | Not wired; no destructive operation is currently exposed by these UI drafts |
+
+# W6-B2 — Structured editors, Reports, Composer studio stage 2
+
+| Python UI source | Slint component | Status |
+| --- | --- | --- |
+| `config_value_editor.py` (`StructuredConfigEditor`) | `ui/editor_config_value.slint::ConfigValueEditor` + `ConfigValueProps` | Connected: studio "Structured Value" tab; edits mirror into the studio draft (`extractor.<site>.<key>`) via `pages::editor_config_value` + callbacks in `pages::composer` |
+| `content_filter_editor.py` (`ContentFilterEditor`) | `ui/editor_content_filter.slint::ContentFilterEditor` + `ContentFilterProps` | Connected: studio "File Types" tab edits the site `file-filter`; Apply/Reset stage set/remove in the draft |
+| `path_rules_editor.py` (`PathRulesEditor`) | `ui/editor_path_rules.slint::PathRulesEditor` + `PathRulesProps` | Connected: studio "File Names & Folders" tab (filename/directory kinds); committed rules stage in the draft, in-progress forms keep snapshots per site+kind |
+| `postprocessor_editor.py` (`PostprocessorEditor`) | `ui/editor_postprocessor.slint::PostprocessorEditor` + `PostprocessorProps` | Connected: studio "After downloading" tab (Python inserts it as studio tab 2); actions/settings stage in the draft, "More options" reports the catalog row (full catalog editor still pending) |
+| `composer.py` Site Config Studio | `ui/composer.slint::SiteStudioDialog` | Stage 2 subset: per-site option list + the four editor tabs above; generated per-option forms for every catalog key and the reference/advanced/archive tabs remain pending |
+| `composer.py` bundled examples (`load_config_example`) | Start tab picker in `ui/composer.slint` | Connected: titles/descriptions from `gdl_config::EXAMPLES`, "Use this example" loads the draft like config import |
+| `composer.py` config helper (`check_config_draft`) | Preview > Config helper | Connected with `dependency_status()` (name → bool) passed to `config_helper_text` |
+| `reports.py` panels (Tools page) | `ui/reports.slint::ReportsPanel` / `ArchivePanel` + `pages/reports.rs` | Connected: export/import-preview/snapshot/notify/command-builder/config-guide/service-policy/retry-strategy actions routed in `app.rs`; close-while-running confirmation + session autosave wired |
+| `ui_shell.py` Tools queue actions | `ui/tools.slint` rows + `pages/tools.rs` | Connected: Sort by Service / Sort by Tag rows added and routed; queue sort stops while downloads run |
+| `window.py` close behaviour | `pages/reports.rs::should_confirm_close` + `app.rs` close-request hook | Connected: confirmation modal via existing `ConfirmDialog`, autosave on close |
+
+Catatan deviasi sadar (tahap 2 studio): editor Python tertanam inline
+per-opsi pada form situs; di Slint mereka menjadi tab studio tersendiri
+yang beroperasi pada situs terpilih (`file-filter`, `filename`/
+`directory`, kunci terstruktur terpilih, daftar postprocessor situs),
+dengan hasil yang sama di draft config. Clippy `gdl_app` bersih tanpa
+`allow(dead_code)` di modul editor; API paritas khusus test
+(`set_snapshot`/`row_tuples`/`value_pairs`) ditandai `#[cfg(test)]`.

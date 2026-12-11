@@ -1,0 +1,39 @@
+import { Theme } from "theme.slint";
+import { SectionLabel, SubtleText, Panel, ToolRow } from "widgets.slint";
+import { VerticalBox } from "std-widgets.slint";
+
+// Reports panel (ported from gallery_dl_app/reports.py). Actions are routed by
+// ui-action id; handlers live in src/pages/reports.rs and src/pages/tools.rs.
+export component ReportsPanel inherits Panel {
+    in property <bool> indonesian: false;
+    callback ui-action(string);
+    show-title: true;
+    title: root.indonesian ? "Laporan" : "Reports";
+    VerticalBox {
+        spacing: 6px;
+        ToolRow { label: root.indonesian ? "Ekspor Gagal" : "Export Failed"; hint: "Export failed, stopped, or cancelled commands."; action-id: "export-failed"; activated(id) => { root.ui-action(id); } }
+        ToolRow { label: root.indonesian ? "Ekspor Log" : "Export Logs"; hint: "Export combined logs to a text file."; action-id: "export-logs"; activated(id) => { root.ui-action(id); } }
+        ToolRow { label: root.indonesian ? "Ekspor Teks" : "Export TXT"; hint: "Export current command editor text to a .txt file."; action-id: "export-txt"; activated(id) => { root.ui-action(id); } }
+        ToolRow { label: root.indonesian ? "Analisis Log" : "Analyze Logs"; hint: "Classify current combined logs by likely error type."; action-id: "analyze-logs"; activated(id) => { root.ui-action(id); } }
+        ToolRow { label: "Error CSV"; hint: "Export failed/stopped/cancelled result summary to CSV."; action-id: "export-error-csv"; activated(id) => { root.ui-action(id); } }
+        ToolRow { label: "Error HTML"; hint: "Create an HTML error report."; action-id: "error-html"; activated(id) => { root.ui-action(id); } }
+        ToolRow { label: "Audit HTML"; hint: "Export a portable HTML troubleshooting report."; action-id: "audit-html"; activated(id) => { root.ui-action(id); } }
+        ToolRow { label: root.indonesian ? "Snapshot Pengaturan" : "Export Settings Snapshot"; hint: "Save the current session/settings snapshot as JSON."; action-id: "export-snapshot"; activated(id) => { root.ui-action(id); } }
+    }
+}
+
+export component ArchivePanel inherits Panel {
+    in property <bool> indonesian: false;
+    callback ui-action(string);
+    show-title: true;
+    title: root.indonesian ? "Arsip & Cadangan" : "Archive & Backup";
+    VerticalBox {
+        spacing: 6px;
+        ToolRow { label: root.indonesian ? "Bantuan Arsip" : "Archive Help"; hint: "Show gallery-dl archive/skip advice."; action-id: "archive-help"; activated(id) => { root.ui-action(id); } }
+        ToolRow { label: root.indonesian ? "Asisten Path Arsip" : "Archive Path Assistant"; hint: "Show a ready-to-copy archive config snippet."; action-id: "archive-path"; activated(id) => { root.ui-action(id); } }
+        ToolRow { label: root.indonesian ? "Ekspor Contoh Config Arsip" : "Export Archive Config"; hint: "Write an example archive config JSON."; action-id: "archive-config"; activated(id) => { root.ui-action(id); } }
+        ToolRow { label: root.indonesian ? "Cadangkan Config" : "Backup Config"; hint: "Copy the active config file into backups/."; action-id: "backup-config"; activated(id) => { root.ui-action(id); } }
+        ToolRow { label: root.indonesian ? "Cadangkan Data App" : "Backup App Data"; hint: "Create a zip backup of the app data directory."; action-id: "backup-app-data"; activated(id) => { root.ui-action(id); } }
+        ToolRow { label: root.indonesian ? "Pindai Folder Output" : "Scan Output Folder"; hint: "Summarize files under the output directory."; action-id: "scan-output"; activated(id) => { root.ui-action(id); } }
+    }
+}

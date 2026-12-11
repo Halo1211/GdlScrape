@@ -1,0 +1,205 @@
+// GdlScrape - structured config value editor.
+//
+// Port of gallery_dl_app/config_value_editor.py (StructuredConfigEditor):
+// edit JSON lists/objects as rows instead of JSON punctuation.  The
+// layout follows the PySide6 widget order: type combo, help, scalar /
+// boolean editors, row table, Add/Remove/Fill example buttons, result
+// explanation.  `ConfigValueProps` carries the state so Rust
+// (pages/editor_config_value.rs) can drive it from the Composer dialog.
+
+import { Theme } from "theme.slint";
+import { GdlButton } from "widgets.slint";
+import { ComboBox, LineEdit, ScrollView } from "std-widgets.slint";
+
+export struct ConfigValueRowData {
+    name: string,
+    kind-index: int,
+    value: string,
+    sensitive: bool,
+    choices: [string],
+}
+
+export global ConfigValueProps {
+    in-out property <bool> indonesian: false;
+    in-out property <[string]> kind-model: [];
+    in-out property <int> kind-index: 0;
+    in-out property <bool> kind-visible: true;
+    in-out property <string> help-text: "";
+    in-out property <string> scalar-text: "";
+    in-out property <string> scalar-placeholder: "";
+    in-out property <bool> scalar-visible: false;
+    in-out property <[string]> boolean-model: ["Enabled", "Disabled"];
+    in-out property <int> boolean-index: 0;
+    in-out property <bool> boolean-visible: false;
+    in-out property <string> name-header: "Name";
+    in-out property <string> kind-header: "Value type";
+    in-out property <string> value-header: "Value";
+    in-out property <bool> table-visible: true;
+    in-out property <bool> name-column-visible: true;
+    in-out property <bool> kind-column-visible: true;
+    in-out property <[ConfigValueRowData]> rows: [];
+    in-out property <[string]> row-kind-model: [];
+    in-out property <string> name-placeholder: "";
+    in-out property <string> value-placeholder: "";
+    in-out property <int> selected-row: -1;
+    in-out property <bool> example-visible: false;
+    in-out property <string> result-text: "";
+    in-out property <bool> result-error: false;
+
+    callback kind-selected(int);
+    callback scalar-edited(string);
+    callback boolean-selected(int);
+    callback row-name-edited(int, string);
+    callback row-kind-selected(int, int);
+    callback row-value-edited(int, string);
+    callback row-selected(int);
+    callback add-clicked();
+    callback remove-clicked();
+    callback fill-example-clicked();
+}
+
+export component ConfigValueEditor inherits VerticalLayout {
+    spacing: 6px;
+
+    if ConfigValueProps.kind-visible : ComboBox {
+        model: ConfigValueProps.kind-model;
+        current-index <=> ConfigValueProps.kind-index;
+        selected(_) => { ConfigValueProps.kind-selected(self.current-index); }
+    }
+    Text {
+        text: ConfigValueProps.help-text;
+        wrap: word-wrap;
+        color: Theme.subtle-fg;
+    }
+    if ConfigValueProps.scalar-visible : LineEdit {
+        text <=> ConfigValueProps.scalar-text;
+        placeholder-text: ConfigValueProps.scalar-placeholder;
+        edited(_) => { ConfigValueProps.scalar-edited(ConfigValueProps.scalar-text); }
+    }
+    if ConfigValueProps.boolean-visible : ComboBox {
+        model: ConfigValueProps.boolean-model;
+        current-index <=> ConfigValueProps.boolean-index;
+        selected(_) => { ConfigValueProps.boolean-selected(self.current-index); }
+    }
+
+    if ConfigValueProps.table-visible : Rectangle {
+        min-height: 100px;
+        max-height: 210px;
+        background: Theme.table-bg;
+        border-color: Theme.table-border;
+        border-width: 1px;
+        border-radius: Theme.radius-table;
+        VerticalLayout {
+            HorizontalLayout {
+                height: 26px;
+                padding-left: 6px;
+                padding-right: 6px;
+                spacing: 4px;
+                if ConfigValueProps.name-column-visible : Text {
+                    horizontal-stretch: 3;
+                    text: ConfigValueProps.name-header;
+                    color: Theme.table-header-fg;
+                    font-size: 10px;
+                    font-weight: 800;
+                    vertical-alignment: center;
+                }
+                if ConfigValueProps.kind-column-visible : Text {
+                    horizontal-stretch: 2;
+                    text: ConfigValueProps.kind-header;
+                    color: Theme.table-header-fg;
+                    font-size: 10px;
+                    font-weight: 800;
+                    vertical-alignment: center;
+                }
+                Text {
+                    horizontal-stretch: 4;
+                    text: ConfigValueProps.value-header;
+                    color: Theme.table-header-fg;
+                    font-size: 10px;
+                    font-weight: 800;
+                    vertical-alignment: center;
+                }
+            }
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    spacing: 1px;
+                    for row[idx] in ConfigValueProps.rows : Rectangle {
+                        height: 32px;
+                        background: idx == ConfigValueProps.selected-row ? Theme.table-selection-bg : (Math.mod(idx, 2) == 0 ? Theme.table-bg : Theme.table-alt-bg);
+                        TouchArea {
+                            clicked => { ConfigValueProps.row-selected(idx); }
+                        }
+                        HorizontalLayout {
+                            padding-left: 4px;
+                            padding-right: 4px;
+                            spacing: 2px;
+                            if ConfigValueProps.name-column-visible : LineEdit {
+                                horizontal-stretch: 3;
+                                text: row.name;
+                                placeholder-text: ConfigValueProps.name-placeholder;
+                                edited(text) => {
+                                    ConfigValueProps.row-selected(idx);
+                                    ConfigValueProps.row-name-edited(idx, text);
+                                }
+                            }
+                            if ConfigValueProps.kind-column-visible : ComboBox {
+                                horizontal-stretch: 2;
+                                model: ConfigValueProps.row-kind-model;
+                                current-index: row.kind-index;
+                                selected(_) => {
+                                    ConfigValueProps.row-selected(idx);
+                                    ConfigValueProps.row-kind-selected(idx, self.current-index);
+                                }
+                            }
+                            if row.choices.length > 0 : ComboBox {
+                                horizontal-stretch: 4;
+                                model: row.choices;
+                                current-value: row.value;
+                                selected(value) => {
+                                    ConfigValueProps.row-selected(idx);
+                                    ConfigValueProps.row-value-edited(idx, value);
+                                }
+                            }
+                            if row.choices.length == 0 : LineEdit {
+                                horizontal-stretch: 4;
+                                text: row.value;
+                                input-type: row.sensitive ? InputType.password : InputType.text;
+                                edited(text) => {
+                                    ConfigValueProps.row-selected(idx);
+                                    ConfigValueProps.row-value-edited(idx, text);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if ConfigValueProps.table-visible : HorizontalLayout {
+        spacing: 6px;
+        GdlButton {
+            text: ConfigValueProps.indonesian ? "Tambah item" : "Add item";
+            kind: "mini";
+            clicked => { ConfigValueProps.add-clicked(); }
+        }
+        GdlButton {
+            text: ConfigValueProps.indonesian ? "Hapus item terpilih" : "Remove selected item";
+            kind: "mini";
+            clicked => { ConfigValueProps.remove-clicked(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if ConfigValueProps.example-visible : GdlButton {
+            text: ConfigValueProps.indonesian ? "Isi contoh" : "Fill example";
+            kind: "mini";
+            clicked => { ConfigValueProps.fill-example-clicked(); }
+        }
+    }
+
+    if ConfigValueProps.table-visible : Text {
+        text: ConfigValueProps.result-text;
+        wrap: word-wrap;
+        color: ConfigValueProps.result-error ? #e99874 : Theme.subtle-fg;
+    }
+}

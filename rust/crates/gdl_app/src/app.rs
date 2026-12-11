@@ -329,7 +329,7 @@ pub(crate) struct App {
     pub models_dirty: bool,
     pub link_builder: pages::link_builder::LinkBuilderState,
     pub manage: pages::manage::ManageState,
-    pub secret_vault: gdl_store::SecretVault,
+    pub secret_vault: Arc<gdl_store::SecretVault>,
     pub active_account_profile_id: Option<i64>,
     // Composer dialog caches (see pages::composer): the active config
     // the proposed config merges into, the loaded-defaults snapshot,
@@ -340,6 +340,21 @@ pub(crate) struct App {
     pub composer_selected_sites: std::collections::BTreeSet<String>,
     pub composer_auth_category: String,
     pub composer_auth_method: String,
+    // Site Config Studio (stage 2): draft overlay + deletions edited
+    // through the four structured editors, and each editor's live
+    // state (see pages::composer / pages::editor_*).
+    pub composer_studio_config: serde_json::Value,
+    pub composer_studio_removals: Vec<Vec<String>>,
+    pub composer_studio_site: String,
+    pub editor_config_value: Option<pages::editor_config_value::ConfigValueState>,
+    pub editor_config_value_target: Option<(String, String)>,
+    pub editor_content_filter: Option<pages::editor_content_filter::ContentFilterView>,
+    pub editor_path_rules: Option<pages::editor_path_rules::PathRulesState>,
+    /// In-progress path-rule form snapshots keyed by `(site, kind)`,
+    /// restored when the editor is re-initialized (Python pending
+    /// snapshot flow).
+    pub editor_path_snapshots: std::collections::BTreeMap<(String, String), serde_json::Value>,
+    pub editor_postprocessor: Option<pages::editor_postprocessor::PostprocessorState>,
 }
 
 impl App {
@@ -390,11 +405,11 @@ impl App {
             models_dirty: true,
             link_builder: pages::link_builder::LinkBuilderState::default(),
             manage: pages::manage::ManageState::new(),
-            secret_vault: gdl_store::SecretVault::new(
+            secret_vault: Arc::new(gdl_store::SecretVault::new(
                 gdl_core::app_data_dir()
                     .unwrap_or_else(|_| std::path::PathBuf::from("."))
                     .join(gdl_store::VAULT_FILE),
-            ),
+            )),
             active_account_profile_id: None,
             composer_existing_config: serde_json::json!({}),
             composer_config_error: None,
@@ -402,6 +417,15 @@ impl App {
             composer_selected_sites: std::collections::BTreeSet::new(),
             composer_auth_category: String::new(),
             composer_auth_method: String::new(),
+            composer_studio_config: serde_json::json!({}),
+            composer_studio_removals: Vec::new(),
+            composer_studio_site: String::new(),
+            editor_config_value: None,
+            editor_config_value_target: None,
+            editor_content_filter: None,
+            editor_path_rules: None,
+            editor_path_snapshots: std::collections::BTreeMap::new(),
+            editor_postprocessor: None,
         }
     }
 
@@ -937,17 +961,19 @@ fn push_manage(window: &AppWindow, app: &mut App) {
 fn pull_manage_account_form(window: &AppWindow, app: &mut App) {
     pages::manage::pull_account_form(
         &mut app.manage,
-        &window.get_manage_account_name().to_string(),
-        &window.get_manage_account_site().to_string(),
-        &window.get_manage_account_auth().to_string(),
-        &window.get_manage_account_username().to_string(),
-        &window.get_manage_account_password().to_string(),
-        &window.get_manage_account_browser().to_string(),
-        &window.get_manage_account_browser_profile().to_string(),
-        &window.get_manage_account_cookie_file().to_string(),
-        &window.get_manage_account_secret_key().to_string(),
-        &window.get_manage_account_oauth_instance().to_string(),
-        &window.get_manage_account_cache_path().to_string(),
+        &pages::manage::AccountFormValues {
+            name: window.get_manage_account_name().as_ref(),
+            site: window.get_manage_account_site().as_ref(),
+            auth: window.get_manage_account_auth().as_ref(),
+            username: window.get_manage_account_username().as_ref(),
+            password: window.get_manage_account_password().as_ref(),
+            browser: window.get_manage_account_browser().as_ref(),
+            browser_profile: window.get_manage_account_browser_profile().as_ref(),
+            cookie_file: window.get_manage_account_cookie_file().as_ref(),
+            secret_key: window.get_manage_account_secret_key().as_ref(),
+            oauth_instance: window.get_manage_account_oauth_instance().as_ref(),
+            cache_path: window.get_manage_account_cache_path().as_ref(),
+        },
     );
 }
 
@@ -992,50 +1018,30 @@ fn handle_manage_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &
         "manage-account-new" => pages::manage::new_account(&mut app.manage),
         "manage-account-save" => {
             if let Some(store) = store.as_ref() {
-                {
-                    let vault = gdl_store::SecretVault::new(
-                        gdl_core::app_data_dir()
-                            .unwrap_or_default()
-                            .join(gdl_store::VAULT_FILE),
-                    );
-                    pages::manage::save_account(&mut app.manage, store, &vault);
-                }
+                let vault = Arc::clone(&app.secret_vault);
+                pages::manage::save_account(&mut app.manage, store, &vault);
             } else {
                 app.manage.account_status = "Store unavailable.".to_owned();
             }
         }
         "manage-account-use" => {
             if let Some(store) = store.as_ref() {
-                if let Some(id) = {
-                    let vault = gdl_store::SecretVault::new(
-                        gdl_core::app_data_dir()
-                            .unwrap_or_default()
-                            .join(gdl_store::VAULT_FILE),
-                    );
-                    pages::manage::activate_account(&mut app.manage, store, &vault)
-                } {
+                let vault = Arc::clone(&app.secret_vault);
+                if let Some(id) = pages::manage::activate_account(&mut app.manage, store, &vault) {
                     app.active_account_profile_id = Some(id);
                 }
             }
         }
         "manage-account-forget-secret" => {
             if let Some(store) = store.as_ref() {
-                let vault = gdl_store::SecretVault::new(
-                    gdl_core::app_data_dir()
-                        .unwrap_or_default()
-                        .join(gdl_store::VAULT_FILE),
-                );
+                let vault = Arc::clone(&app.secret_vault);
                 pages::manage::forget_account_secret(&mut app.manage, store, &vault);
             }
         }
         "manage-account-delete" => {
             if let Some(store) = store.as_ref() {
                 let mut active = app.active_account_profile_id;
-                let vault = gdl_store::SecretVault::new(
-                    gdl_core::app_data_dir()
-                        .unwrap_or_default()
-                        .join(gdl_store::VAULT_FILE),
-                );
+                let vault = Arc::clone(&app.secret_vault);
                 pages::manage::delete_account(&mut app.manage, store, &vault, &mut active);
                 app.active_account_profile_id = active;
             }
@@ -1078,35 +1084,12 @@ fn handle_manage_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &
             }
         }
         "manage-library-queue" => {
-            let added =
-                if let Some(row) = app.manage.library.get(app.manage.selected_library as usize) {
-                    let url = row
-                        .get("url")
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or("")
-                        .trim()
-                        .to_owned();
-                    if url.is_empty() {
-                        app.manage.library_status = "Selected row has no URL.".to_owned();
-                        0usize
-                    } else {
-                        let before = app.controller.jobs.len();
-                        if !app.controller.editor_text.is_empty()
-                            && !app.controller.editor_text.ends_with('\n')
-                        {
-                            app.controller.editor_text.push('\n');
-                        }
-                        app.controller.editor_text.push_str(&url);
-                        app.controller.editor_text.push('\n');
-                        app.controller.rebuild_from_text();
-                        let added = app.controller.jobs.len().saturating_sub(before);
-                        app.manage.library_status = format!("Queued {added} item(s) from library.");
-                        added
-                    }
-                } else {
-                    app.manage.library_status = "No library row selected.".to_owned();
-                    0usize
-                };
+            let added = {
+                let App {
+                    manage, controller, ..
+                } = &mut *app;
+                pages::manage::queue_selected_library(manage, controller)
+            };
             if added > 0 {
                 window.set_commands_text(app.controller.editor_text.clone().into());
                 app.models_dirty = true;
@@ -1308,34 +1291,33 @@ fn handle_link_builder_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
             }
         }
         "link-export" => {
-            if !app.link_builder.preview.trim().is_empty() {
-                if let Some(path) = rfd::FileDialog::new()
+            if !app.link_builder.preview.trim().is_empty()
+                && let Some(path) = rfd::FileDialog::new()
                     .set_file_name("links.txt")
                     .save_file()
-                {
-                    let content = app.link_builder.preview.clone() + "\n";
-                    match gdl_core::atomic_write_text(&path, &content) {
-                        Ok(()) => {
-                            let count = app
-                                .link_builder
-                                .preview
-                                .lines()
-                                .filter(|l| !l.trim().is_empty())
-                                .count();
-                            app.link_builder.note = if indonesian {
-                                format!("{count} tautan unik berhasil diekspor.")
-                            } else {
-                                format!("Exported {count} unique link(s).")
-                            };
-                        }
-                        Err(e) => {
-                            let msg = gdl_core::redact_sensitive_text(&e.to_string());
-                            app.link_builder.note = if indonesian {
-                                format!("Tidak dapat mengekspor tautan: {msg}")
-                            } else {
-                                format!("Could not export links: {msg}")
-                            };
-                        }
+            {
+                let content = app.link_builder.preview.clone() + "\n";
+                match gdl_core::atomic_write_text(&path, &content) {
+                    Ok(()) => {
+                        let count = app
+                            .link_builder
+                            .preview
+                            .lines()
+                            .filter(|l| !l.trim().is_empty())
+                            .count();
+                        app.link_builder.note = if indonesian {
+                            format!("{count} tautan unik berhasil diekspor.")
+                        } else {
+                            format!("Exported {count} unique link(s).")
+                        };
+                    }
+                    Err(e) => {
+                        let msg = gdl_core::redact_sensitive_text(&e.to_string());
+                        app.link_builder.note = if indonesian {
+                            format!("Tidak dapat mengekspor tautan: {msg}")
+                        } else {
+                            format!("Could not export links: {msg}")
+                        };
                     }
                 }
             }
@@ -1372,6 +1354,13 @@ fn handle_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &str) {
 
 #[allow(clippy::too_many_lines)]
 fn handle_action_inner(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &str) {
+    if action == "exit-app" {
+        if let Ok(app) = app_arc.lock() {
+            app.controller.autosave_session();
+        }
+        let _ = window.hide();
+        return;
+    }
     if action == "toggle-theme-action" {
         let theme = window.global::<Theme>();
         theme.set_dark(!theme.get_dark());
@@ -1493,9 +1482,24 @@ fn handle_action_inner(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &s
         | "help-export-csv" | "help-export-xlsx" => {
             pages::dashboard::handle_dashboard_action(window, app_arc, action, app_dir.clone());
         }
-        "choose-output" | "templates" | "import-preview" | "save-session" | "save-profile"
-        | "load-session" | "load-profile" | "settings-snapshot" => {
+        "choose-output" | "templates" | "save-session" | "save-profile" | "load-session"
+        | "load-profile" | "settings-snapshot" => {
             pages::run::handle_run_action(window, app_arc, action, app_dir.clone());
+        }
+        "import-preview"
+        | "export-snapshot"
+        | "notify-finished"
+        | "command-builder"
+        | "config-guide"
+        | "service-policy-editor"
+        | "retry-strategy-editor" => {
+            pages::reports::handle_reports_action(
+                window,
+                app_arc,
+                action,
+                &snapshot,
+                app_dir.clone(),
+            );
         }
         "export-failed" | "export-logs" | "analyze-logs" | "export-error-csv" | "error-html"
         | "audit-html" | "export-txt" | "archive-help" | "archive-path" | "archive-config"
@@ -1569,8 +1573,8 @@ fn handle_controller_action(
         }
         "preview" => pages::transfers::preview_controller_action(window, &mut app, snapshot),
         "dedupe" => pages::transfers::dedupe_controller_action(window, &mut app),
-        "resume-unfinished" | "dry-run" | "group-sort" | "retry-strategy" | "rate-policy"
-        | "output-by-tag" => {
+        "resume-unfinished" | "dry-run" | "group-sort" | "sort-service" | "sort-tag"
+        | "retry-strategy" | "rate-policy" | "output-by-tag" => {
             pages::tools::tools_controller_action(window, &mut app, action, snapshot);
         }
         _ => {}
@@ -1879,6 +1883,8 @@ fn run_gui() -> Result<(), slint::PlatformError> {
             }
         });
     }
+    // Structured-editor globals (Site Config Studio tabs).
+    pages::composer::register_editor_callbacks(&window, &app_arc);
     {
         let app_cb = Arc::clone(&app_arc);
         let weak = window.as_weak();
@@ -1913,11 +1919,11 @@ fn run_gui() -> Result<(), slint::PlatformError> {
         let app_cb = Arc::clone(&app_arc);
         let weak = window.as_weak();
         window.on_link_form_changed(move || {
-            if let Some(window) = weak.upgrade() {
-                if let Ok(mut app) = app_cb.lock() {
-                    pull_link_builder(&window, &mut app);
-                    push_link_builder(&window, &mut app);
-                }
+            if let Some(window) = weak.upgrade()
+                && let Ok(mut app) = app_cb.lock()
+            {
+                pull_link_builder(&window, &mut app);
+                push_link_builder(&window, &mut app);
             }
         });
     }
@@ -1925,11 +1931,11 @@ fn run_gui() -> Result<(), slint::PlatformError> {
         let app_cb = Arc::clone(&app_arc);
         let weak = window.as_weak();
         window.on_manage_account_select(move |index| {
-            if let Some(window) = weak.upgrade() {
-                if let Ok(mut app) = app_cb.lock() {
-                    pages::manage::select_account(&mut app.manage, index);
-                    push_manage(&window, &mut app);
-                }
+            if let Some(window) = weak.upgrade()
+                && let Ok(mut app) = app_cb.lock()
+            {
+                pages::manage::select_account(&mut app.manage, index);
+                push_manage(&window, &mut app);
             }
         });
     }
@@ -1937,11 +1943,11 @@ fn run_gui() -> Result<(), slint::PlatformError> {
         let app_cb = Arc::clone(&app_arc);
         let weak = window.as_weak();
         window.on_manage_schedule_select(move |index| {
-            if let Some(window) = weak.upgrade() {
-                if let Ok(mut app) = app_cb.lock() {
-                    pages::manage::select_schedule(&mut app.manage, index);
-                    push_manage(&window, &mut app);
-                }
+            if let Some(window) = weak.upgrade()
+                && let Ok(mut app) = app_cb.lock()
+            {
+                pages::manage::select_schedule(&mut app.manage, index);
+                push_manage(&window, &mut app);
             }
         });
     }
@@ -1949,11 +1955,11 @@ fn run_gui() -> Result<(), slint::PlatformError> {
         let app_cb = Arc::clone(&app_arc);
         let weak = window.as_weak();
         window.on_manage_library_select(move |index| {
-            if let Some(window) = weak.upgrade() {
-                if let Ok(mut app) = app_cb.lock() {
-                    app.manage.selected_library = index;
-                    push_manage(&window, &mut app);
-                }
+            if let Some(window) = weak.upgrade()
+                && let Ok(mut app) = app_cb.lock()
+            {
+                app.manage.selected_library = index;
+                push_manage(&window, &mut app);
             }
         });
     }
@@ -1975,6 +1981,35 @@ fn run_gui() -> Result<(), slint::PlatformError> {
         window.on_confirm_cancelled(move || {
             if let Some(window) = weak.upgrade() {
                 handle_confirm_cancelled(&window, &app_cb);
+            }
+        });
+    }
+
+    // Close confirmation (exit while running) + autosave session.
+    {
+        let weak = window.as_weak();
+        let close_app = Arc::clone(&app_arc);
+        window.window().on_close_requested(move || {
+            let Some(window) = weak.upgrade() else {
+                return slint::CloseRequestResponse::HideWindow;
+            };
+            let mut should_close = true;
+            if let Ok(mut app) = close_app.lock() {
+                app.controller.autosave_session();
+                if pages::reports::should_confirm_close(app.controller.active_workers) {
+                    let (title, prompt) =
+                        pages::reports::close_confirm_prompt(app.controller.ui_is_indonesian());
+                    app.pending_resume = Some("exit-app".to_owned());
+                    window.set_confirm_title(title.into());
+                    window.set_confirm_prompt(prompt.into());
+                    window.set_show_confirm(true);
+                    should_close = false;
+                }
+            }
+            if should_close {
+                slint::CloseRequestResponse::HideWindow
+            } else {
+                slint::CloseRequestResponse::KeepWindowShown
             }
         });
     }

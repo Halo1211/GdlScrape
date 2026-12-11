@@ -12,9 +12,14 @@ import { FeatureHubDialog, HelpCenterDialog, MessageDialog, ConfirmDialog } from
 import { ManageDialog } from "manage.slint";
 import { LinkBuilderDialog } from "link_builder.slint";
 import { ComposerDialog, ComposerProps, ComposerSiteRow, ComposerStudioRow } from "composer.slint";
+import { ConfigValueProps } from "editor_config_value.slint";
+import { ContentFilterProps } from "editor_content_filter.slint";
+import { PathRulesProps } from "editor_path_rules.slint";
+import { PostprocessorProps } from "editor_postprocessor.slint";
 import { VerticalBox, HorizontalBox } from "std-widgets.slint";
 
 export { Theme, QueueRow, WorkerRowData, HistoryRow, ComposerSiteRow, ComposerStudioRow, ComposerProps }
+export { ConfigValueProps, ContentFilterProps, PathRulesProps, PostprocessorProps }
 
 export component AppWindow inherits Window {
     title: "GdlScrape " + root.version-text;

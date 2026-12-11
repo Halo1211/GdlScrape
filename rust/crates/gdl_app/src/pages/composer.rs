@@ -24,7 +24,18 @@
 //! preview, Add to Queue, Save Defaults/Save As, guided recipes, the
 //! login-method panels (OAuth process itself is stage 2), and a
 //! read-only Site Config Studio listing driven by
-//! `gdl_composer::config_option_definitions` (editing is stage 2).
+//! `gdl_composer::config_option_definitions`.
+//!
+//! Stage 2 (W6-B2): the studio gained editor tabs hosting the four
+//! structured editors (`ui/editor_*.slint` + `pages::editor_*.rs`):
+//! After downloading (postprocessors), File Names & Folders (path
+//! rules for `filename`/`directory`), File Types (content filter for
+//! `file-filter`) and Structured Value (per-option JSON editor).
+//! Committed edits land in the studio draft
+//! (`App::composer_studio_config` + removals) and reach the saved
+//! config through `proposed_config`.  Still stage 2: generated
+//! per-option forms for every catalog key, the full reference and
+//! advanced studio tabs, the OAuth process, and bundled examples.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -40,7 +51,10 @@ use gdl_composer::{
 
 use slint::ComponentHandle;
 
-use crate::app::{App, AppWindow, ComposerProps, lock, refresh, spawn_and_post};
+use crate::app::{
+    App, AppWindow, ComposerProps, ConfigValueProps, ContentFilterProps, PathRulesProps,
+    PostprocessorProps, lock, refresh, spawn_and_post,
+};
 
 // ---------------------------------------------------------------------------
 // Constants mirroring the Python combo-box orders (index-based glue)
@@ -220,6 +234,13 @@ pub struct ComposerViewModel {
     pub loaded_state: Option<ComposerState>,
     /// Browser chosen in the main-window Cookies combo (recipe "Logged-in").
     pub gui_browser: String,
+    /// Site Config Studio draft overlay (stage 2): `extractor.<site>.…`
+    /// edits from the structured editors, merged over the proposed
+    /// config at preview/save time.
+    pub studio_config: Value,
+    /// Studio draft deletions (config paths such as
+    /// `extractor.<site>.postprocessors`) applied before the overlay.
+    pub studio_removals: Vec<Vec<String>>,
 }
 
 /// Python `current_state()` directory text splitting (`[;\n]+`).
@@ -526,8 +547,44 @@ pub fn site_blocks(
     Value::Object(blocks)
 }
 
-/// Proposed merged config (Python `proposed_config` without the stage-2
-/// Site Config Studio editor drafts, which are empty in stage 1).
+/// Recursively merge `overlay` into `base`: objects merge key by key,
+/// every other value replaces.  Used for the Site Config Studio draft.
+pub fn deep_merge(base: &mut Value, overlay: &Value) {
+    match (base.as_object_mut(), overlay.as_object()) {
+        (Some(base_map), Some(overlay_map)) => {
+            for (key, value) in overlay_map {
+                match base_map.get_mut(key) {
+                    Some(existing) => deep_merge(existing, value),
+                    None => {
+                        base_map.insert(key.clone(), value.clone());
+                    }
+                }
+            }
+        }
+        _ => *base = overlay.clone(),
+    }
+}
+
+/// Delete a dotted config path (list of keys) from a document.
+pub fn delete_config_path(config: &mut Value, path: &[String]) {
+    if path.is_empty() {
+        return;
+    }
+    let mut current = config;
+    for key in &path[..path.len() - 1] {
+        let Some(next) = current.get_mut(key) else {
+            return;
+        };
+        current = next;
+    }
+    if let Some(map) = current.as_object_mut() {
+        map.remove(&path[path.len() - 1]);
+    }
+}
+
+/// Proposed merged config (Python `proposed_config`): composer fields,
+/// checked-site presets, loaded-defaults delta preservation, then the
+/// Site Config Studio draft (removals first, then the overlay).
 pub fn proposed_config(vm: &ComposerViewModel) -> Value {
     let blocks = site_blocks(&vm.selected_sites, &vm.custom_sites, &vm.state);
     let mut data = build_composer_config(&vm.state, Some(&blocks), Some(&vm.existing));
@@ -537,6 +594,10 @@ pub fn proposed_config(vm: &ComposerViewModel) -> Value {
         let baseline = build_composer_config(loaded, None, Some(&vm.existing));
         data = apply_delta(&vm.existing, &baseline, &data);
     }
+    for path in &vm.studio_removals {
+        delete_config_path(&mut data, path);
+    }
+    deep_merge(&mut data, &vm.studio_config);
     data
 }
 
@@ -1063,6 +1124,1314 @@ pub fn preferred_studio_site(selected: &BTreeSet<String>, catalog: &[String]) ->
 }
 
 // ---------------------------------------------------------------------------
+// Bundled starter examples (Start tab; Python `load_config_example`)
+// ---------------------------------------------------------------------------
+
+/// Combo labels for the bundled examples in the current language.
+pub fn example_titles(indonesian: bool) -> Vec<String> {
+    gdl_config::EXAMPLES
+        .iter()
+        .map(|example| {
+            if indonesian {
+                example.title.1
+            } else {
+                example.title.0
+            }
+            .to_owned()
+        })
+        .collect()
+}
+
+/// `(description, source)` texts for one bundled example.
+pub fn example_texts(index: usize, indonesian: bool) -> (String, String) {
+    match gdl_config::EXAMPLES.get(index) {
+        Some(example) => (
+            if indonesian {
+                example.description.1
+            } else {
+                example.description.0
+            }
+            .to_owned(),
+            example.source.to_owned(),
+        ),
+        None => (String::new(), String::new()),
+    }
+}
+
+/// Parsed JSON document of one bundled example.
+pub fn bundled_example(index: usize) -> Option<Value> {
+    let example = gdl_config::EXAMPLES.get(index)?;
+    serde_json::from_str(example.json()).ok()
+}
+
+/// Push the bundled-example combo state into the dialog properties.
+pub fn sync_example_picker(window: &AppWindow) {
+    let props = global(window);
+    let indonesian = window.get_indonesian();
+    let titles: Vec<slint::SharedString> = example_titles(indonesian)
+        .iter()
+        .map(|t| t.clone().into())
+        .collect();
+    props.set_example_model(slint::ModelRc::new(slint::VecModel::from(titles)));
+    let index = bounded_index(props.get_example_index(), gdl_config::EXAMPLES.len());
+    props.set_example_index(index as i32);
+    let (description, source) = example_texts(index, indonesian);
+    props.set_example_description(description.into());
+    props.set_example_source(source.into());
+}
+
+// ---------------------------------------------------------------------------
+// Site Config Studio editors (stage 2): the four structured editors
+// from config_value_editor.py, content_filter_editor.py,
+// path_rules_editor.py and postprocessor_editor.py, hosted as tabs of
+// the studio dialog.  Committed edits land in the studio draft
+// (`composer_studio_config` + `composer_studio_removals` on App) and
+// reach the saved config through `proposed_config`.
+// ---------------------------------------------------------------------------
+
+/// Current studio site from the dialog combo.
+fn studio_site(window: &AppWindow) -> String {
+    global(window).get_studio_site_value().to_string()
+}
+
+/// Draft value for `extractor.<site>.<key>`: studio overlay first, then
+/// the active config.  Returns `(value, explicit)` like Python
+/// `current_config_value`.
+fn draft_site_value(app: &App, site: &str, key: &str) -> (Option<Value>, bool) {
+    let lookup = |root: &Value| {
+        root.get("extractor")
+            .and_then(|block| block.get(site))
+            .and_then(|block| block.get(key))
+            .cloned()
+    };
+    if let Some(value) = lookup(&app.composer_studio_config) {
+        return (Some(value), true);
+    }
+    match lookup(&app.composer_existing_config) {
+        Some(value) => (Some(value), true),
+        None => (None, false),
+    }
+}
+
+/// Record a draft deletion at `path` and drop any overlay value there.
+fn record_removal(app: &mut App, path: Vec<String>) {
+    if !app.composer_studio_removals.contains(&path) {
+        app.composer_studio_removals.push(path.clone());
+    }
+    delete_config_path(&mut app.composer_studio_config, &path);
+}
+
+/// Drop a draft deletion at `path` (a fresh value replaces it).
+fn clear_removal(app: &mut App, path: &[String]) {
+    app.composer_studio_removals.retain(|p| p != path);
+}
+
+/// Set (or, with `None`, remove) one `extractor.<site>.<key>` draft value.
+fn set_draft_value(app: &mut App, site: &str, key: &str, value: Option<Value>) {
+    let path = vec!["extractor".to_owned(), site.to_owned(), key.to_owned()];
+    match value {
+        None => record_removal(app, path),
+        Some(value) => {
+            clear_removal(app, &path);
+            if !app.composer_studio_config.is_object() {
+                app.composer_studio_config = serde_json::json!({});
+            }
+            let Some(root) = app.composer_studio_config.as_object_mut() else {
+                return;
+            };
+            let extractor = root
+                .entry("extractor")
+                .or_insert_with(|| Value::Object(Map::new()));
+            if !extractor.is_object() {
+                *extractor = Value::Object(Map::new());
+            }
+            let Some(extractor_map) = extractor.as_object_mut() else {
+                return;
+            };
+            let block = extractor_map
+                .entry(site.to_owned())
+                .or_insert_with(|| Value::Object(Map::new()));
+            if !block.is_object() {
+                *block = Value::Object(Map::new());
+            }
+            if let Some(block_map) = block.as_object_mut() {
+                block_map.insert(key.to_owned(), value);
+            }
+        }
+    }
+}
+
+/// Active config with the studio draft folded in (editor input document).
+fn merged_studio_config(app: &App) -> Value {
+    let mut merged = app.composer_existing_config.clone();
+    for path in &app.composer_studio_removals {
+        delete_config_path(&mut merged, path);
+    }
+    deep_merge(&mut merged, &app.composer_studio_config);
+    if !merged.is_object() {
+        merged = serde_json::json!({});
+    }
+    merged
+}
+
+/// (Re)initialize the postprocessor editor for the studio site.
+pub fn init_postprocessor_editor(window: &AppWindow, app: &mut App) {
+    use crate::pages::editor_postprocessor::open_postprocessor_editor;
+    let site = studio_site(window);
+    let indonesian = window.get_indonesian();
+    let config = merged_studio_config(app);
+    let state = open_postprocessor_editor(window, site_catalog(), config, &site, indonesian);
+    app.editor_postprocessor = Some(state);
+}
+
+/// (Re)initialize the path-rules editor (`filename` or `directory`).
+pub fn init_path_rules_editor(window: &AppWindow, app: &mut App, kind: &str) {
+    use crate::pages::editor_path_rules::{open_path_rules_editor, sync_path_rules};
+    let site = studio_site(window);
+    let indonesian = window.get_indonesian();
+    let (value, explicit) = draft_site_value(app, &site, kind);
+    let mut state =
+        open_path_rules_editor(window, kind, value.as_ref(), explicit, &site, indonesian);
+    global(window).set_studio_path_kind_index(if kind == "directory" { 1 } else { 0 });
+    // Restore an in-progress form snapshot for this site/kind, if any
+    // (Python `restore_snapshot` on pending drafts).
+    let snapshot = app
+        .editor_path_snapshots
+        .get(&(site.clone(), kind.to_owned()))
+        .cloned();
+    if let Some(snapshot) = snapshot {
+        state.restore_snapshot(&snapshot);
+        sync_path_rules(window, &state);
+    }
+    app.editor_path_rules = Some(state);
+}
+
+/// (Re)initialize the content-filter editor for the site `file-filter`.
+pub fn init_content_filter_editor(window: &AppWindow, app: &mut App) {
+    use crate::pages::editor_content_filter::open_content_filter_editor;
+    let site = studio_site(window);
+    let indonesian = window.get_indonesian();
+    let (value, explicit) = draft_site_value(app, &site, "file-filter");
+    let view = open_content_filter_editor(window, value, explicit, indonesian);
+    app.editor_content_filter = Some(view);
+}
+
+/// Option keys that get a structured value editor for `site` (Python:
+/// `value_type == "json"`, a list in `allowed_types`, or a list/dict
+/// current value).
+pub fn structured_studio_keys(site: &str, app: &App) -> Vec<String> {
+    config_option_definitions(site)
+        .into_iter()
+        .filter(|spec| {
+            let (current, _) = draft_site_value(app, site, &spec.key);
+            spec.value_type == "json"
+                || spec.allowed_types.iter().any(|kind| kind == "list")
+                || matches!(current, Some(Value::Array(_) | Value::Object(_)))
+        })
+        .map(|spec| spec.key)
+        .collect()
+}
+
+/// (Re)initialize the structured value editor for the key selected in
+/// the studio combo.
+pub fn init_config_value_editor(window: &AppWindow, app: &mut App) {
+    use crate::pages::editor_config_value::{
+        ConfigValueConfigure, open_config_value_editor, sync_config_value,
+    };
+    let site = studio_site(window);
+    let indonesian = window.get_indonesian();
+    let keys = structured_studio_keys(&site, app);
+    let props = global(window);
+    let index = bounded_index(props.get_studio_value_key_index(), keys.len());
+    let shared: Vec<slint::SharedString> = keys.iter().map(|key| key.clone().into()).collect();
+    props.set_studio_value_key_model(slint::ModelRc::new(slint::VecModel::from(shared)));
+    props.set_studio_value_key_index(index as i32);
+    let Some(key) = keys.get(index) else {
+        app.editor_config_value = None;
+        app.editor_config_value_target = None;
+        return;
+    };
+    let key = key.clone();
+    let spec = config_option_definitions(&site)
+        .into_iter()
+        .find(|spec| spec.key == key);
+    let mut state = open_config_value_editor(window, indonesian);
+    if let Some(spec) = &spec {
+        let mut types = spec.allowed_types.clone();
+        if types.is_empty() {
+            types = vec![
+                if spec.default.is_object() {
+                    "object"
+                } else {
+                    "list"
+                }
+                .to_owned(),
+            ];
+        }
+        let example = gdl_composer::config_example_value(&spec.example).or_else(|| {
+            if key == "extension-map" {
+                Some(serde_json::json!({"jpeg": "jpg"}))
+            } else {
+                None
+            }
+        });
+        state.configure(ConfigValueConfigure {
+            allowed_types: types,
+            string_items: spec.string_items || key == "archive-pragma" || key == "extension-map",
+            item_choices: if spec.choices.is_empty() {
+                spec.suggestions.clone()
+            } else {
+                spec.choices.clone()
+            },
+            hint: &spec.description,
+            example,
+            name_hint: if key == "extension-map" { "jpeg" } else { "" },
+            value_hint: if key == "extension-map" {
+                "jpg"
+            } else if key == "archive-pragma" {
+                "journal_mode=WAL"
+            } else {
+                ""
+            },
+            allow_default_key: key == "directory" || key == "filename",
+        });
+    }
+    let (value, _) = draft_site_value(app, &site, &key);
+    let fallback = match value {
+        Some(value) => value,
+        None => match &spec {
+            Some(spec) if !spec.default.is_null() => spec.default.clone(),
+            Some(_) => serde_json::json!({}),
+            None => serde_json::json!({}),
+        },
+    };
+    state.set_value(&fallback);
+    sync_config_value(window, &state);
+    app.editor_config_value = Some(state);
+    app.editor_config_value_target = Some((site, key));
+}
+
+/// Initialize every studio editor for the current studio site.
+pub fn init_all_studio_editors(window: &AppWindow, app: &mut App) {
+    app.composer_studio_site = studio_site(window);
+    init_postprocessor_editor(window, app);
+    init_path_rules_editor(window, app, "filename");
+    init_content_filter_editor(window, app);
+    init_config_value_editor(window, app);
+}
+
+// --- ConfigValue editor events ---------------------------------------------
+
+/// Events from the `ConfigValueProps` global (`ui-action` free).
+pub enum ConfigValueEvent {
+    KindSelected(i32),
+    ScalarEdited(String),
+    BooleanSelected(i32),
+    RowSelected(i32),
+    RowNameEdited(i32, String),
+    RowKindSelected(i32, i32),
+    RowValueEdited(i32, String),
+    AddClicked,
+    RemoveClicked,
+    FillExampleClicked,
+}
+
+/// Apply one structured-editor event: mutate state, re-sync the global,
+/// and mirror a valid value into the studio draft.
+pub fn on_config_value_event(
+    window: &AppWindow,
+    app_arc: &Arc<Mutex<App>>,
+    event: ConfigValueEvent,
+) {
+    use crate::pages::editor_config_value::{ROW_KINDS, sync_config_value};
+    let Ok(mut app) = app_arc.lock() else {
+        return;
+    };
+    let Some(mut state) = app.editor_config_value.clone() else {
+        return;
+    };
+    let Some((site, key)) = app.editor_config_value_target.clone() else {
+        return;
+    };
+    match event {
+        ConfigValueEvent::KindSelected(index) => {
+            state.select_kind(index.max(0) as usize);
+        }
+        ConfigValueEvent::ScalarEdited(text) => {
+            state.raw = text;
+        }
+        ConfigValueEvent::BooleanSelected(index) => {
+            state.boolean = index == 0;
+        }
+        ConfigValueEvent::RowSelected(row) => state.select_row(row),
+        ConfigValueEvent::RowNameEdited(row, name) => {
+            if row >= 0 {
+                state.set_row_name(row as usize, &name);
+            }
+        }
+        ConfigValueEvent::RowKindSelected(row, kind_index) => {
+            if row >= 0
+                && let Some(kind) = ROW_KINDS.get(kind_index.max(0) as usize)
+            {
+                state.set_row_kind(row as usize, kind);
+            }
+        }
+        ConfigValueEvent::RowValueEdited(row, value) => {
+            if row >= 0 {
+                state.set_row_value(row as usize, &value);
+            }
+        }
+        ConfigValueEvent::AddClicked => state.add_row("", &Value::String(String::new())),
+        ConfigValueEvent::RemoveClicked => state.remove_row(),
+        ConfigValueEvent::FillExampleClicked => state.fill_example(),
+    }
+    sync_config_value(window, &state);
+    if let Ok(value) = state.value() {
+        set_draft_value(&mut app, &site, &key, Some(value));
+    }
+    app.editor_config_value = Some(state);
+    refresh_preview(window, &mut app);
+}
+
+// --- Content filter editor events ------------------------------------------
+
+/// Events from the `ContentFilterProps` global.
+pub enum ContentFilterEvent {
+    ChoiceSelected(i32),
+    ExtensionsEdited(String),
+    ApplyClicked,
+    ResetClicked,
+}
+
+/// Apply one content-filter event (Python `apply_filter` / reset wiring).
+pub fn on_content_filter_event(
+    window: &AppWindow,
+    app_arc: &Arc<Mutex<App>>,
+    event: ContentFilterEvent,
+) {
+    use crate::pages::editor_content_filter::{
+        ContentFilterView, FilterDecision, sync_content_filter,
+    };
+    let Ok(mut app) = app_arc.lock() else {
+        return;
+    };
+    let Some(mut view) = app.editor_content_filter.clone() else {
+        return;
+    };
+    let site = studio_site(window);
+    match event {
+        ContentFilterEvent::ChoiceSelected(index) => {
+            view.select_choice(index.max(0) as usize);
+        }
+        ContentFilterEvent::ExtensionsEdited(text) => view.set_extensions(&text),
+        ContentFilterEvent::ApplyClicked => {
+            if let Ok(decision) = view.apply() {
+                match decision {
+                    FilterDecision::Keep => {}
+                    FilterDecision::Set(None) => {
+                        set_draft_value(&mut app, &site, "file-filter", None);
+                        view.value = None;
+                        view.explicit = false;
+                    }
+                    FilterDecision::Set(Some(expression)) => {
+                        set_draft_value(
+                            &mut app,
+                            &site,
+                            "file-filter",
+                            Some(Value::String(expression.clone())),
+                        );
+                        view.value = Some(Value::String(expression));
+                        view.explicit = true;
+                    }
+                }
+            }
+        }
+        ContentFilterEvent::ResetClicked => {
+            set_draft_value(&mut app, &site, "file-filter", None);
+            view = ContentFilterView::new(None, false, view.indonesian);
+        }
+    }
+    sync_content_filter(window, &view);
+    app.editor_content_filter = Some(view);
+    refresh_preview(window, &mut app);
+}
+
+// --- Path rules editor events ----------------------------------------------
+
+/// Events from the `PathRulesProps` global.
+pub enum PathRulesEvent {
+    RowSelected(i32),
+    ConditionSelected(i32),
+    ArgumentEdited(String),
+    DestinationEdited(String),
+    NewClicked,
+    UpClicked,
+    DownClicked,
+    RemoveClicked,
+    UpdateClicked,
+    DiscardClicked,
+    ExampleClicked,
+    ResetClicked,
+}
+
+/// Fold one path-rules change into the draft.  In-progress form
+/// snapshots (`path_rule_form`) stay in the editor state only; Python
+/// parses them at apply time.
+fn apply_path_change(
+    app: &mut App,
+    site: &str,
+    kind: &str,
+    change: &crate::pages::editor_path_rules::RuleChange,
+) {
+    if !change.remove
+        && change
+            .payload
+            .get("path_rule_form")
+            .and_then(Value::as_bool)
+            == Some(true)
+    {
+        // In-progress form: keep the snapshot for a later restore.
+        app.editor_path_snapshots
+            .insert((site.to_owned(), kind.to_owned()), change.payload.clone());
+        return;
+    }
+    app.editor_path_snapshots
+        .remove(&(site.to_owned(), kind.to_owned()));
+    set_draft_value(
+        app,
+        site,
+        kind,
+        if change.remove {
+            None
+        } else {
+            Some(change.payload.clone())
+        },
+    );
+}
+
+/// Apply one path-rules event.
+pub fn on_path_rules_event(window: &AppWindow, app_arc: &Arc<Mutex<App>>, event: PathRulesEvent) {
+    use crate::pages::editor_path_rules::{PathRulesState, sync_path_rules};
+    let Ok(mut app) = app_arc.lock() else {
+        return;
+    };
+    let Some(mut state) = app.editor_path_rules.clone() else {
+        return;
+    };
+    let site = state.site.clone();
+    let kind = state.kind.clone();
+    if matches!(event, PathRulesEvent::ResetClicked) {
+        app.editor_path_snapshots
+            .remove(&(site.clone(), kind.clone()));
+        set_draft_value(&mut app, &site, &kind, None);
+        let fresh = PathRulesState::new(&kind, None, false, &site, state.indonesian);
+        sync_path_rules(window, &fresh);
+        app.editor_path_rules = Some(fresh);
+        refresh_preview(window, &mut app);
+        return;
+    }
+    let change = match event {
+        PathRulesEvent::RowSelected(row) => {
+            state.current_row = row;
+            state.select_rule()
+        }
+        PathRulesEvent::ConditionSelected(index) => {
+            let options = state.condition_options();
+            if let Some((key, _)) = options.get(index.max(0) as usize) {
+                state.condition = key.clone();
+            }
+            state.change_condition()
+        }
+        PathRulesEvent::ArgumentEdited(text) => {
+            state.argument = text;
+            state.change_argument()
+        }
+        PathRulesEvent::DestinationEdited(text) => {
+            state.destination = text;
+            state.edit_destination()
+        }
+        PathRulesEvent::NewClicked => state.new_rule(),
+        PathRulesEvent::UpClicked => state.move_rule(-1),
+        PathRulesEvent::DownClicked => state.move_rule(1),
+        PathRulesEvent::RemoveClicked => state.remove_rule(),
+        PathRulesEvent::UpdateClicked => state.update_rule(),
+        PathRulesEvent::DiscardClicked => Some(state.discard_edit()),
+        PathRulesEvent::ExampleClicked => state.fill_example(),
+        PathRulesEvent::ResetClicked => None,
+    };
+    if let Some(change) = &change {
+        apply_path_change(&mut app, &site, &kind, change);
+    }
+    sync_path_rules(window, &state);
+    app.editor_path_rules = Some(state);
+    refresh_preview(window, &mut app);
+}
+
+// --- Postprocessor editor events -------------------------------------------
+
+/// Events from the `PostprocessorProps` global.
+pub enum PostprocessorEvent {
+    SiteSelected(i32),
+    TaskSelected(i32),
+    AddClicked,
+    ActionSelected(i32),
+    UpClicked,
+    DownClicked,
+    RemoveClicked,
+    ZipKeepToggled(bool),
+    CompressionSelected(i32),
+    ZipFilesEdited(String),
+    EventSelected(i32),
+    FilenameEdited(String),
+    TitleFilenameClicked,
+    IndentStyleSelected(i32),
+    IndentChanged(i32),
+    AsciiToggled(bool),
+    LocationBrowse,
+    DirectoryEdited(String),
+    ContentEdited(String),
+    AnimationFormatSelected(i32),
+    AnimationKeepToggled(bool),
+    DateEdited(String),
+    AdvancedClicked,
+    UseDefaultClicked,
+}
+
+/// Fold postprocessor changes into the studio draft.
+fn apply_postprocessor_changes(
+    window: &AppWindow,
+    app: &mut App,
+    changes: &[crate::pages::editor_postprocessor::PostprocessorChange],
+    state_config: &Value,
+) {
+    use crate::pages::editor_postprocessor::{
+        PostprocessorChange, actions_by_event, apply_change, postprocessor_actions,
+    };
+    let path_for = |site: &str| {
+        let mut path = vec!["extractor".to_owned()];
+        if !site.is_empty() {
+            path.push(site.to_owned());
+        }
+        path.push("postprocessors".to_owned());
+        path
+    };
+    for change in changes {
+        match change {
+            PostprocessorChange::Actions { site, actions } => {
+                let path = path_for(site);
+                if actions.is_empty() {
+                    record_removal(app, path);
+                } else {
+                    clear_removal(app, &path);
+                    apply_change(&mut app.composer_studio_config, change);
+                }
+            }
+            PostprocessorChange::RemoveActions { site } => {
+                record_removal(app, path_for(site));
+            }
+            PostprocessorChange::Setting { site, key, .. } => {
+                let mut path = vec!["extractor".to_owned()];
+                if !site.is_empty() {
+                    path.push(site.clone());
+                }
+                path.push(key.clone());
+                clear_removal(app, &path);
+                apply_change(&mut app.composer_studio_config, change);
+            }
+            PostprocessorChange::Advanced { site, name, row } => {
+                // Field edits typed before "More options" were committed
+                // into the editor config; mirror them into the draft.
+                let mut grouped_line = String::new();
+                if let Some(config_map) = state_config.as_object()
+                    && let Ok((actions, _)) = postprocessor_actions(config_map, site)
+                {
+                    let path = path_for(site);
+                    if actions.is_empty() {
+                        record_removal(app, path);
+                    } else {
+                        let grouped = actions_by_event(&actions, config_map);
+                        if !grouped.is_empty() {
+                            grouped_line = grouped
+                                .iter()
+                                .map(|(event, titles)| format!("{event}: {}", titles.join(", ")))
+                                .collect::<Vec<_>>()
+                                .join("; ");
+                        }
+                        clear_removal(app, &path);
+                        apply_change(
+                            &mut app.composer_studio_config,
+                            &PostprocessorChange::Actions {
+                                site: site.clone(),
+                                actions,
+                            },
+                        );
+                    }
+                }
+                let indonesian = window.get_indonesian();
+                let mut message = format!(
+                    "{}\n{site} / {name} / row {row}",
+                    tr(
+                        indonesian,
+                        "The full action catalog editor is not part of this port yet; the common actions above are available.",
+                        "Editor katalog tindakan lengkap belum ada di port ini; tindakan umum di atas tersedia."
+                    ),
+                );
+                if !grouped_line.is_empty() {
+                    message.push_str(&format!("\n{grouped_line}"));
+                }
+                show_message_at(
+                    window,
+                    app,
+                    &tr(indonesian, "After downloading", "Setelah Mengunduh"),
+                    &message,
+                );
+            }
+        }
+    }
+}
+
+/// Finish a metadata-location folder browse (background pick result).
+fn finish_location_browse(window: &AppWindow, app: &mut App, picked: Option<PathBuf>) {
+    use crate::pages::editor_postprocessor::sync_postprocessor;
+    let Some(mut state) = app.editor_postprocessor.clone() else {
+        return;
+    };
+    let text = picked.map(|path| path.to_string_lossy().into_owned());
+    if let Some(change) = state.choose_metadata_root(text.as_deref()) {
+        let config = state.config.clone();
+        apply_postprocessor_changes(window, app, &[change], &config);
+    }
+    sync_postprocessor(window, &state);
+    app.editor_postprocessor = Some(state);
+    refresh_preview(window, app);
+}
+
+/// Ask for a folder on a worker thread, then finish a location browse.
+fn browse_location_folder(window: &AppWindow, app_arc: &Arc<Mutex<App>>) {
+    spawn_and_post(
+        window,
+        app_arc,
+        move || rfd::FileDialog::new().pick_folder(),
+        finish_location_browse,
+    );
+}
+
+/// Apply one postprocessor-editor event.
+pub fn on_postprocessor_event(
+    window: &AppWindow,
+    app_arc: &Arc<Mutex<App>>,
+    event: PostprocessorEvent,
+) {
+    use crate::pages::editor_postprocessor::{
+        PostprocessorChange, animation_format_options, sync_postprocessor,
+    };
+    let Ok(mut app) = app_arc.lock() else {
+        return;
+    };
+    let Some(mut state) = app.editor_postprocessor.clone() else {
+        return;
+    };
+    if matches!(event, PostprocessorEvent::LocationBrowse) {
+        browse_location_folder(window, app_arc);
+        return;
+    }
+    let mut changes: Vec<PostprocessorChange> = Vec::new();
+    let mut push = |change: Option<PostprocessorChange>| {
+        if let Some(change) = change {
+            changes.push(change);
+        }
+    };
+    match event {
+        PostprocessorEvent::SiteSelected(index) => {
+            changes.extend(state.select_site(index.max(0) as usize));
+        }
+        PostprocessorEvent::TaskSelected(index) => {
+            let options = state.task_options();
+            if let Some((_, key)) = options.get(index.max(0) as usize) {
+                state.task = key.clone();
+            }
+            state.explain_task();
+        }
+        PostprocessorEvent::AddClicked => changes.extend(state.add_action()),
+        PostprocessorEvent::ActionSelected(row) => {
+            state.selected = row;
+            state.select_action();
+        }
+        PostprocessorEvent::UpClicked => push(state.move_action(-1)),
+        PostprocessorEvent::DownClicked => push(state.move_action(1)),
+        PostprocessorEvent::RemoveClicked => push(state.remove_action()),
+        PostprocessorEvent::ZipKeepToggled(checked) => {
+            state.zip_keep = checked;
+            push(state.edit_zip("keep-files"));
+        }
+        PostprocessorEvent::CompressionSelected(index) => {
+            if let Some(key) = state.zip_compression_choices.get(index.max(0) as usize) {
+                state.zip_compression = key.clone();
+            }
+            push(state.edit_zip("compression"));
+        }
+        PostprocessorEvent::ZipFilesEdited(text) => {
+            state.zip_files_text = text;
+            push(state.edit_zip("files"));
+        }
+        PostprocessorEvent::EventSelected(index) => {
+            if let Some(key) = state.event_choices.get(index.max(0) as usize) {
+                state.event = key.clone();
+            }
+            push(state.edit_metadata("event"));
+        }
+        PostprocessorEvent::FilenameEdited(text) => {
+            state.filename = text;
+            push(state.edit_metadata("filename"));
+        }
+        PostprocessorEvent::TitleFilenameClicked => {
+            state.use_title_filename();
+            push(state.edit_metadata("filename"));
+        }
+        PostprocessorEvent::IndentStyleSelected(index) => {
+            state.indent_style = ["spaces", "tabs", "custom"][bounded_index(index, 3)].to_owned();
+            push(state.edit_metadata("indent-style"));
+        }
+        PostprocessorEvent::IndentChanged(value) => {
+            state.indent = value;
+            push(state.edit_metadata("indent"));
+        }
+        PostprocessorEvent::AsciiToggled(checked) => {
+            state.ascii = checked;
+            push(state.edit_metadata("ascii"));
+        }
+        PostprocessorEvent::LocationBrowse => {}
+        PostprocessorEvent::DirectoryEdited(text) => {
+            state.directory = text;
+            push(state.edit_metadata("directory"));
+        }
+        PostprocessorEvent::ContentEdited(text) => {
+            state.content = text;
+            push(state.edit_metadata("content"));
+        }
+        PostprocessorEvent::AnimationFormatSelected(index) => {
+            let keys: Vec<String> = animation_format_options(state.indonesian)
+                .into_iter()
+                .map(|(key, _)| key)
+                .collect();
+            if let Some(key) = keys.get(index.max(0) as usize) {
+                state.animation_format = key.clone();
+            }
+            push(state.edit_animation("format"));
+        }
+        PostprocessorEvent::AnimationKeepToggled(checked) => {
+            state.animation_keep = checked;
+            push(state.edit_animation("keep-files"));
+        }
+        PostprocessorEvent::DateEdited(text) => {
+            state.date_value = text.clone();
+            push(state.edit_date(&text));
+        }
+        PostprocessorEvent::AdvancedClicked => push(state.open_advanced()),
+        PostprocessorEvent::UseDefaultClicked => changes.push(state.use_default()),
+    }
+    let config = state.config.clone();
+    apply_postprocessor_changes(window, &mut app, &changes, &config);
+    sync_postprocessor(window, &state);
+    app.editor_postprocessor = Some(state);
+    refresh_preview(window, &mut app);
+}
+
+// --- Callback registration ---------------------------------------------------
+
+/// Register every structured-editor global callback on the window.
+/// Called once from `run_gui` (see `crate::app`).
+pub fn register_editor_callbacks(window: &AppWindow, app_arc: &Arc<Mutex<App>>) {
+    {
+        let props = window.global::<ConfigValueProps>();
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_kind_selected(move |index| {
+            if let Some(window) = weak.upgrade() {
+                on_config_value_event(&window, &app_cb, ConfigValueEvent::KindSelected(index));
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_scalar_edited(move |text| {
+            if let Some(window) = weak.upgrade() {
+                on_config_value_event(
+                    &window,
+                    &app_cb,
+                    ConfigValueEvent::ScalarEdited(text.to_string()),
+                );
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_boolean_selected(move |index| {
+            if let Some(window) = weak.upgrade() {
+                on_config_value_event(&window, &app_cb, ConfigValueEvent::BooleanSelected(index));
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_row_selected(move |row| {
+            if let Some(window) = weak.upgrade() {
+                on_config_value_event(&window, &app_cb, ConfigValueEvent::RowSelected(row));
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_row_name_edited(move |row, text| {
+            if let Some(window) = weak.upgrade() {
+                on_config_value_event(
+                    &window,
+                    &app_cb,
+                    ConfigValueEvent::RowNameEdited(row, text.to_string()),
+                );
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_row_kind_selected(move |row, kind_index| {
+            if let Some(window) = weak.upgrade() {
+                on_config_value_event(
+                    &window,
+                    &app_cb,
+                    ConfigValueEvent::RowKindSelected(row, kind_index),
+                );
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_row_value_edited(move |row, text| {
+            if let Some(window) = weak.upgrade() {
+                on_config_value_event(
+                    &window,
+                    &app_cb,
+                    ConfigValueEvent::RowValueEdited(row, text.to_string()),
+                );
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_add_clicked(move || {
+            if let Some(window) = weak.upgrade() {
+                on_config_value_event(&window, &app_cb, ConfigValueEvent::AddClicked);
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_remove_clicked(move || {
+            if let Some(window) = weak.upgrade() {
+                on_config_value_event(&window, &app_cb, ConfigValueEvent::RemoveClicked);
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_fill_example_clicked(move || {
+            if let Some(window) = weak.upgrade() {
+                on_config_value_event(&window, &app_cb, ConfigValueEvent::FillExampleClicked);
+            }
+        });
+    }
+    {
+        let props = window.global::<ContentFilterProps>();
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_choice_selected(move |index| {
+            if let Some(window) = weak.upgrade() {
+                on_content_filter_event(
+                    &window,
+                    &app_cb,
+                    ContentFilterEvent::ChoiceSelected(index),
+                );
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_extensions_edited(move |text| {
+            if let Some(window) = weak.upgrade() {
+                on_content_filter_event(
+                    &window,
+                    &app_cb,
+                    ContentFilterEvent::ExtensionsEdited(text.to_string()),
+                );
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_apply_clicked(move || {
+            if let Some(window) = weak.upgrade() {
+                on_content_filter_event(&window, &app_cb, ContentFilterEvent::ApplyClicked);
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_reset_clicked(move || {
+            if let Some(window) = weak.upgrade() {
+                on_content_filter_event(&window, &app_cb, ContentFilterEvent::ResetClicked);
+            }
+        });
+    }
+    {
+        let props = window.global::<PathRulesProps>();
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_row_selected(move |row| {
+            if let Some(window) = weak.upgrade() {
+                on_path_rules_event(&window, &app_cb, PathRulesEvent::RowSelected(row));
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_condition_selected(move |index| {
+            if let Some(window) = weak.upgrade() {
+                on_path_rules_event(&window, &app_cb, PathRulesEvent::ConditionSelected(index));
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_argument_edited(move |text| {
+            if let Some(window) = weak.upgrade() {
+                on_path_rules_event(
+                    &window,
+                    &app_cb,
+                    PathRulesEvent::ArgumentEdited(text.to_string()),
+                );
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_destination_edited(move |text| {
+            if let Some(window) = weak.upgrade() {
+                on_path_rules_event(
+                    &window,
+                    &app_cb,
+                    PathRulesEvent::DestinationEdited(text.to_string()),
+                );
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_new_clicked(move || {
+            if let Some(window) = weak.upgrade() {
+                on_path_rules_event(&window, &app_cb, PathRulesEvent::NewClicked);
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_up_clicked(move || {
+            if let Some(window) = weak.upgrade() {
+                on_path_rules_event(&window, &app_cb, PathRulesEvent::UpClicked);
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_down_clicked(move || {
+            if let Some(window) = weak.upgrade() {
+                on_path_rules_event(&window, &app_cb, PathRulesEvent::DownClicked);
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_remove_clicked(move || {
+            if let Some(window) = weak.upgrade() {
+                on_path_rules_event(&window, &app_cb, PathRulesEvent::RemoveClicked);
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_update_clicked(move || {
+            if let Some(window) = weak.upgrade() {
+                on_path_rules_event(&window, &app_cb, PathRulesEvent::UpdateClicked);
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_discard_clicked(move || {
+            if let Some(window) = weak.upgrade() {
+                on_path_rules_event(&window, &app_cb, PathRulesEvent::DiscardClicked);
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_example_clicked(move || {
+            if let Some(window) = weak.upgrade() {
+                on_path_rules_event(&window, &app_cb, PathRulesEvent::ExampleClicked);
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_reset_clicked(move || {
+            if let Some(window) = weak.upgrade() {
+                on_path_rules_event(&window, &app_cb, PathRulesEvent::ResetClicked);
+            }
+        });
+    }
+    {
+        let props = window.global::<PostprocessorProps>();
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_site_selected(move |index| {
+            if let Some(window) = weak.upgrade() {
+                on_postprocessor_event(&window, &app_cb, PostprocessorEvent::SiteSelected(index));
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_task_selected(move |index| {
+            if let Some(window) = weak.upgrade() {
+                on_postprocessor_event(&window, &app_cb, PostprocessorEvent::TaskSelected(index));
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_add_clicked(move || {
+            if let Some(window) = weak.upgrade() {
+                on_postprocessor_event(&window, &app_cb, PostprocessorEvent::AddClicked);
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_action_selected(move |row| {
+            if let Some(window) = weak.upgrade() {
+                on_postprocessor_event(&window, &app_cb, PostprocessorEvent::ActionSelected(row));
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_up_clicked(move || {
+            if let Some(window) = weak.upgrade() {
+                on_postprocessor_event(&window, &app_cb, PostprocessorEvent::UpClicked);
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_down_clicked(move || {
+            if let Some(window) = weak.upgrade() {
+                on_postprocessor_event(&window, &app_cb, PostprocessorEvent::DownClicked);
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_remove_clicked(move || {
+            if let Some(window) = weak.upgrade() {
+                on_postprocessor_event(&window, &app_cb, PostprocessorEvent::RemoveClicked);
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_zip_keep_toggled(move |checked| {
+            if let Some(window) = weak.upgrade() {
+                on_postprocessor_event(
+                    &window,
+                    &app_cb,
+                    PostprocessorEvent::ZipKeepToggled(checked),
+                );
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_compression_selected(move |index| {
+            if let Some(window) = weak.upgrade() {
+                on_postprocessor_event(
+                    &window,
+                    &app_cb,
+                    PostprocessorEvent::CompressionSelected(index),
+                );
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_zip_files_edited(move |text| {
+            if let Some(window) = weak.upgrade() {
+                on_postprocessor_event(
+                    &window,
+                    &app_cb,
+                    PostprocessorEvent::ZipFilesEdited(text.to_string()),
+                );
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_event_selected(move |index| {
+            if let Some(window) = weak.upgrade() {
+                on_postprocessor_event(&window, &app_cb, PostprocessorEvent::EventSelected(index));
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_filename_edited(move |text| {
+            if let Some(window) = weak.upgrade() {
+                on_postprocessor_event(
+                    &window,
+                    &app_cb,
+                    PostprocessorEvent::FilenameEdited(text.to_string()),
+                );
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_title_filename_clicked(move || {
+            if let Some(window) = weak.upgrade() {
+                on_postprocessor_event(&window, &app_cb, PostprocessorEvent::TitleFilenameClicked);
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_indent_style_selected(move |index| {
+            if let Some(window) = weak.upgrade() {
+                on_postprocessor_event(
+                    &window,
+                    &app_cb,
+                    PostprocessorEvent::IndentStyleSelected(index),
+                );
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_indent_changed(move |value| {
+            if let Some(window) = weak.upgrade() {
+                on_postprocessor_event(&window, &app_cb, PostprocessorEvent::IndentChanged(value));
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_ascii_toggled(move |checked| {
+            if let Some(window) = weak.upgrade() {
+                on_postprocessor_event(&window, &app_cb, PostprocessorEvent::AsciiToggled(checked));
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_location_selected(move |index| {
+            if let Some(window) = weak.upgrade() {
+                // The location combo lives in the postprocessor editor;
+                // "custom" (last entry) needs the folder picker.
+                let custom = {
+                    let guard = app_cb.lock();
+                    guard
+                        .ok()
+                        .and_then(|app| app.editor_postprocessor.clone())
+                        .is_some_and(|state| {
+                            state
+                                .location_choices
+                                .get(index.max(0) as usize)
+                                .is_some_and(|key| key == "custom")
+                        })
+                };
+                if custom {
+                    on_postprocessor_event(&window, &app_cb, PostprocessorEvent::LocationBrowse);
+                } else {
+                    let _ = index;
+                    // Non-custom locations replay through the stored
+                    // choice index via a dedicated replay below.
+                    on_postprocessor_location_selected(&window, &app_cb, index);
+                }
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_location_browse_clicked(move || {
+            if let Some(window) = weak.upgrade() {
+                on_postprocessor_event(&window, &app_cb, PostprocessorEvent::LocationBrowse);
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_directory_edited(move |text| {
+            if let Some(window) = weak.upgrade() {
+                on_postprocessor_event(
+                    &window,
+                    &app_cb,
+                    PostprocessorEvent::DirectoryEdited(text.to_string()),
+                );
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_content_edited(move |text| {
+            if let Some(window) = weak.upgrade() {
+                on_postprocessor_event(
+                    &window,
+                    &app_cb,
+                    PostprocessorEvent::ContentEdited(text.to_string()),
+                );
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_animation_format_selected(move |index| {
+            if let Some(window) = weak.upgrade() {
+                on_postprocessor_event(
+                    &window,
+                    &app_cb,
+                    PostprocessorEvent::AnimationFormatSelected(index),
+                );
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_animation_keep_toggled(move |checked| {
+            if let Some(window) = weak.upgrade() {
+                on_postprocessor_event(
+                    &window,
+                    &app_cb,
+                    PostprocessorEvent::AnimationKeepToggled(checked),
+                );
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_date_edited(move |text| {
+            if let Some(window) = weak.upgrade() {
+                on_postprocessor_event(
+                    &window,
+                    &app_cb,
+                    PostprocessorEvent::DateEdited(text.to_string()),
+                );
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_advanced_clicked(move || {
+            if let Some(window) = weak.upgrade() {
+                on_postprocessor_event(&window, &app_cb, PostprocessorEvent::AdvancedClicked);
+            }
+        });
+        let app_cb = Arc::clone(app_arc);
+        let weak = window.as_weak();
+        props.on_use_default_clicked(move || {
+            if let Some(window) = weak.upgrade() {
+                on_postprocessor_event(&window, &app_cb, PostprocessorEvent::UseDefaultClicked);
+            }
+        });
+    }
+}
+
+/// Replay a non-custom metadata-location combo selection.
+pub fn on_postprocessor_location_selected(
+    window: &AppWindow,
+    app_arc: &Arc<Mutex<App>>,
+    index: i32,
+) {
+    use crate::pages::editor_postprocessor::sync_postprocessor;
+    let Ok(mut app) = app_arc.lock() else {
+        return;
+    };
+    let Some(mut state) = app.editor_postprocessor.clone() else {
+        return;
+    };
+    if let Some(key) = state.location_choices.get(index.max(0) as usize) {
+        state.location = key.clone();
+    }
+    let config = state.config.clone();
+    if let Some(change) = state.change_metadata_location() {
+        apply_postprocessor_changes(window, &mut app, &[change], &config);
+    }
+    sync_postprocessor(window, &state);
+    app.editor_postprocessor = Some(state);
+    refresh_preview(window, &mut app);
+}
+
+// ---------------------------------------------------------------------------
 // Window glue
 // ---------------------------------------------------------------------------
 
@@ -1189,6 +2558,8 @@ pub fn view_model_from_window(window: &AppWindow, app: &App) -> ComposerViewMode
         config_error: app.composer_config_error.clone(),
         loaded_state: app.composer_loaded_state.clone(),
         gui_browser: window.get_cookies_value().to_string(),
+        studio_config: app.composer_studio_config.clone(),
+        studio_removals: app.composer_studio_removals.clone(),
     }
 }
 
@@ -1400,6 +2771,17 @@ pub fn open_composer(window: &AppWindow, app_arc: &Arc<Mutex<App>>, config_only:
     let (existing, error) = gdl_composer::read_json_config(Some(&config_target), false);
     app.composer_existing_config = existing.clone();
     app.composer_config_error = error;
+    // Fresh studio draft + editors per dialog open (Python builds the
+    // studio widgets inside `open_download_composer`).
+    app.composer_studio_config = serde_json::json!({});
+    app.composer_studio_removals = Vec::new();
+    app.composer_studio_site = String::new();
+    app.editor_config_value = None;
+    app.editor_config_value_target = None;
+    app.editor_content_filter = None;
+    app.editor_path_rules = None;
+    app.editor_path_snapshots = std::collections::BTreeMap::new();
+    app.editor_postprocessor = None;
     let output_dir = window.get_output_dir_text().to_string();
     let rail_retries = i64::from(window.get_retries_value());
     let app_dir = app.app_dir.clone();
@@ -1416,8 +2798,11 @@ pub fn open_composer(window: &AppWindow, app_arc: &Arc<Mutex<App>>, config_only:
         config_error: app.composer_config_error.clone(),
         loaded_state: None,
         gui_browser: window.get_cookies_value().to_string(),
+        studio_config: serde_json::json!({}),
+        studio_removals: Vec::new(),
     };
     apply_to_window(window, &vm);
+    sync_example_picker(window);
     app.composer_loaded_state = Some(vm.state.clone());
     refresh_preview(window, &mut app);
     app.controller.append_log("[composer] opened");
@@ -1476,7 +2861,7 @@ fn studio_rows_for(window: &AppWindow, category: &str) -> Vec<crate::app::Compos
         .collect()
 }
 
-fn open_studio(window: &AppWindow, app: &App) {
+fn open_studio(window: &AppWindow, app: &mut App) {
     let props = global(window);
     let catalog = site_catalog();
     let preferred = preferred_studio_site(&app.composer_selected_sites, &catalog);
@@ -1486,27 +2871,65 @@ fn open_studio(window: &AppWindow, app: &App) {
     let rows = studio_rows_for(window, &preferred);
     let shown = rows.len();
     props.set_studio_model(slint::ModelRc::new(slint::VecModel::from(rows)));
-    props.set_studio_status_text(
-        format!("{preferred}: {shown} setting(s) shown. Editing lands in stage 2; Save config in the main dialog applies the current fields.")
-            .into(),
+    let indonesian = window.get_indonesian();
+    let mut status = format!(
+        "{preferred}: {shown} {}",
+        tr(
+            indonesian,
+            "setting(s) shown. Use the editor tabs to change this website's settings; edited values land in the draft and appear under Preview > Config.",
+            "pengaturan ditampilkan. Pakai tab editor untuk mengubah pengaturan situs ini; nilai yang diubah masuk draft dan tampil di Pratinjau > Config."
+        )
     );
+    let merged = merged_studio_config(app);
+    if let Some(config_map) = merged.as_object() {
+        let with_actions = crate::pages::editor_postprocessor::sites_with_actions(config_map);
+        if !with_actions.is_empty() {
+            status.push_str(&format!(
+                " {}",
+                tr(
+                    indonesian,
+                    &format!("Saved postprocessors: {}.", with_actions.join(", ")),
+                    &format!("Postprocessor tersimpan: {}.", with_actions.join(", ")),
+                )
+            ));
+        }
+    }
+    props.set_studio_status_text(status.into());
+    init_all_studio_editors(window, app);
     props.set_studio_open(true);
 }
 
 /// Studio site/search change (dialog callback).
 pub fn on_studio_changed(window: &AppWindow, app_arc: &Arc<Mutex<App>>, site: &str) {
-    let _ = app_arc;
     let props = global(window);
     props.set_studio_site_value(site.to_owned().into());
     let rows = studio_rows_for(window, site);
+    let indonesian = window.get_indonesian();
     props.set_studio_status_text(
         format!(
-            "{site}: {} setting(s) shown. Editing lands in stage 2.",
-            rows.len()
+            "{site}: {}",
+            tr(
+                indonesian,
+                &format!(
+                    "{} setting(s) shown. Use the editor tabs to change this website's settings.",
+                    rows.len()
+                ),
+                &format!(
+                    "{} pengaturan ditampilkan. Pakai tab editor untuk mengubah pengaturan situs ini.",
+                    rows.len()
+                ),
+            )
         )
         .into(),
     );
     props.set_studio_model(slint::ModelRc::new(slint::VecModel::from(rows)));
+    // A new website reloads every editor (Python `reload` on site
+    // change); search typing keeps in-progress edits untouched.
+    if let Ok(mut app) = app_arc.lock()
+        && app.composer_studio_site != site
+    {
+        init_all_studio_editors(window, &mut app);
+    }
 }
 
 fn config_target_for(app: &App) -> PathBuf {
@@ -2007,6 +3430,67 @@ pub fn handle_composer_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
                 },
             );
         }
+        "composer-example-selected" => {
+            sync_example_picker(window);
+        }
+        "composer-use-example" => {
+            let Ok(mut app) = app_arc.lock() else {
+                return true;
+            };
+            let indonesian = window.get_indonesian();
+            let index = global(window).get_example_index().max(0) as usize;
+            let Some(existing) = bundled_example(index) else {
+                show_message_at(
+                    window,
+                    &mut app,
+                    &tr(indonesian, "Cannot read config", "Config tidak bisa dibaca"),
+                    &tr(
+                        indonesian,
+                        "The bundled example could not be parsed. The current draft is unchanged.",
+                        "Contoh bundel tidak dapat dibaca. Draft saat ini tetap utuh.",
+                    ),
+                );
+                return true;
+            };
+            // Same draft-loading flow as "Use an existing config"
+            // (Python `load_config_example`), plus a fresh studio draft.
+            app.composer_existing_config = existing.clone();
+            app.composer_config_error = None;
+            app.composer_selected_sites.clear();
+            app.composer_studio_config = serde_json::json!({});
+            app.composer_studio_removals = Vec::new();
+            app.composer_studio_site = String::new();
+            app.editor_config_value = None;
+            app.editor_config_value_target = None;
+            app.editor_content_filter = None;
+            app.editor_path_rules = None;
+            app.editor_path_snapshots = std::collections::BTreeMap::new();
+            app.editor_postprocessor = None;
+            let mut state = view_model_from_window(window, &app).state;
+            let config_only = global(window).get_config_only();
+            let auth_method = apply_loaded_defaults(&mut state, &existing, config_only);
+            let mut vm = view_model_from_window(window, &app);
+            vm.state = state;
+            vm.auth_method = auth_method;
+            vm.existing = existing;
+            apply_to_window(window, &vm);
+            app.composer_loaded_state = Some(vm.state.clone());
+            refresh_preview(window, &mut app);
+            show_message_at(
+                window,
+                &mut app,
+                &tr(
+                    indonesian,
+                    "Config loaded as a draft",
+                    "Config dimuat sebagai draft",
+                ),
+                &tr(
+                    indonesian,
+                    "The original values are preserved until you edit them. Choose a website to edit its settings; use Save As for a separate copy.",
+                    "Nilai asli dipertahankan sampai Anda mengeditnya. Pilih situs untuk mengatur nilainya; gunakan Simpan Sebagai untuk salinan terpisah.",
+                ),
+            );
+        }
         "composer-prepare-safe-test" => {
             let props = global(window);
             props.set_mode_index(index_of(&MODE_CODES, "simulate"));
@@ -2137,8 +3621,13 @@ pub fn handle_composer_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
             let indonesian = window.get_indonesian();
             let vm = view_model_from_window(window, &app);
             let proposed = proposed_config(&vm);
+            // Python passes `dependency_status()` (name -> bool) here.
+            let dependencies: Map<String, Value> = gdl_core::dependency_status()
+                .into_iter()
+                .map(|(name, found)| (name, Value::Bool(found)))
+                .collect();
             let text = match proposed.as_object() {
-                Some(map) => gdl_config::config_helper_text(map, indonesian, None),
+                Some(map) => gdl_config::config_helper_text(map, indonesian, Some(&dependencies)),
                 None => tr(
                     indonesian,
                     "The proposed config is not a JSON object.",
@@ -2148,26 +3637,56 @@ pub fn handle_composer_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
             global(window).set_helper_result_text(text.into());
         }
         "composer-open-studio" => {
-            if let Ok(app) = app_arc.lock() {
-                open_studio(window, &app);
+            if let Ok(mut app) = app_arc.lock() {
+                open_studio(window, &mut app);
             }
         }
         "composer-close-studio" => {
             global(window).set_studio_open(false);
         }
         "composer-studio-apply" => {
+            // Editor edits already landed in the studio draft; closing
+            // refreshes the main preview (Python `finish_site_studio`).
+            global(window).set_studio_open(false);
             if let Ok(mut app) = app_arc.lock() {
-                let indonesian = window.get_indonesian();
-                show_message_at(
-                    window,
-                    &mut app,
-                    &tr(indonesian, "Website Settings", "Pengaturan Situs"),
-                    &tr(
-                        indonesian,
-                        "Stage 1 lists the documented settings for the chosen website. Editing and applying them is stage 2; use the main dialog fields and preset checkboxes meanwhile.",
-                        "Tahap 1 menampilkan pengaturan terdokumentasi situs terpilih. Pengeditan dan penerapannya tahap 2; sementara gunakan field dialog utama dan checkbox preset.",
-                    ),
-                );
+                refresh_preview(window, &mut app);
+                app.controller
+                    .append_log("[studio] site settings applied to draft");
+            }
+        }
+        "composer-studio-tab-postprocessor" => {
+            if let Ok(mut app) = app_arc.lock() {
+                init_postprocessor_editor(window, &mut app);
+            }
+        }
+        "composer-studio-tab-paths" => {
+            if let Ok(mut app) = app_arc.lock() {
+                let kind = app
+                    .editor_path_rules
+                    .as_ref()
+                    .map_or("filename", |state| state.kind.as_str())
+                    .to_owned();
+                init_path_rules_editor(window, &mut app, &kind);
+            }
+        }
+        "composer-studio-path-filename" => {
+            if let Ok(mut app) = app_arc.lock() {
+                init_path_rules_editor(window, &mut app, "filename");
+            }
+        }
+        "composer-studio-path-directory" => {
+            if let Ok(mut app) = app_arc.lock() {
+                init_path_rules_editor(window, &mut app, "directory");
+            }
+        }
+        "composer-studio-tab-filter" => {
+            if let Ok(mut app) = app_arc.lock() {
+                init_content_filter_editor(window, &mut app);
+            }
+        }
+        "composer-studio-tab-value" | "composer-studio-value-key" => {
+            if let Ok(mut app) = app_arc.lock() {
+                init_config_value_editor(window, &mut app);
             }
         }
         "composer-start-oauth" => {
@@ -2341,11 +3860,11 @@ pub const STAGE1_COVERAGE: &[(&str, &str)] = &[
     ),
     (
         "Start here tab (config mode) + import existing config",
-        "implemented; bundled examples stage 2",
+        "implemented incl. bundled starter examples picker",
     ),
     (
         "Site Config Studio",
-        "stage 1 read-only option list; editing stage 2",
+        "stage 2: read-only option list + editor tabs (postprocessors, path rules, content filter, structured values) writing the studio draft merged by proposed_config; generated per-option forms and the full reference/advanced tabs remain stage 2",
     ),
     (
         "add_to_queue (+ save-defaults-first prompt)",
@@ -2390,6 +3909,8 @@ mod tests {
             config_error: None,
             loaded_state: None,
             gui_browser: "none".to_owned(),
+            studio_config: json!({}),
+            studio_removals: Vec::new(),
         }
     }
 
@@ -2718,6 +4239,77 @@ mod tests {
             ["{category}", "{subcategory}", "foo"]
         );
         assert!(split_directory_text(" ; \n").is_empty());
+    }
+
+    #[test]
+    fn bundled_examples_have_titles_texts_and_parse() {
+        assert!(!gdl_config::EXAMPLES.is_empty());
+        for indonesian in [false, true] {
+            let titles = example_titles(indonesian);
+            assert_eq!(titles.len(), gdl_config::EXAMPLES.len());
+            assert!(titles.iter().all(|title| !title.is_empty()));
+            let (description, source) = example_texts(0, indonesian);
+            assert!(!description.is_empty());
+            assert!(!source.is_empty());
+        }
+        assert!(bundled_example(0).is_some_and(|value| value.is_object()));
+        assert!(bundled_example(usize::MAX).is_none());
+        let (description, source) = example_texts(usize::MAX, false);
+        assert!(description.is_empty() && source.is_empty());
+    }
+
+    #[test]
+    fn deep_merge_and_delete_path_edit_nested_objects() {
+        let mut base = json!({"extractor": {"pixiv": {"filename": "a", "keep": 1}}});
+        deep_merge(
+            &mut base,
+            &json!({"extractor": {"pixiv": {"filename": "b"}, "twitter": {"x": 2}}}),
+        );
+        assert_eq!(base["extractor"]["pixiv"]["filename"], json!("b"));
+        assert_eq!(base["extractor"]["pixiv"]["keep"], json!(1));
+        assert_eq!(base["extractor"]["twitter"]["x"], json!(2));
+        deep_merge(&mut base, &json!({"extractor": "flat"}));
+        assert_eq!(base["extractor"], json!("flat"));
+
+        let mut doc = json!({"extractor": {"pixiv": {"postprocessors": [1]}}});
+        delete_config_path(
+            &mut doc,
+            &[
+                "extractor".to_owned(),
+                "pixiv".to_owned(),
+                "postprocessors".to_owned(),
+            ],
+        );
+        assert!(doc["extractor"]["pixiv"].get("postprocessors").is_none());
+        delete_config_path(&mut doc, &["missing".to_owned()]);
+        delete_config_path(&mut doc, &[]);
+    }
+
+    #[test]
+    fn proposed_config_applies_studio_draft_and_removals() {
+        let mut vm = sample_vm();
+        vm.existing = json!({
+            "extractor": {"pixiv": {"postprocessors": [{"name": "zip"}], "filename": "old"}}
+        });
+        vm.studio_removals = vec![vec![
+            "extractor".to_owned(),
+            "pixiv".to_owned(),
+            "postprocessors".to_owned(),
+        ]];
+        vm.studio_config = json!({
+            "extractor": {"pixiv": {"filename": {"": "{id}.{extension}"}}}
+        });
+        let proposed = proposed_config(&vm);
+        assert!(
+            proposed["extractor"]["pixiv"]
+                .get("postprocessors")
+                .is_none(),
+            "{proposed}"
+        );
+        assert_eq!(
+            proposed["extractor"]["pixiv"]["filename"][""],
+            json!("{id}.{extension}")
+        );
     }
 
     #[test]

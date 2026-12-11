@@ -1,0 +1,225 @@
+// GdlScrape - ordered folder / file name rules editor.
+//
+// Port of gallery_dl_app/path_rules_editor.py (PathRulesEditor).  The
+// widget order follows the PySide6 form: title, notes, source, rules
+// list, New/Move/Remove buttons, condition combo, argument combo,
+// destination editor, preview, Update/Discard, Fill example/Reset,
+// help.  Exported for the Composer dialog; `PathRulesProps` carries the
+// state so Rust (pages/editor_path_rules.rs) can drive it.
+
+import { Theme } from "theme.slint";
+import { GdlButton } from "widgets.slint";
+import { ComboBox, LineEdit, ScrollView, TextEdit } from "std-widgets.slint";
+
+export global PathRulesProps {
+    in-out property <bool> indonesian: false;
+    in-out property <string> title-text: "";
+    in-out property <string> note-text: "";
+    in-out property <string> source-text: "";
+    in-out property <[string]> rows: [];
+    in-out property <int> current-row: -1;
+    in-out property <bool> up-enabled: false;
+    in-out property <bool> down-enabled: false;
+    in-out property <bool> remove-enabled: false;
+
+    in-out property <[string]> condition-model: [];
+    in-out property <int> condition-index: 0;
+
+    in-out property <string> argument-text: "";
+    in-out property <[string]> argument-choices: [];
+    in-out property <bool> argument-visible: false;
+    in-out property <string> argument-placeholder: "";
+
+    in-out property <string> destination-label: "";
+    in-out property <string> destination-text: "";
+    in-out property <bool> destination-multiline: false;
+    in-out property <string> destination-placeholder: "";
+
+    in-out property <string> preview-text: "";
+    in-out property <bool> preview-error: false;
+    in-out property <bool> update-enabled: true;
+    in-out property <bool> reset-enabled: false;
+    in-out property <string> help-text: "";
+
+    callback row-selected(int);
+    callback condition-selected(int);
+    callback argument-edited(string);
+    callback destination-edited(string);
+    callback new-clicked();
+    callback up-clicked();
+    callback down-clicked();
+    callback remove-clicked();
+    callback update-clicked();
+    callback discard-clicked();
+    callback example-clicked();
+    callback reset-clicked();
+}
+
+export component PathRulesEditor inherits VerticalLayout {
+    spacing: 6px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+
+    Text {
+        text: PathRulesProps.title-text;
+        color: Theme.section-fg;
+        font-weight: 800;
+    }
+    Text {
+        text: PathRulesProps.note-text;
+        wrap: word-wrap;
+        color: Theme.subtle-fg;
+    }
+    Text {
+        text: PathRulesProps.source-text;
+        wrap: word-wrap;
+        color: Theme.subtle-fg;
+    }
+
+    Rectangle {
+        min-height: 75px;
+        max-height: 110px;
+        background: Theme.table-bg;
+        border-color: Theme.table-border;
+        border-width: 1px;
+        border-radius: Theme.radius-table;
+        ScrollView {
+            VerticalLayout {
+                for row[idx] in PathRulesProps.rows : Rectangle {
+                    height: 24px;
+                    background: idx == PathRulesProps.current-row ? Theme.menu-selected-bg : (Math.mod(idx, 2) == 0 ? Theme.table-bg : Theme.table-alt-bg);
+                    TouchArea {
+                        clicked => { PathRulesProps.row-selected(idx); }
+                    }
+                    Text {
+                        x: 6px;
+                        width: parent.width - 12px;
+                        text: row;
+                        color: Theme.label-fg;
+                        overflow: elide;
+                        vertical-alignment: center;
+                        font-size: Theme.font-size-eyebrow;
+                    }
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 6px;
+        GdlButton {
+            text: PathRulesProps.indonesian ? "Aturan baru" : "New rule";
+            kind: "mini";
+            clicked => { PathRulesProps.new-clicked(); }
+        }
+        GdlButton {
+            text: PathRulesProps.indonesian ? "Naikkan" : "Move up";
+            kind: "mini";
+            is-enabled: PathRulesProps.up-enabled;
+            clicked => { PathRulesProps.up-clicked(); }
+        }
+        GdlButton {
+            text: PathRulesProps.indonesian ? "Turunkan" : "Move down";
+            kind: "mini";
+            is-enabled: PathRulesProps.down-enabled;
+            clicked => { PathRulesProps.down-clicked(); }
+        }
+        GdlButton {
+            text: PathRulesProps.indonesian ? "Hapus aturan" : "Remove rule";
+            kind: "mini";
+            is-enabled: PathRulesProps.remove-enabled;
+            clicked => { PathRulesProps.remove-clicked(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+
+    ComboBox {
+        model: PathRulesProps.condition-model;
+        current-index <=> PathRulesProps.condition-index;
+        selected(_) => { PathRulesProps.condition-selected(self.current-index); }
+    }
+
+    if PathRulesProps.argument-visible : HorizontalLayout {
+        spacing: 4px;
+        LineEdit {
+            horizontal-stretch: 1;
+            text <=> PathRulesProps.argument-text;
+            placeholder-text: PathRulesProps.argument-placeholder;
+            edited(_) => { PathRulesProps.argument-edited(PathRulesProps.argument-text); }
+        }
+        if PathRulesProps.argument-choices.length > 0 : ComboBox {
+            width: 180px;
+            model: PathRulesProps.argument-choices;
+            selected(value) => { PathRulesProps.argument-edited(value); }
+        }
+    }
+
+    Text {
+        text: PathRulesProps.destination-label;
+        color: Theme.label-fg;
+        font-weight: 600;
+    }
+    if PathRulesProps.destination-multiline : Rectangle {
+        height: 85px;
+        background: Theme.editor-bg;
+        border-color: Theme.editor-border;
+        border-width: 1px;
+        border-radius: Theme.radius-editor;
+        TextEdit {
+            width: parent.width;
+            height: parent.height;
+            text <=> PathRulesProps.destination-text;
+            placeholder-text: PathRulesProps.destination-placeholder;
+            font-family: Theme.font-mono-family;
+            font-size: Theme.font-size-mono;
+            edited(_) => { PathRulesProps.destination-edited(PathRulesProps.destination-text); }
+        }
+    }
+    if !PathRulesProps.destination-multiline : LineEdit {
+        text <=> PathRulesProps.destination-text;
+        placeholder-text: PathRulesProps.destination-placeholder;
+        edited(_) => { PathRulesProps.destination-edited(PathRulesProps.destination-text); }
+    }
+
+    Text {
+        text: PathRulesProps.preview-text;
+        wrap: word-wrap;
+        color: PathRulesProps.preview-error ? #e99874 : Theme.subtle-fg;
+    }
+
+    HorizontalLayout {
+        spacing: 6px;
+        GdlButton {
+            text: PathRulesProps.indonesian ? "Perbarui aturan di draft" : "Update rule in draft";
+            is-enabled: PathRulesProps.update-enabled;
+            clicked => { PathRulesProps.update-clicked(); }
+        }
+        GdlButton {
+            text: PathRulesProps.indonesian ? "Batalkan edit aturan ini" : "Discard this rule edit";
+            clicked => { PathRulesProps.discard-clicked(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+
+    HorizontalLayout {
+        spacing: 6px;
+        GdlButton {
+            text: PathRulesProps.indonesian ? "Isi contoh (ganti aturan)" : "Fill an example (replace rules)";
+            kind: "mini";
+            clicked => { PathRulesProps.example-clicked(); }
+        }
+        GdlButton {
+            text: PathRulesProps.indonesian ? "Pakai pengaturan bersama/bawaan" : "Use shared/default setting";
+            kind: "mini";
+            is-enabled: PathRulesProps.reset-enabled;
+            clicked => { PathRulesProps.reset-clicked(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+
+    Text {
+        text: PathRulesProps.help-text;
+        wrap: word-wrap;
+        color: Theme.subtle-fg;
+    }
+}
