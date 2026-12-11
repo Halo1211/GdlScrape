@@ -1,0 +1,6412 @@
+{
+  "gallery_dl_version": "v1.32.14",
+  "sites": {
+    "2ch": [
+      "",
+      "_2chboard",
+      "_2chthread",
+      "object"
+    ],
+    "2chan": [
+      "",
+      "_2chanthread",
+      "object"
+    ],
+    "2chen": [
+      "",
+      "_2chen",
+      "_2chenboard",
+      "_2chenthread",
+      "base",
+      "object"
+    ],
+    "35photo": [
+      "",
+      "_35photo",
+      "_35photogenre",
+      "_35photoimage",
+      "_35phototag",
+      "_35photouser",
+      "object"
+    ],
+    "4archive": [
+      "",
+      "_4archiveboard",
+      "_4archivethread",
+      "object"
+    ],
+    "4chan": [
+      "",
+      "_4chanboard",
+      "_4chanthread",
+      "object"
+    ],
+    "4chanarchives": [
+      "",
+      "_4chanarchivesboard",
+      "_4chanarchivesthread",
+      "object"
+    ],
+    "4plebs": [
+      "",
+      "base",
+      "foolfuuka",
+      "foolfuukaboard",
+      "foolfuukagallery",
+      "foolfuukasearch",
+      "foolfuukathread",
+      "object"
+    ],
+    "500px": [
+      "",
+      "_500px",
+      "_500pxgallery",
+      "_500pxgroup",
+      "_500pxpost",
+      "_500pxuser",
+      "object"
+    ],
+    "8chan": [
+      "",
+      "_8chan",
+      "_8chanboard",
+      "_8chanthread",
+      "object"
+    ],
+    "8kun": [
+      "",
+      "base",
+      "object",
+      "vichan",
+      "vichanboard",
+      "vichanthread"
+    ],
+    "8muses": [
+      "",
+      "_8musesalbum",
+      "object"
+    ],
+    "94chan": [
+      "",
+      "base",
+      "jschan",
+      "jschanboard",
+      "jschanthread",
+      "object"
+    ],
+    "acidimg": [
+      "",
+      "acidimgimage",
+      "imagehostimage",
+      "object"
+    ],
+    "adultempire": [
+      "",
+      "adultempiregallery",
+      "gallery",
+      "object"
+    ],
+    "adultphotosets": [
+      "",
+      "adultphotosets",
+      "adultphotosetscategory",
+      "adultphotosetsgallery",
+      "adultphotosetshome",
+      "adultphotosetstag",
+      "object"
+    ],
+    "agnph": [
+      "",
+      "agnph",
+      "agnphpost",
+      "agnphtag",
+      "base",
+      "booru",
+      "object"
+    ],
+    "ahottie": [
+      "",
+      "ahottie",
+      "ahottiegallery",
+      "ahottiesearch",
+      "ahottietag",
+      "gallery",
+      "object"
+    ],
+    "aibooru": [
+      "",
+      "base",
+      "danbooru",
+      "danbooruartist",
+      "danbooruartistsearch",
+      "danboorufavgroup",
+      "danboorumediaasset",
+      "danboorupool",
+      "danboorupopular",
+      "danboorupost",
+      "danboorurandom",
+      "danboorutag",
+      "object"
+    ],
+    "allgirlbooru": [
+      "",
+      "base",
+      "booru",
+      "gelbooruv01",
+      "gelbooruv01favorite",
+      "gelbooruv01post",
+      "gelbooruv01tag",
+      "object",
+      "scatbooru",
+      "scatboorufavorite",
+      "scatboorupost",
+      "scatboorutag"
+    ],
+    "allporncomic": [
+      "",
+      "allporncomicbase",
+      "allporncomicchapter",
+      "allporncomicmanga",
+      "allporncomictag",
+      "chapter",
+      "gallery",
+      "manga",
+      "object"
+    ],
+    "animepictures": [
+      "",
+      "animepictures",
+      "animepicturesfavorite",
+      "animepicturespost",
+      "animepicturesstars",
+      "animepicturestag",
+      "base",
+      "booru",
+      "object"
+    ],
+    "ao3": [
+      "",
+      "ao3",
+      "ao3search",
+      "ao3series",
+      "ao3subscriptions",
+      "ao3tag",
+      "ao3user",
+      "ao3userbookmark",
+      "ao3userseries",
+      "ao3userworks",
+      "ao3work",
+      "dispatch",
+      "object"
+    ],
+    "arcalive": [
+      "",
+      "arcalive",
+      "arcaliveboard",
+      "arcalivepost",
+      "arcaliveuser",
+      "object"
+    ],
+    "architizer": [
+      "",
+      "architizerfirm",
+      "architizerproject",
+      "gallery",
+      "object"
+    ],
+    "archivedmoe": [
+      "",
+      "base",
+      "foolfuuka",
+      "foolfuukaboard",
+      "foolfuukagallery",
+      "foolfuukasearch",
+      "foolfuukathread",
+      "object"
+    ],
+    "archiveofsins": [
+      "",
+      "base",
+      "foolfuuka",
+      "foolfuukaboard",
+      "foolfuukagallery",
+      "foolfuukasearch",
+      "foolfuukathread",
+      "object"
+    ],
+    "arena": [
+      "",
+      "arenachannel",
+      "gallery",
+      "object"
+    ],
+    "artfight": [
+      "",
+      "artfight",
+      "artfightassets",
+      "artfightattacks",
+      "artfightcharacters",
+      "artfightdefenses",
+      "artfightpost",
+      "artfightuser",
+      "dispatch",
+      "object"
+    ],
+    "artstation": [
+      "",
+      "artstation",
+      "artstationalbum",
+      "artstationartwork",
+      "artstationchallenge",
+      "artstationcollection",
+      "artstationcollections",
+      "artstationfollowing",
+      "artstationimage",
+      "artstationlikes",
+      "artstationsearch",
+      "artstationuser",
+      "object"
+    ],
+    "aryion": [
+      "",
+      "aryion",
+      "aryionfavorite",
+      "aryiongallery",
+      "aryionmessagepage",
+      "aryionpost",
+      "aryionsearch",
+      "aryiontag",
+      "aryionwatch",
+      "object"
+    ],
+    "atfbooru": [
+      "",
+      "base",
+      "danbooru",
+      "danbooruartist",
+      "danbooruartistsearch",
+      "danboorufavgroup",
+      "danboorumediaasset",
+      "danboorupool",
+      "danboorupopular",
+      "danboorupost",
+      "danboorurandom",
+      "danboorutag",
+      "object"
+    ],
+    "atfforum": [
+      "",
+      "base",
+      "object",
+      "xenforo",
+      "xenforoforum",
+      "xenforomediaalbum",
+      "xenforomediacategory",
+      "xenforomediaitem",
+      "xenforomediauser",
+      "xenforopost",
+      "xenforoprofile",
+      "xenforothread"
+    ],
+    "audiochan": [
+      "",
+      "audiochan",
+      "audiochanaudio",
+      "audiochancollection",
+      "audiochansearch",
+      "audiochanuser",
+      "object"
+    ],
+    "azurlanewiki": [
+      "",
+      "base",
+      "object",
+      "wikimedia",
+      "wikimediaarticle",
+      "wikimediawiki"
+    ],
+    "b4k": [
+      "",
+      "base",
+      "foolfuuka",
+      "foolfuukaboard",
+      "foolfuukagallery",
+      "foolfuukasearch",
+      "foolfuukathread",
+      "object"
+    ],
+    "bakashots": [
+      "",
+      "bakashots",
+      "bakashotscomparison",
+      "bakashotssearch",
+      "gallery",
+      "object"
+    ],
+    "baraag": [
+      "",
+      "base",
+      "mastodon",
+      "mastodonbookmark",
+      "mastodonfavorite",
+      "mastodonfollowing",
+      "mastodonhashtag",
+      "mastodonlist",
+      "mastodonstatus",
+      "mastodonuser",
+      "object"
+    ],
+    "batcave": [
+      "",
+      "batcavebase",
+      "batcavecomic",
+      "batcaveissue",
+      "chapter",
+      "gallery",
+      "manga",
+      "object"
+    ],
+    "bbc": [
+      "",
+      "bbcgallery",
+      "bbcprogramme",
+      "gallery",
+      "object"
+    ],
+    "bbw-chan": [
+      "",
+      "base",
+      "lynxchan",
+      "lynxchanboard",
+      "lynxchanthread",
+      "object"
+    ],
+    "bcbnsfw": [
+      "",
+      "base",
+      "booru",
+      "object",
+      "szurubooru",
+      "szuruboorupost",
+      "szuruboorutag"
+    ],
+    "behance": [
+      "",
+      "behance",
+      "behancecollection",
+      "behancegallery",
+      "behanceuser",
+      "object"
+    ],
+    "bellazon": [
+      "",
+      "bellazon",
+      "bellazonforum",
+      "bellazonpost",
+      "bellazonthread",
+      "object"
+    ],
+    "bilibili": [
+      "",
+      "bilibili",
+      "bilibiliarticle",
+      "bilibiliuserarticles",
+      "bilibiliuserarticlesfavorite",
+      "object"
+    ],
+    "bitly": [
+      "",
+      "base",
+      "object",
+      "urlshortener",
+      "urlshortenerlink"
+    ],
+    "blacktowhite": [
+      "",
+      "base",
+      "object",
+      "xenforo",
+      "xenforoforum",
+      "xenforomediaalbum",
+      "xenforomediacategory",
+      "xenforomediaitem",
+      "xenforomediauser",
+      "xenforopost",
+      "xenforoprofile",
+      "xenforothread"
+    ],
+    "blogger": [
+      "",
+      "base",
+      "blogger",
+      "bloggerblog",
+      "bloggerlabel",
+      "bloggerpost",
+      "bloggersearch",
+      "object"
+    ],
+    "blogspot": [
+      "",
+      "base",
+      "blogger",
+      "bloggerblog",
+      "bloggerlabel",
+      "bloggerpost",
+      "bloggersearch",
+      "object"
+    ],
+    "bluesky": [
+      "",
+      "bluesky",
+      "blueskyavatar",
+      "blueskybackground",
+      "blueskybookmark",
+      "blueskyfeed",
+      "blueskyfollowing",
+      "blueskyhashtag",
+      "blueskyinfo",
+      "blueskylikes",
+      "blueskylist",
+      "blueskymedia",
+      "blueskypost",
+      "blueskyposts",
+      "blueskyreplies",
+      "blueskysearch",
+      "blueskyuser",
+      "blueskyvideo",
+      "dispatch",
+      "object"
+    ],
+    "booru": [
+      "",
+      "agnph",
+      "agnphpost",
+      "agnphtag",
+      "animepictures",
+      "animepicturesfavorite",
+      "animepicturespost",
+      "animepicturesstars",
+      "animepicturestag",
+      "base",
+      "booru",
+      "furry34",
+      "furry34playlist",
+      "furry34post",
+      "furry34tag",
+      "gelboorubase",
+      "gelboorufavorite",
+      "gelboorupool",
+      "gelboorupost",
+      "gelbooruredirect",
+      "gelboorutag",
+      "gelbooruv02",
+      "gelbooruv02favorite",
+      "gelbooruv02pool",
+      "gelbooruv02post",
+      "gelbooruv02tag",
+      "idolcomplexbase",
+      "idolcomplexpool",
+      "idolcomplexpost",
+      "idolcomplextag",
+      "object",
+      "realbooru",
+      "realboorufavorite",
+      "realboorupool",
+      "realboorupost",
+      "realboorutag",
+      "rule34us",
+      "rule34uspost",
+      "rule34ustag",
+      "rule34vault",
+      "rule34vaultplaylist",
+      "rule34vaultpost",
+      "rule34vaulttag",
+      "rule34xyz",
+      "rule34xyzplaylist",
+      "rule34xyzpost",
+      "rule34xyztag",
+      "sankaku",
+      "sankakubooks",
+      "sankakupool",
+      "sankakupost",
+      "sankakutag",
+      "sizebooru",
+      "sizeboorufavorite",
+      "sizeboorugallery",
+      "sizeboorupost",
+      "sizeboorutag",
+      "sizebooruuser",
+      "whitekitten",
+      "whitekittenpost",
+      "whitekittentag",
+      "yiffverse",
+      "yiffverseplaylist",
+      "yiffversepost",
+      "yiffversetag",
+      "zerochan",
+      "zerochanimage",
+      "zerochantag"
+    ],
+    "booruvar": [
+      "",
+      "base",
+      "danbooru",
+      "danbooruartist",
+      "danbooruartistsearch",
+      "danboorufavgroup",
+      "danboorumediaasset",
+      "danboorupool",
+      "danboorupopular",
+      "danboorupost",
+      "danboorurandom",
+      "danboorutag",
+      "object"
+    ],
+    "boosty": [
+      "",
+      "boosty",
+      "boostydirectmessages",
+      "boostyfeed",
+      "boostyfollowing",
+      "boostymedia",
+      "boostypost",
+      "boostyuser",
+      "object"
+    ],
+    "booth": [
+      "",
+      "booth",
+      "boothcategory",
+      "boothitem",
+      "boothshop",
+      "object"
+    ],
+    "bulbapedia": [
+      "",
+      "base",
+      "object",
+      "wikimedia",
+      "wikimediaarticle",
+      "wikimediawiki"
+    ],
+    "bunkr": [
+      "",
+      "base",
+      "bunkralbum",
+      "bunkrdirectlink",
+      "bunkrmedia",
+      "lolisafe",
+      "lolisafealbum",
+      "object"
+    ],
+    "cara": [
+      "",
+      "cara",
+      "carapost",
+      "carauser",
+      "object"
+    ],
+    "catbox": [
+      "",
+      "catboxalbum",
+      "catboxfile",
+      "gallery",
+      "object"
+    ],
+    "cavemanon": [
+      "",
+      "base",
+      "object",
+      "shimmie2",
+      "shimmie2post",
+      "shimmie2tag"
+    ],
+    "celebforum": [
+      "",
+      "base",
+      "object",
+      "xenforo",
+      "xenforoforum",
+      "xenforomediaalbum",
+      "xenforomediacategory",
+      "xenforomediaitem",
+      "xenforomediauser",
+      "xenforopost",
+      "xenforoprofile",
+      "xenforothread"
+    ],
+    "chelseacrew": [
+      "",
+      "base",
+      "object",
+      "shopify",
+      "shopifycollection",
+      "shopifyproduct"
+    ],
+    "chevereto": [
+      "",
+      "base",
+      "chevereto",
+      "cheveretoalbum",
+      "cheveretocategory",
+      "cheveretofile",
+      "cheveretouser",
+      "imagepond",
+      "imagepondalbum",
+      "imagepondfile",
+      "imageponduser",
+      "object"
+    ],
+    "cien": [
+      "",
+      "cien",
+      "cienarticle",
+      "ciencreator",
+      "cienfollowing",
+      "cienrecent",
+      "object"
+    ],
+    "civitai": [
+      "",
+      "civitai",
+      "civitaicollection",
+      "civitaigenerated",
+      "civitaiimage",
+      "civitaiimages",
+      "civitaimodel",
+      "civitaimodels",
+      "civitaipost",
+      "civitaiposts",
+      "civitaisearchimages",
+      "civitaisearchmodels",
+      "civitaitag",
+      "civitaiuser",
+      "civitaiusercollections",
+      "civitaiuserimages",
+      "civitaiusermodels",
+      "civitaiuserposts",
+      "civitaiuservideos",
+      "civitaivideos",
+      "dispatch",
+      "object"
+    ],
+    "clonr": [
+      "",
+      "clonrfolder",
+      "object"
+    ],
+    "comedywildlifephoto": [
+      "",
+      "comedywildlifephotogallery",
+      "gallery",
+      "object"
+    ],
+    "comicartfans": [
+      "",
+      "comicartfans",
+      "comicartfansartist",
+      "comicartfansartwork",
+      "comicartfansgallery",
+      "comicartfanssearch",
+      "object"
+    ],
+    "comicvine": [
+      "",
+      "base",
+      "booru",
+      "comicvinetag",
+      "object"
+    ],
+    "coomerfans": [
+      "",
+      "coomerfans",
+      "coomerfanscreator",
+      "coomerfanspost",
+      "object"
+    ],
+    "cosmos": [
+      "",
+      "cosmos",
+      "cosmoscollection",
+      "cosmoscollections",
+      "cosmoselement",
+      "cosmossearch",
+      "cosmosuser",
+      "object"
+    ],
+    "cosplayrule34": [
+      "",
+      "cosplayrule34",
+      "cosplayrule34listing",
+      "cosplayrule34post",
+      "cosplayrule34posts",
+      "cosplayrule34top",
+      "object"
+    ],
+    "cyberdrop": [
+      "",
+      "base",
+      "cyberdropalbum",
+      "cyberdropmedia",
+      "lolisafe",
+      "lolisafealbum",
+      "object"
+    ],
+    "cyberfile": [
+      "",
+      "cyberfile",
+      "cyberfilefile",
+      "cyberfilefolder",
+      "cyberfileshared",
+      "object"
+    ],
+    "danbooru": [
+      "",
+      "base",
+      "danbooru",
+      "danbooruartist",
+      "danbooruartistsearch",
+      "danboorufavgroup",
+      "danboorumediaasset",
+      "danboorupool",
+      "danboorupopular",
+      "danboorupost",
+      "danboorurandom",
+      "danboorutag",
+      "object"
+    ],
+    "dandadan": [
+      "",
+      "chapter",
+      "dandadanbase",
+      "dandadanchapter",
+      "dandadanmanga",
+      "gallery",
+      "manga",
+      "object"
+    ],
+    "dankefuerslesen": [
+      "",
+      "chapter",
+      "dankefuerslesenbase",
+      "dankefuerslesenchapter",
+      "dankefuerslesenmanga",
+      "gallery",
+      "manga",
+      "object"
+    ],
+    "dcinside": [
+      "",
+      "dcinsidegallery",
+      "dcinsideuser",
+      "gallery",
+      "object"
+    ],
+    "derpibooru": [
+      "",
+      "base",
+      "booru",
+      "object",
+      "philomena",
+      "philomenagallery",
+      "philomenapost",
+      "philomenasearch"
+    ],
+    "desuarchive": [
+      "",
+      "base",
+      "foolfuuka",
+      "foolfuukaboard",
+      "foolfuukagallery",
+      "foolfuukasearch",
+      "foolfuukathread",
+      "object"
+    ],
+    "deviantart": [
+      "",
+      "deviantart",
+      "deviantartavatar",
+      "deviantartbackground",
+      "deviantartcollection",
+      "deviantartdeviation",
+      "deviantartfavorite",
+      "deviantartfolder",
+      "deviantartfollowing",
+      "deviantartgallery",
+      "deviantartgallerysearch",
+      "deviantartjournal",
+      "deviantartscraps",
+      "deviantartsearch",
+      "deviantartstash",
+      "deviantartstatus",
+      "deviantarttag",
+      "deviantartuser",
+      "deviantartwatch",
+      "deviantartwatchposts",
+      "dispatch",
+      "object"
+    ],
+    "directlink": [
+      "",
+      "directlink",
+      "object"
+    ],
+    "discord": [
+      "",
+      "discord",
+      "discordchannel",
+      "discorddirectmessage",
+      "discorddirectmessages",
+      "discordmessage",
+      "discordserver",
+      "discordserverassets",
+      "discordserversearch",
+      "object"
+    ],
+    "drawfriends": [
+      "",
+      "base",
+      "booru",
+      "gelbooruv01",
+      "gelbooruv01favorite",
+      "gelbooruv01post",
+      "gelbooruv01tag",
+      "object",
+      "scatbooru",
+      "scatboorufavorite",
+      "scatboorupost",
+      "scatboorutag"
+    ],
+    "dynastyscans": [
+      "",
+      "chapter",
+      "dynastyscansanthology",
+      "dynastyscansbase",
+      "dynastyscanschapter",
+      "dynastyscansimage",
+      "dynastyscansmanga",
+      "dynastyscanssearch",
+      "gallery",
+      "manga",
+      "object"
+    ],
+    "e621": [
+      "",
+      "base",
+      "danbooru",
+      "danbooruartist",
+      "danbooruartistsearch",
+      "danboorupool",
+      "danboorupopular",
+      "danboorupost",
+      "danboorutag",
+      "e621",
+      "e621artist",
+      "e621artistsearch",
+      "e621favorite",
+      "e621frontend",
+      "e621pool",
+      "e621popular",
+      "e621post",
+      "e621tag",
+      "object"
+    ],
+    "e6ai": [
+      "",
+      "base",
+      "danbooru",
+      "danbooruartist",
+      "danbooruartistsearch",
+      "danboorupool",
+      "danboorupopular",
+      "danboorupost",
+      "danboorutag",
+      "e621",
+      "e621artist",
+      "e621artistsearch",
+      "e621favorite",
+      "e621pool",
+      "e621popular",
+      "e621post",
+      "e621tag",
+      "object"
+    ],
+    "e926": [
+      "",
+      "base",
+      "danbooru",
+      "danbooruartist",
+      "danbooruartistsearch",
+      "danboorupool",
+      "danboorupopular",
+      "danboorupost",
+      "danboorutag",
+      "e621",
+      "e621artist",
+      "e621artistsearch",
+      "e621favorite",
+      "e621pool",
+      "e621popular",
+      "e621post",
+      "e621tag",
+      "object"
+    ],
+    "endchan": [
+      "",
+      "base",
+      "lynxchan",
+      "lynxchanboard",
+      "lynxchanthread",
+      "object"
+    ],
+    "eporner": [
+      "",
+      "epornergallery",
+      "gallery",
+      "object"
+    ],
+    "erome": [
+      "",
+      "erome",
+      "eromealbum",
+      "eromesearch",
+      "eromeuser",
+      "object"
+    ],
+    "everia": [
+      "",
+      "everia",
+      "everiacategory",
+      "everiadate",
+      "everiapost",
+      "everiasearch",
+      "everiatag",
+      "object"
+    ],
+    "exhentai": [
+      "",
+      "exhentai",
+      "exhentaifavorite",
+      "exhentaigallery",
+      "exhentaisearch",
+      "object"
+    ],
+    "facebook": [
+      "",
+      "dispatch",
+      "facebook",
+      "facebookalbums",
+      "facebookavatar",
+      "facebookinfo",
+      "facebookphoto",
+      "facebookphotos",
+      "facebookset",
+      "facebookuser",
+      "facebookvideo",
+      "object"
+    ],
+    "fanbox": [
+      "",
+      "fanbox",
+      "fanboxcreator",
+      "fanboxhome",
+      "fanboxpost",
+      "fanboxredirect",
+      "fanboxsupporting",
+      "fanboxtag",
+      "object"
+    ],
+    "fandom": [
+      "",
+      "base",
+      "object",
+      "wikimedia",
+      "wikimediaarticle",
+      "wikimediawiki"
+    ],
+    "fansly": [
+      "",
+      "fansly",
+      "fanslycreatormedia",
+      "fanslycreatorposts",
+      "fanslyhome",
+      "fanslylist",
+      "fanslylists",
+      "fanslypost",
+      "object"
+    ],
+    "fantia": [
+      "",
+      "fantia",
+      "fantiacreator",
+      "fantiapost",
+      "fantiasupporting",
+      "object"
+    ],
+    "fapachi": [
+      "",
+      "fapachipost",
+      "fapachiuser",
+      "object"
+    ],
+    "fapello": [
+      "",
+      "fapellomodel",
+      "fapellopath",
+      "fapellopost",
+      "object"
+    ],
+    "fappic": [
+      "",
+      "fappicimage",
+      "imagehostimage",
+      "object"
+    ],
+    "fashionnova": [
+      "",
+      "base",
+      "object",
+      "shopify",
+      "shopifycollection",
+      "shopifyproduct"
+    ],
+    "fikfap": [
+      "",
+      "fikfap",
+      "fikfaphashtag",
+      "fikfappost",
+      "fikfapuser",
+      "object"
+    ],
+    "filester": [
+      "",
+      "filester",
+      "filesterfile",
+      "filesterfolder",
+      "object"
+    ],
+    "fireden": [
+      "",
+      "base",
+      "foolfuuka",
+      "foolfuukaboard",
+      "foolfuukagallery",
+      "foolfuukasearch",
+      "foolfuukathread",
+      "object"
+    ],
+    "fitnakedgirls": [
+      "",
+      "fitnakedgirls",
+      "fitnakedgirlsblog",
+      "fitnakedgirlscategory",
+      "fitnakedgirlsgallery",
+      "fitnakedgirlstag",
+      "fitnakedgirlsvideo",
+      "gallery",
+      "object"
+    ],
+    "flickr": [
+      "",
+      "flickr",
+      "flickralbum",
+      "flickrfavorite",
+      "flickrgallery",
+      "flickrgroup",
+      "flickrimage",
+      "flickrsearch",
+      "flickruser",
+      "object"
+    ],
+    "foolfuuka": [
+      "",
+      "base",
+      "foolfuuka",
+      "foolfuukaboard",
+      "foolfuukagallery",
+      "foolfuukasearch",
+      "foolfuukathread",
+      "object"
+    ],
+    "foolslide": [
+      "",
+      "base",
+      "foolslide",
+      "foolslidechapter",
+      "foolslidemanga",
+      "object"
+    ],
+    "foriio": [
+      "",
+      "foriio",
+      "foriiouser",
+      "foriiowork",
+      "object"
+    ],
+    "framedsc": [
+      "",
+      "framedsc",
+      "framedscimage",
+      "framedscraw",
+      "framedscsearch",
+      "object"
+    ],
+    "furaffinity": [
+      "",
+      "dispatch",
+      "furaffinity",
+      "furaffinityfavorite",
+      "furaffinityfolder",
+      "furaffinityfollowing",
+      "furaffinitygallery",
+      "furaffinityjournal",
+      "furaffinityjournals",
+      "furaffinitypost",
+      "furaffinityscraps",
+      "furaffinitysearch",
+      "furaffinitysubmissions",
+      "furaffinityuser",
+      "object"
+    ],
+    "furbooru": [
+      "",
+      "base",
+      "booru",
+      "object",
+      "philomena",
+      "philomenagallery",
+      "philomenapost",
+      "philomenasearch"
+    ],
+    "furry34": [
+      "",
+      "base",
+      "booru",
+      "furry34",
+      "furry34playlist",
+      "furry34post",
+      "furry34tag",
+      "object"
+    ],
+    "ganknow": [
+      "",
+      "ganknow",
+      "ganknowpost",
+      "ganknowuser",
+      "object"
+    ],
+    "gelbooru": [
+      "",
+      "base",
+      "booru",
+      "gelboorubase",
+      "gelboorufavorite",
+      "gelboorupool",
+      "gelboorupost",
+      "gelbooruredirect",
+      "gelboorutag",
+      "gelbooruv02",
+      "gelbooruv02favorite",
+      "gelbooruv02pool",
+      "gelbooruv02post",
+      "gelbooruv02tag",
+      "object"
+    ],
+    "gelbooru_v01": [
+      "",
+      "base",
+      "booru",
+      "gelbooruv01",
+      "gelbooruv01favorite",
+      "gelbooruv01post",
+      "gelbooruv01tag",
+      "object",
+      "scatbooru",
+      "scatboorufavorite",
+      "scatboorupost",
+      "scatboorutag"
+    ],
+    "gelbooru_v02": [
+      "",
+      "base",
+      "booru",
+      "gelbooruv02",
+      "gelbooruv02favorite",
+      "gelbooruv02pool",
+      "gelbooruv02post",
+      "gelbooruv02tag",
+      "object"
+    ],
+    "generic": [
+      "",
+      "generic",
+      "object"
+    ],
+    "girlsreleased": [
+      "",
+      "girlsreleased",
+      "girlsreleasedmodel",
+      "girlsreleasedset",
+      "girlsreleasedsite",
+      "object"
+    ],
+    "girlswithmuscle": [
+      "",
+      "girlswithmuscle",
+      "girlswithmusclepost",
+      "girlswithmusclesearch",
+      "object"
+    ],
+    "gofile": [
+      "",
+      "gofilefolder",
+      "object"
+    ],
+    "goonbox": [
+      "",
+      "goonbox",
+      "goonboxalbum",
+      "goonboximage",
+      "object"
+    ],
+    "gurochan": [
+      "",
+      "base",
+      "kokonotsuba",
+      "kokonotsubaboard",
+      "kokonotsubathread",
+      "object"
+    ],
+    "harvardlawnuremberg": [
+      "",
+      "gallery",
+      "harvardlawnurembergdocument",
+      "object"
+    ],
+    "hatenablog": [
+      "",
+      "hatenablog",
+      "hatenablogarchive",
+      "hatenablogentries",
+      "hatenablogentry",
+      "hatenabloghome",
+      "hatenablogsearch",
+      "object"
+    ],
+    "hdoujin": [
+      "",
+      "gallery",
+      "hdoujinbase",
+      "hdoujinfavorite",
+      "hdoujingallery",
+      "hdoujinsearch",
+      "object",
+      "schalenetwork",
+      "schalenetworkfavorite",
+      "schalenetworkgallery",
+      "schalenetworksearch"
+    ],
+    "hentai2read": [
+      "",
+      "chapter",
+      "gallery",
+      "hentai2readbase",
+      "hentai2readchapter",
+      "hentai2readmanga",
+      "manga",
+      "object"
+    ],
+    "hentaicosplay": [
+      "",
+      "base",
+      "gallery",
+      "hentaicosplays",
+      "hentaicosplaysgallery",
+      "object"
+    ],
+    "hentaicosplays": [
+      "",
+      "base",
+      "gallery",
+      "hentaicosplays",
+      "hentaicosplaysgallery",
+      "object"
+    ],
+    "hentaienvy": [
+      "",
+      "base",
+      "gallery",
+      "imhentai",
+      "imhentaigallery",
+      "imhentaisearch",
+      "imhentaitag",
+      "object"
+    ],
+    "hentaiera": [
+      "",
+      "base",
+      "gallery",
+      "imhentai",
+      "imhentaigallery",
+      "imhentaisearch",
+      "imhentaitag",
+      "object"
+    ],
+    "hentaifoundry": [
+      "",
+      "dispatch",
+      "hentaifoundry",
+      "hentaifoundryfavorite",
+      "hentaifoundryimage",
+      "hentaifoundrypictures",
+      "hentaifoundrypopular",
+      "hentaifoundryrecent",
+      "hentaifoundryscraps",
+      "hentaifoundrystories",
+      "hentaifoundrystory",
+      "hentaifoundrytag",
+      "hentaifoundryuser",
+      "object"
+    ],
+    "hentaifox": [
+      "",
+      "base",
+      "gallery",
+      "imhentai",
+      "imhentaigallery",
+      "imhentaisearch",
+      "imhentaitag",
+      "object"
+    ],
+    "hentaihand": [
+      "",
+      "gallery",
+      "hentaihandgallery",
+      "hentaihandtag",
+      "object"
+    ],
+    "hentaihere": [
+      "",
+      "chapter",
+      "gallery",
+      "hentaiherebase",
+      "hentaiherechapter",
+      "hentaiheremanga",
+      "manga",
+      "object"
+    ],
+    "hentaiimg": [
+      "",
+      "base",
+      "gallery",
+      "hentaicosplays",
+      "hentaicosplaysgallery",
+      "object"
+    ],
+    "hentainexus": [
+      "",
+      "gallery",
+      "hentainexusgallery",
+      "hentainexussearch",
+      "object"
+    ],
+    "hentairox": [
+      "",
+      "base",
+      "gallery",
+      "imhentai",
+      "imhentaigallery",
+      "imhentaisearch",
+      "imhentaitag",
+      "object"
+    ],
+    "hentaizap": [
+      "",
+      "base",
+      "gallery",
+      "imhentai",
+      "imhentaigallery",
+      "imhentaisearch",
+      "imhentaitag",
+      "object"
+    ],
+    "hiperdex": [
+      "",
+      "chapter",
+      "gallery",
+      "hiperdexartist",
+      "hiperdexbase",
+      "hiperdexchapter",
+      "hiperdexmanga",
+      "manga",
+      "object"
+    ],
+    "hitomi": [
+      "",
+      "gallery",
+      "hitomi",
+      "hitomigallery",
+      "hitomiindex",
+      "hitomisearch",
+      "hitomitag",
+      "object"
+    ],
+    "horne": [
+      "",
+      "base",
+      "dispatch",
+      "nijie",
+      "nijiedoujin",
+      "nijiefavorite",
+      "nijiefeed",
+      "nijiefollowed",
+      "nijieillustration",
+      "nijieimage",
+      "nijienuita",
+      "nijieuser",
+      "object"
+    ],
+    "hotleak": [
+      "",
+      "hotleak",
+      "hotleakcategory",
+      "hotleakcreator",
+      "hotleakpost",
+      "hotleaksearch",
+      "object"
+    ],
+    "hypnohub": [
+      "",
+      "base",
+      "booru",
+      "gelboorubase",
+      "gelboorufavorite",
+      "gelboorupool",
+      "gelboorupost",
+      "gelboorutag",
+      "gelbooruv02",
+      "gelbooruv02favorite",
+      "gelbooruv02pool",
+      "gelbooruv02post",
+      "gelbooruv02tag",
+      "object"
+    ],
+    "idolcomplex": [
+      "",
+      "base",
+      "booru",
+      "idolcomplexbase",
+      "idolcomplexpool",
+      "idolcomplexpost",
+      "idolcomplextag",
+      "object",
+      "sankaku",
+      "sankakupool",
+      "sankakupost",
+      "sankakutag"
+    ],
+    "illusioncardsbooru": [
+      "",
+      "base",
+      "booru",
+      "gelbooruv01",
+      "gelbooruv01favorite",
+      "gelbooruv01post",
+      "gelbooruv01tag",
+      "object",
+      "scatbooru",
+      "scatboorufavorite",
+      "scatboorupost",
+      "scatboorutag"
+    ],
+    "imagebam": [
+      "",
+      "imagebam",
+      "imagebamgallery",
+      "imagebamimage",
+      "object"
+    ],
+    "imagechest": [
+      "",
+      "gallery",
+      "imagechestgallery",
+      "imagechestuser",
+      "object"
+    ],
+    "imagefap": [
+      "",
+      "imagefap",
+      "imagefapfolder",
+      "imagefapgallery",
+      "imagefapimage",
+      "imagefapuser",
+      "object"
+    ],
+    "imagehost": [
+      "",
+      "acidimgimage",
+      "fappicimage",
+      "imagehostimage",
+      "imagetwistgallery",
+      "imagetwistimage",
+      "imagevenueimage",
+      "imgadultimage",
+      "imgclickimage",
+      "imgdriveimage",
+      "imgpvimage",
+      "imgspiceimage",
+      "imxtogallery",
+      "imxtoimage",
+      "imxtwimage",
+      "object",
+      "picstateimage",
+      "pixhostgallery",
+      "pixhostimage",
+      "postimggallery",
+      "postimgimage",
+      "silverpicimage",
+      "turboimagehostgallery",
+      "turboimagehostimage",
+      "viprimage"
+    ],
+    "imagepond": [
+      "",
+      "imagepond",
+      "imagepondalbum",
+      "imagepondfile",
+      "imageponduser",
+      "object"
+    ],
+    "imageshack": [
+      "",
+      "imageshack",
+      "imageshackgallery",
+      "imageshackimage",
+      "imageshackuser",
+      "object"
+    ],
+    "imagetwist": [
+      "",
+      "imagehostimage",
+      "imagetwistgallery",
+      "imagetwistimage",
+      "object"
+    ],
+    "imagevenue": [
+      "",
+      "imagehostimage",
+      "imagevenueimage",
+      "object"
+    ],
+    "imdb": [
+      "",
+      "imdb",
+      "imdbnameimages",
+      "imdbtitleimages",
+      "object"
+    ],
+    "imgadult": [
+      "",
+      "imagehostimage",
+      "imgadultimage",
+      "object"
+    ],
+    "imgbb": [
+      "",
+      "imgbb",
+      "imgbbalbum",
+      "imgbbimage",
+      "imgbbuser",
+      "object"
+    ],
+    "imgbox": [
+      "",
+      "imgbox",
+      "imgboxgallery",
+      "imgboximage",
+      "object"
+    ],
+    "imgclick": [
+      "",
+      "imagehostimage",
+      "imgclickimage",
+      "object"
+    ],
+    "imgdrive": [
+      "",
+      "imagehostimage",
+      "imgdriveimage",
+      "object"
+    ],
+    "imglike": [
+      "",
+      "base",
+      "chevereto",
+      "cheveretoalbum",
+      "cheveretocategory",
+      "cheveretofile",
+      "cheveretouser",
+      "object"
+    ],
+    "imgpile": [
+      "",
+      "imgpile",
+      "imgpilepost",
+      "imgpileuser",
+      "object"
+    ],
+    "imgpv": [
+      "",
+      "imagehostimage",
+      "imgpvimage",
+      "object"
+    ],
+    "imgspice": [
+      "",
+      "imagehostimage",
+      "imgspiceimage",
+      "object"
+    ],
+    "imgth": [
+      "",
+      "gallery",
+      "imgthgallery",
+      "object"
+    ],
+    "imgur": [
+      "",
+      "imgur",
+      "imguralbum",
+      "imgurfavorite",
+      "imgurfavoritefolder",
+      "imgurgallery",
+      "imgurimage",
+      "imgurme",
+      "imgursearch",
+      "imgursubreddit",
+      "imgurtag",
+      "imguruser",
+      "object"
+    ],
+    "imhentai": [
+      "",
+      "base",
+      "gallery",
+      "imhentai",
+      "imhentaigallery",
+      "imhentaisearch",
+      "imhentaitag",
+      "object"
+    ],
+    "imxto": [
+      "",
+      "imagehostimage",
+      "imxtogallery",
+      "imxtoimage",
+      "object"
+    ],
+    "imxtw": [
+      "",
+      "imagehostimage",
+      "imxtwimage",
+      "object"
+    ],
+    "inkbunny": [
+      "",
+      "inkbunny",
+      "inkbunnyfavorite",
+      "inkbunnyfollowing",
+      "inkbunnypool",
+      "inkbunnypost",
+      "inkbunnysearch",
+      "inkbunnyunread",
+      "inkbunnyuser",
+      "object"
+    ],
+    "instagram": [
+      "",
+      "dispatch",
+      "instagram",
+      "instagramavatar",
+      "instagramcollection",
+      "instagramfollowers",
+      "instagramfollowing",
+      "instagramhighlights",
+      "instagraminfo",
+      "instagramphotos",
+      "instagrampost",
+      "instagramposts",
+      "instagramreels",
+      "instagramsaved",
+      "instagramstories",
+      "instagramstoriestray",
+      "instagramtag",
+      "instagramtagged",
+      "instagramuser",
+      "object"
+    ],
+    "issuu": [
+      "",
+      "gallery",
+      "issuubase",
+      "issuupublication",
+      "issuuuser",
+      "object"
+    ],
+    "itaku": [
+      "",
+      "dispatch",
+      "itaku",
+      "itakubookmarks",
+      "itakufollowers",
+      "itakufollowing",
+      "itakugallery",
+      "itakuimage",
+      "itakupost",
+      "itakuposts",
+      "itakusearch",
+      "itakustars",
+      "itakuuser",
+      "object"
+    ],
+    "iwara": [
+      "",
+      "dispatch",
+      "iwara",
+      "iwarafavorite",
+      "iwarafollowers",
+      "iwarafollowing",
+      "iwaraimage",
+      "iwaraplaylist",
+      "iwarasearch",
+      "iwaratag",
+      "iwarauser",
+      "iwarauserimages",
+      "iwarauserplaylists",
+      "iwarauservideos",
+      "iwaravideo",
+      "object"
+    ],
+    "joyreactor": [
+      "",
+      "joyreactor",
+      "joyreactorpost",
+      "joyreactorsearch",
+      "joyreactortag",
+      "joyreactoruser",
+      "object"
+    ],
+    "jpgfish": [
+      "",
+      "base",
+      "chevereto",
+      "cheveretoalbum",
+      "cheveretocategory",
+      "cheveretofile",
+      "cheveretouser",
+      "object"
+    ],
+    "jschan": [
+      "",
+      "base",
+      "jschan",
+      "jschanboard",
+      "jschanthread",
+      "object"
+    ],
+    "kabeuchi": [
+      "",
+      "kabeuchiuser",
+      "object"
+    ],
+    "kagane": [
+      "",
+      "chapter",
+      "gallery",
+      "kaganebase",
+      "kaganechapter",
+      "kaganemanga",
+      "manga",
+      "object"
+    ],
+    "kaliscan": [
+      "",
+      "chapter",
+      "gallery",
+      "kaliscanbase",
+      "kaliscanchapter",
+      "kaliscanmanga",
+      "manga",
+      "object"
+    ],
+    "keenspot": [
+      "",
+      "keenspotcomic",
+      "object"
+    ],
+    "kemono": [
+      "",
+      "kemono",
+      "kemonoartists",
+      "kemonodiscord",
+      "kemonodiscordserver",
+      "kemonofavorite",
+      "kemonopost",
+      "kemonoposts",
+      "kemonouser",
+      "object"
+    ],
+    "khinsider": [
+      "",
+      "khinsidersoundtrack",
+      "object"
+    ],
+    "kohlchan": [
+      "",
+      "base",
+      "lynxchan",
+      "lynxchanboard",
+      "lynxchanthread",
+      "object"
+    ],
+    "kokonotsuba": [
+      "",
+      "base",
+      "kokonotsuba",
+      "kokonotsubaboard",
+      "kokonotsubathread",
+      "object"
+    ],
+    "komikcast": [
+      "",
+      "chapter",
+      "gallery",
+      "komikcastbase",
+      "komikcastchapter",
+      "komikcastmanga",
+      "manga",
+      "object"
+    ],
+    "konachan": [
+      "",
+      "base",
+      "booru",
+      "moebooru",
+      "moeboorupool",
+      "moeboorupopular",
+      "moeboorupost",
+      "moeboorutag",
+      "object"
+    ],
+    "koofr": [
+      "",
+      "koofrshared",
+      "object"
+    ],
+    "leakgallery": [
+      "",
+      "leakgallery",
+      "leakgallerymostliked",
+      "leakgallerypost",
+      "leakgallerytrending",
+      "leakgalleryuser",
+      "object"
+    ],
+    "leftybooru": [
+      "",
+      "base",
+      "booru",
+      "leftybooru",
+      "leftyboorupost",
+      "leftyboorutag",
+      "object"
+    ],
+    "lensdump": [
+      "",
+      "gallery",
+      "lensdumpalbum",
+      "lensdumpalbums",
+      "lensdumpbase",
+      "lensdumpimage",
+      "object"
+    ],
+    "lexica": [
+      "",
+      "lexicasearch",
+      "object"
+    ],
+    "lightbrd": [
+      "",
+      "base",
+      "nitter",
+      "nittermedia",
+      "nitterreplies",
+      "nittersearch",
+      "nittertweet",
+      "nittertweets",
+      "object"
+    ],
+    "lightroom": [
+      "",
+      "lightroomgallery",
+      "object"
+    ],
+    "listal": [
+      "",
+      "listal",
+      "listalimage",
+      "listalpeople",
+      "object"
+    ],
+    "livedoor": [
+      "",
+      "livedoor",
+      "livedoorblog",
+      "livedoorpost",
+      "object"
+    ],
+    "lofter": [
+      "",
+      "lofter",
+      "lofterblogposts",
+      "lofterpost",
+      "object"
+    ],
+    "lolibooru": [
+      "",
+      "base",
+      "booru",
+      "moebooru",
+      "moeboorupool",
+      "moeboorupopular",
+      "moeboorupost",
+      "moeboorutag",
+      "object"
+    ],
+    "lolisafe": [
+      "",
+      "base",
+      "bunkralbum",
+      "bunkrdirectlink",
+      "bunkrmedia",
+      "cyberdropalbum",
+      "cyberdropmedia",
+      "lolisafe",
+      "lolisafealbum",
+      "object",
+      "turboalbum",
+      "turbomedia"
+    ],
+    "loungeunderwear": [
+      "",
+      "base",
+      "object",
+      "shopify",
+      "shopifycollection",
+      "shopifyproduct"
+    ],
+    "luscious": [
+      "",
+      "luscious",
+      "lusciousalbum",
+      "luscioussearch",
+      "object"
+    ],
+    "lynxchan": [
+      "",
+      "base",
+      "lynxchan",
+      "lynxchanboard",
+      "lynxchanthread",
+      "object"
+    ],
+    "madokami": [
+      "",
+      "madokami",
+      "madokamimanga",
+      "object"
+    ],
+    "mangadex": [
+      "",
+      "mangadex",
+      "mangadexauthor",
+      "mangadexchapter",
+      "mangadexcovers",
+      "mangadexfeed",
+      "mangadexfollowing",
+      "mangadexlist",
+      "mangadexmanga",
+      "object"
+    ],
+    "mangafire": [
+      "",
+      "chapter",
+      "gallery",
+      "manga",
+      "mangafirebase",
+      "mangafirechapter",
+      "mangafiremanga",
+      "object"
+    ],
+    "mangafox": [
+      "",
+      "chapter",
+      "gallery",
+      "manga",
+      "mangafoxchapter",
+      "mangafoxmanga",
+      "object"
+    ],
+    "mangafreak": [
+      "",
+      "chapter",
+      "gallery",
+      "manga",
+      "mangafreakbase",
+      "mangafreakchapter",
+      "mangafreakmanga",
+      "object"
+    ],
+    "mangahere": [
+      "",
+      "chapter",
+      "gallery",
+      "manga",
+      "mangaherebase",
+      "mangaherechapter",
+      "mangaheremanga",
+      "object"
+    ],
+    "mangakakalot": [
+      "",
+      "base",
+      "chapter",
+      "gallery",
+      "manga",
+      "manganelo",
+      "manganelobookmark",
+      "manganelochapter",
+      "manganelogenre",
+      "manganelomanga",
+      "object"
+    ],
+    "manganato": [
+      "",
+      "base",
+      "chapter",
+      "gallery",
+      "manga",
+      "manganelo",
+      "manganelobookmark",
+      "manganelochapter",
+      "manganelogenre",
+      "manganelomanga",
+      "object"
+    ],
+    "manganelo": [
+      "",
+      "base",
+      "chapter",
+      "gallery",
+      "manga",
+      "manganelo",
+      "manganelobookmark",
+      "manganelochapter",
+      "manganelogenre",
+      "manganelomanga",
+      "object"
+    ],
+    "mangapark": [
+      "",
+      "chapter",
+      "gallery",
+      "mangaparkbase",
+      "mangaparkchapter",
+      "mangaparkmanga",
+      "object"
+    ],
+    "mangaread": [
+      "",
+      "chapter",
+      "gallery",
+      "manga",
+      "mangareadbase",
+      "mangareadchapter",
+      "mangareadmanga",
+      "object"
+    ],
+    "mangareader": [
+      "",
+      "chapter",
+      "gallery",
+      "manga",
+      "mangareaderbase",
+      "mangareaderchapter",
+      "mangareadermanga",
+      "object"
+    ],
+    "mangataro": [
+      "",
+      "chapter",
+      "gallery",
+      "manga",
+      "mangatarobase",
+      "mangatarochapter",
+      "mangataromanga",
+      "object"
+    ],
+    "mangatown": [
+      "",
+      "chapter",
+      "gallery",
+      "manga",
+      "mangatownbase",
+      "mangatownchapter",
+      "mangatownmanga",
+      "object"
+    ],
+    "mangayi": [
+      "",
+      "chapter",
+      "gallery",
+      "manga",
+      "mangayibase",
+      "mangayichapter",
+      "mangayimanga",
+      "object"
+    ],
+    "mangoxo": [
+      "",
+      "mangoxo",
+      "mangoxoalbum",
+      "mangoxochannel",
+      "object"
+    ],
+    "mariowiki": [
+      "",
+      "base",
+      "object",
+      "wikimedia",
+      "wikimediaarticle",
+      "wikimediawiki"
+    ],
+    "mastodon": [
+      "",
+      "base",
+      "mastodon",
+      "mastodonbookmark",
+      "mastodonfavorite",
+      "mastodonfollowing",
+      "mastodonhashtag",
+      "mastodonlist",
+      "mastodonstatus",
+      "mastodonuser",
+      "object"
+    ],
+    "mastodon.social": [
+      "",
+      "base",
+      "mastodon",
+      "mastodonbookmark",
+      "mastodonfavorite",
+      "mastodonfollowing",
+      "mastodonhashtag",
+      "mastodonlist",
+      "mastodonstatus",
+      "mastodonuser",
+      "object"
+    ],
+    "mediawiki": [
+      "",
+      "base",
+      "object",
+      "wikimedia",
+      "wikimediaarticle",
+      "wikimediawiki"
+    ],
+    "mgewiki": [
+      "",
+      "base",
+      "object",
+      "wikimedia",
+      "wikimediaarticle",
+      "wikimediawiki"
+    ],
+    "mgrenders": [
+      "",
+      "mgrenders",
+      "mgrenderspost",
+      "mgrenderssearch",
+      "object"
+    ],
+    "michaelscameras": [
+      "",
+      "base",
+      "object",
+      "shopify",
+      "shopifycollection",
+      "shopifyproduct"
+    ],
+    "misskey": [
+      "",
+      "base",
+      "dispatch",
+      "misskey",
+      "misskeyavatar",
+      "misskeybackground",
+      "misskeyemoji",
+      "misskeyfavorite",
+      "misskeyfollowing",
+      "misskeyinfo",
+      "misskeynote",
+      "misskeynotes",
+      "misskeyuser",
+      "object"
+    ],
+    "misskey.art": [
+      "",
+      "base",
+      "dispatch",
+      "misskey",
+      "misskeyavatar",
+      "misskeybackground",
+      "misskeyemoji",
+      "misskeyfavorite",
+      "misskeyfollowing",
+      "misskeyinfo",
+      "misskeynote",
+      "misskeynotes",
+      "misskeyuser",
+      "object"
+    ],
+    "misskey.design": [
+      "",
+      "base",
+      "dispatch",
+      "misskey",
+      "misskeyavatar",
+      "misskeybackground",
+      "misskeyemoji",
+      "misskeyfavorite",
+      "misskeyfollowing",
+      "misskeyinfo",
+      "misskeynote",
+      "misskeynotes",
+      "misskeyuser",
+      "object"
+    ],
+    "misskey.io": [
+      "",
+      "base",
+      "dispatch",
+      "misskey",
+      "misskeyavatar",
+      "misskeybackground",
+      "misskeyemoji",
+      "misskeyfavorite",
+      "misskeyfollowing",
+      "misskeyinfo",
+      "misskeynote",
+      "misskeynotes",
+      "misskeyuser",
+      "object"
+    ],
+    "mixdrop": [
+      "",
+      "mixdropfile",
+      "object"
+    ],
+    "modcloth": [
+      "",
+      "base",
+      "object",
+      "shopify",
+      "shopifycollection",
+      "shopifyproduct"
+    ],
+    "moebooru": [
+      "",
+      "base",
+      "booru",
+      "moebooru",
+      "moeboorupool",
+      "moeboorupopular",
+      "moeboorupost",
+      "moeboorutag",
+      "object"
+    ],
+    "motherless": [
+      "",
+      "motherless",
+      "motherlessgallery",
+      "motherlessgroup",
+      "motherlessmedia",
+      "object"
+    ],
+    "myfigurecollection": [
+      "",
+      "dispatch",
+      "myfigurecollection",
+      "myfigurecollectionarticle",
+      "myfigurecollectionitem",
+      "myfigurecollectionpicture",
+      "myfigurecollectionuser",
+      "myfigurecollectionuserarticles",
+      "myfigurecollectionusercollection",
+      "myfigurecollectionuserpictures",
+      "object"
+    ],
+    "myhentaigallery": [
+      "",
+      "gallery",
+      "myhentaigallerybase",
+      "myhentaigallerygallery",
+      "myhentaigallerytag",
+      "object"
+    ],
+    "myportfolio": [
+      "",
+      "myportfoliogallery",
+      "object"
+    ],
+    "natomanga": [
+      "",
+      "base",
+      "chapter",
+      "gallery",
+      "manga",
+      "manganelo",
+      "manganelobookmark",
+      "manganelochapter",
+      "manganelogenre",
+      "manganelomanga",
+      "object"
+    ],
+    "naver-blog": [
+      "",
+      "gallery",
+      "naverblogbase",
+      "naverblogblog",
+      "naverblogpost",
+      "object"
+    ],
+    "naver-chzzk": [
+      "",
+      "naverchzzk",
+      "naverchzzkcomment",
+      "naverchzzkcommunity",
+      "object"
+    ],
+    "naver-webtoon": [
+      "",
+      "gallery",
+      "naverwebtoonbase",
+      "naverwebtooncomic",
+      "naverwebtoonepisode",
+      "object"
+    ],
+    "nelomanga": [
+      "",
+      "base",
+      "chapter",
+      "gallery",
+      "manga",
+      "manganelo",
+      "manganelobookmark",
+      "manganelochapter",
+      "manganelogenre",
+      "manganelomanga",
+      "object"
+    ],
+    "newgrounds": [
+      "",
+      "dispatch",
+      "newgrounds",
+      "newgroundsart",
+      "newgroundsaudio",
+      "newgroundsfavorite",
+      "newgroundsfollowing",
+      "newgroundsgames",
+      "newgroundsimage",
+      "newgroundsmedia",
+      "newgroundsmovies",
+      "newgroundssearch",
+      "newgroundsuser",
+      "object"
+    ],
+    "nhentai": [
+      "",
+      "gallery",
+      "nhentai",
+      "nhentaifavorite",
+      "nhentaigallery",
+      "nhentaisearch",
+      "nhentaitag",
+      "object"
+    ],
+    "nijie": [
+      "",
+      "base",
+      "dispatch",
+      "nijie",
+      "nijiedoujin",
+      "nijiefavorite",
+      "nijiefeed",
+      "nijiefollowed",
+      "nijieillustration",
+      "nijieimage",
+      "nijienuita",
+      "nijieuser",
+      "object"
+    ],
+    "nitter": [
+      "",
+      "base",
+      "nitter",
+      "nittermedia",
+      "nitterreplies",
+      "nittersearch",
+      "nittertweet",
+      "nittertweets",
+      "object"
+    ],
+    "nitter.net": [
+      "",
+      "base",
+      "nitter",
+      "nittermedia",
+      "nitterreplies",
+      "nittersearch",
+      "nittertweet",
+      "nittertweets",
+      "object"
+    ],
+    "nitter.space": [
+      "",
+      "base",
+      "nitter",
+      "nittermedia",
+      "nitterreplies",
+      "nittersearch",
+      "nittertweet",
+      "nittertweets",
+      "object"
+    ],
+    "nitter.tiekoetter": [
+      "",
+      "base",
+      "nitter",
+      "nittermedia",
+      "nitterreplies",
+      "nittersearch",
+      "nittertweet",
+      "nittertweets",
+      "object"
+    ],
+    "noop": [
+      "",
+      "noop",
+      "object"
+    ],
+    "nozomi": [
+      "",
+      "nozomi",
+      "nozomiindex",
+      "nozomipost",
+      "nozomisearch",
+      "nozomitag",
+      "object"
+    ],
+    "nozrip": [
+      "",
+      "base",
+      "object",
+      "shimmie2",
+      "shimmie2post",
+      "shimmie2tag"
+    ],
+    "nsfwalbum": [
+      "",
+      "gallery",
+      "nsfwalbum",
+      "nsfwalbumalbum",
+      "nsfwalbumimage",
+      "object"
+    ],
+    "nudostar": [
+      "",
+      "gallery",
+      "nudostar",
+      "nudostarimage",
+      "nudostarmodel",
+      "object"
+    ],
+    "nudostarforum": [
+      "",
+      "base",
+      "object",
+      "xenforo",
+      "xenforoforum",
+      "xenforomediaalbum",
+      "xenforomediacategory",
+      "xenforomediaitem",
+      "xenforomediauser",
+      "xenforopost",
+      "xenforoprofile",
+      "xenforothread"
+    ],
+    "oauth": [
+      "",
+      "oauthbase",
+      "oauthdeviantart",
+      "oauthflickr",
+      "oauthmastodon",
+      "oauthpixiv",
+      "oauthreddit",
+      "oauthsmugmug",
+      "oauthtumblr",
+      "object"
+    ],
+    "ohpolly": [
+      "",
+      "base",
+      "object",
+      "shopify",
+      "shopifycollection",
+      "shopifyproduct"
+    ],
+    "okporn": [
+      "",
+      "gallery",
+      "object",
+      "okporngallery"
+    ],
+    "omgmiamiswimwear": [
+      "",
+      "base",
+      "object",
+      "shopify",
+      "shopifycollection",
+      "shopifyproduct"
+    ],
+    "onlyhaven": [
+      "",
+      "object",
+      "onlyhaven",
+      "onlyhavenpost",
+      "onlyhavenposts",
+      "onlyhavenuser"
+    ],
+    "paheal": [
+      "",
+      "object",
+      "paheal",
+      "pahealpost",
+      "pahealtag"
+    ],
+    "palanq": [
+      "",
+      "base",
+      "foolfuuka",
+      "foolfuukaboard",
+      "foolfuukagallery",
+      "foolfuukasearch",
+      "foolfuukathread",
+      "object"
+    ],
+    "patreon": [
+      "",
+      "object",
+      "patreon",
+      "patreoncollection",
+      "patreoncreator",
+      "patreonpost",
+      "patreonuser"
+    ],
+    "pawchive": [
+      "",
+      "object",
+      "pawchive",
+      "pawchiveartists",
+      "pawchivefavorite",
+      "pawchivepost",
+      "pawchiveposts",
+      "pawchiveuser"
+    ],
+    "pawoo": [
+      "",
+      "base",
+      "mastodon",
+      "mastodonbookmark",
+      "mastodonfavorite",
+      "mastodonfollowing",
+      "mastodonhashtag",
+      "mastodonlist",
+      "mastodonstatus",
+      "mastodonuser",
+      "object"
+    ],
+    "pexels": [
+      "",
+      "object",
+      "pexels",
+      "pexelscollection",
+      "pexelsimage",
+      "pexelssearch",
+      "pexelsuser"
+    ],
+    "philomena": [
+      "",
+      "base",
+      "booru",
+      "object",
+      "philomena",
+      "philomenagallery",
+      "philomenapost",
+      "philomenasearch",
+      "twibooru",
+      "twiboorugallery",
+      "twiboorupost",
+      "twiboorusearch"
+    ],
+    "pholder": [
+      "",
+      "object",
+      "pholder",
+      "pholdersearch",
+      "pholdersubreddit",
+      "pholderuser"
+    ],
+    "photovogue": [
+      "",
+      "object",
+      "photovogueuser"
+    ],
+    "picarto": [
+      "",
+      "object",
+      "picartogallery"
+    ],
+    "picazor": [
+      "",
+      "object",
+      "picazoruser"
+    ],
+    "picstate": [
+      "",
+      "imagehostimage",
+      "object",
+      "picstateimage"
+    ],
+    "pictoa": [
+      "",
+      "object",
+      "pictoa",
+      "pictoaalbum",
+      "pictoaimage"
+    ],
+    "piczel": [
+      "",
+      "object",
+      "piczel",
+      "piczelfolder",
+      "piczelimage",
+      "piczeluser"
+    ],
+    "pidgiwiki": [
+      "",
+      "base",
+      "object",
+      "wikimedia",
+      "wikimediaarticle",
+      "wikimediawiki"
+    ],
+    "pillowfort": [
+      "",
+      "object",
+      "pillowfort",
+      "pillowfortpost",
+      "pillowfortuser"
+    ],
+    "pinterest": [
+      "",
+      "object",
+      "pinterest",
+      "pinterestallpins",
+      "pinterestboard",
+      "pinterestcreated",
+      "pinterestpin",
+      "pinterestpinit",
+      "pinterestrelatedboard",
+      "pinterestrelatedpin",
+      "pinterestsearch",
+      "pinterestsection",
+      "pinterestuser"
+    ],
+    "pinupgirlclothing": [
+      "",
+      "base",
+      "object",
+      "shopify",
+      "shopifycollection",
+      "shopifyproduct"
+    ],
+    "pixeldrain": [
+      "",
+      "object",
+      "pixeldrain",
+      "pixeldrainalbum",
+      "pixeldrainfile",
+      "pixeldrainfolder"
+    ],
+    "pixhost": [
+      "",
+      "imagehostimage",
+      "object",
+      "pixhostgallery",
+      "pixhostimage"
+    ],
+    "pixiv": [
+      "",
+      "dispatch",
+      "object",
+      "pixiv",
+      "pixivartworks",
+      "pixivavatar",
+      "pixivbackground",
+      "pixivfavorite",
+      "pixivfollowed",
+      "pixivme",
+      "pixivpixivision",
+      "pixivranking",
+      "pixivsearch",
+      "pixivseries",
+      "pixivsketch",
+      "pixivunlisted",
+      "pixivuser",
+      "pixivwork"
+    ],
+    "pixiv-novel": [
+      "",
+      "object",
+      "pixiv",
+      "pixivnovel",
+      "pixivnovelbookmark",
+      "pixivnovelnovel",
+      "pixivnovelseries",
+      "pixivnoveluser"
+    ],
+    "pixnet": [
+      "",
+      "object",
+      "pixnet",
+      "pixnetfolder",
+      "pixnetimage",
+      "pixnetset",
+      "pixnetuser"
+    ],
+    "plurk": [
+      "",
+      "object",
+      "plurk",
+      "plurkpost",
+      "plurktimeline"
+    ],
+    "poipiku": [
+      "",
+      "object",
+      "poipiku",
+      "poipikupost",
+      "poipikuuser"
+    ],
+    "ponybooru": [
+      "",
+      "base",
+      "booru",
+      "object",
+      "philomena",
+      "philomenagallery",
+      "philomenapost",
+      "philomenasearch"
+    ],
+    "poringa": [
+      "",
+      "object",
+      "poringa",
+      "poringapost",
+      "poringasearch",
+      "poringauser"
+    ],
+    "pornhub": [
+      "",
+      "dispatch",
+      "object",
+      "pornhub",
+      "pornhubgallery",
+      "pornhubgif",
+      "pornhubgifs",
+      "pornhubphotos",
+      "pornhubuser"
+    ],
+    "pornimage": [
+      "",
+      "base",
+      "gallery",
+      "hentaicosplays",
+      "hentaicosplaysgallery",
+      "object"
+    ],
+    "pornpics": [
+      "",
+      "gallery",
+      "object",
+      "pornpics",
+      "pornpicscategory",
+      "pornpicsgallery",
+      "pornpicslisting",
+      "pornpicssearch",
+      "pornpicstag"
+    ],
+    "pornreactor": [
+      "",
+      "base",
+      "object",
+      "reactor",
+      "reactorpost",
+      "reactorsearch",
+      "reactortag",
+      "reactoruser"
+    ],
+    "pornstarstube": [
+      "",
+      "gallery",
+      "object",
+      "pornstarstubegallery"
+    ],
+    "postimg": [
+      "",
+      "imagehostimage",
+      "object",
+      "postimggallery",
+      "postimgimage"
+    ],
+    "postmill": [
+      "",
+      "base",
+      "object",
+      "postmill",
+      "postmillforum",
+      "postmillhome",
+      "postmillpost",
+      "postmillsearch",
+      "postmillshorturl",
+      "postmillsubmissions",
+      "postmilltag",
+      "postmillusersubmissions"
+    ],
+    "postype": [
+      "",
+      "object",
+      "postype",
+      "postypechannel",
+      "postypepost"
+    ],
+    "prequelfanart": [
+      "",
+      "base",
+      "object",
+      "shimmie2",
+      "shimmie2post",
+      "shimmie2tag"
+    ],
+    "putmega": [
+      "",
+      "base",
+      "chevereto",
+      "cheveretoalbum",
+      "cheveretocategory",
+      "cheveretofile",
+      "cheveretouser",
+      "object"
+    ],
+    "raddle": [
+      "",
+      "base",
+      "object",
+      "postmill",
+      "postmillforum",
+      "postmillhome",
+      "postmillpost",
+      "postmillsearch",
+      "postmillshorturl",
+      "postmillsubmissions",
+      "postmilltag",
+      "postmillusersubmissions"
+    ],
+    "raidlondon": [
+      "",
+      "base",
+      "object",
+      "shopify",
+      "shopifycollection",
+      "shopifyproduct"
+    ],
+    "rawkuma": [
+      "",
+      "chapter",
+      "gallery",
+      "manga",
+      "object",
+      "rawkumabase",
+      "rawkumachapter",
+      "rawkumamanga"
+    ],
+    "rbt": [
+      "",
+      "base",
+      "foolfuuka",
+      "foolfuukaboard",
+      "foolfuukagallery",
+      "foolfuukasearch",
+      "foolfuukathread",
+      "object"
+    ],
+    "reactor": [
+      "",
+      "base",
+      "joyreactor",
+      "joyreactorpost",
+      "joyreactorsearch",
+      "joyreactortag",
+      "joyreactoruser",
+      "object",
+      "reactor",
+      "reactorpost",
+      "reactorsearch",
+      "reactortag",
+      "reactoruser"
+    ],
+    "realbooru": [
+      "",
+      "base",
+      "booru",
+      "object",
+      "realbooru",
+      "realboorufavorite",
+      "realboorupool",
+      "realboorupost",
+      "realboorutag"
+    ],
+    "recursive": [
+      "",
+      "object",
+      "recursive"
+    ],
+    "reddit": [
+      "",
+      "object",
+      "reddit",
+      "reddithome",
+      "redditimage",
+      "redditredirect",
+      "redditsubmission",
+      "redditsubreddit",
+      "reddituser"
+    ],
+    "redgifs": [
+      "",
+      "object",
+      "redgifs",
+      "redgifscollection",
+      "redgifscollections",
+      "redgifsimage",
+      "redgifsniches",
+      "redgifssearch",
+      "redgifsuser"
+    ],
+    "ricardoadacor": [
+      "",
+      "base",
+      "booru",
+      "object",
+      "szurubooru",
+      "szuruboorupost",
+      "szuruboorutag"
+    ],
+    "rule34": [
+      "",
+      "base",
+      "booru",
+      "gelboorubase",
+      "gelboorufavorite",
+      "gelboorupool",
+      "gelboorupost",
+      "gelboorutag",
+      "gelbooruv02",
+      "gelbooruv02favorite",
+      "gelbooruv02pool",
+      "gelbooruv02post",
+      "gelbooruv02tag",
+      "object"
+    ],
+    "rule34hentai": [
+      "",
+      "base",
+      "object",
+      "shimmie2",
+      "shimmie2post",
+      "shimmie2tag"
+    ],
+    "rule34us": [
+      "",
+      "base",
+      "booru",
+      "object",
+      "rule34us",
+      "rule34uspost",
+      "rule34ustag"
+    ],
+    "rule34vault": [
+      "",
+      "base",
+      "booru",
+      "object",
+      "rule34vault",
+      "rule34vaultplaylist",
+      "rule34vaultpost",
+      "rule34vaulttag"
+    ],
+    "rule34xyz": [
+      "",
+      "base",
+      "booru",
+      "object",
+      "rule34xyz",
+      "rule34xyzplaylist",
+      "rule34xyzpost",
+      "rule34xyztag"
+    ],
+    "s3ndpics": [
+      "",
+      "object",
+      "s3ndpics",
+      "s3ndpicspost",
+      "s3ndpicssearch",
+      "s3ndpicsuser"
+    ],
+    "safebooru": [
+      "",
+      "base",
+      "booru",
+      "gelboorubase",
+      "gelboorufavorite",
+      "gelboorupool",
+      "gelboorupost",
+      "gelboorutag",
+      "gelbooruv02",
+      "gelbooruv02favorite",
+      "gelbooruv02pool",
+      "gelbooruv02post",
+      "gelbooruv02tag",
+      "object"
+    ],
+    "sakugabooru": [
+      "",
+      "base",
+      "booru",
+      "moebooru",
+      "moeboorupool",
+      "moeboorupopular",
+      "moeboorupost",
+      "moeboorutag",
+      "object"
+    ],
+    "sakuhentai": [
+      "",
+      "gallery",
+      "object",
+      "sakuhentaigallery"
+    ],
+    "sankaku": [
+      "",
+      "base",
+      "booru",
+      "object",
+      "sankaku",
+      "sankakubooks",
+      "sankakupool",
+      "sankakupost",
+      "sankakutag"
+    ],
+    "sankakucomplex": [
+      "",
+      "object",
+      "sankakucomplex",
+      "sankakucomplexarticle",
+      "sankakucomplextag"
+    ],
+    "scatbooru": [
+      "",
+      "base",
+      "booru",
+      "gelbooruv01",
+      "object",
+      "scatbooru",
+      "scatboorufavorite",
+      "scatboorupost",
+      "scatboorutag"
+    ],
+    "schalenetwork": [
+      "",
+      "gallery",
+      "object",
+      "schalenetwork",
+      "schalenetworkfavorite",
+      "schalenetworkgallery",
+      "schalenetworksearch"
+    ],
+    "schan": [
+      "",
+      "_2chen",
+      "_2chenboard",
+      "_2chenthread",
+      "base",
+      "object"
+    ],
+    "scrolller": [
+      "",
+      "object",
+      "scrolller",
+      "scrolllerfollowing",
+      "scrolllerpost",
+      "scrolllersubreddit",
+      "scrollleruser"
+    ],
+    "seiga": [
+      "",
+      "object",
+      "seiga",
+      "seigaimage",
+      "seigauser"
+    ],
+    "senmanga": [
+      "",
+      "chapter",
+      "gallery",
+      "object",
+      "senmangachapter"
+    ],
+    "sexcom": [
+      "",
+      "object",
+      "sexcom",
+      "sexcomboard",
+      "sexcomfeed",
+      "sexcomlikes",
+      "sexcompin",
+      "sexcompins",
+      "sexcomrelatedpin",
+      "sexcomsearch"
+    ],
+    "shareimage": [
+      "",
+      "gallery",
+      "object",
+      "shareimagegallery"
+    ],
+    "shimmie2": [
+      "",
+      "base",
+      "booru",
+      "leftybooru",
+      "leftyboorupost",
+      "leftyboorutag",
+      "object",
+      "paheal",
+      "pahealpost",
+      "pahealtag",
+      "shimmie2",
+      "shimmie2post",
+      "shimmie2tag"
+    ],
+    "shopify": [
+      "",
+      "base",
+      "object",
+      "shopify",
+      "shopifycollection",
+      "shopifyproduct"
+    ],
+    "silverpic": [
+      "",
+      "imagehostimage",
+      "object",
+      "silverpicimage"
+    ],
+    "simpcity": [
+      "",
+      "base",
+      "object",
+      "xenforo",
+      "xenforoforum",
+      "xenforomediaalbum",
+      "xenforomediacategory",
+      "xenforomediaitem",
+      "xenforomediauser",
+      "xenforopost",
+      "xenforoprofile",
+      "xenforothread"
+    ],
+    "simplyhentai": [
+      "",
+      "gallery",
+      "object",
+      "simplyhentai",
+      "simplyhentaigallery",
+      "simplyhentailanguage",
+      "simplyhentaimanga",
+      "simplyhentaiseries",
+      "simplyhentaitag"
+    ],
+    "sizebooru": [
+      "",
+      "base",
+      "booru",
+      "object",
+      "sizebooru",
+      "sizeboorufavorite",
+      "sizeboorugallery",
+      "sizeboorupost",
+      "sizeboorutag",
+      "sizebooruuser"
+    ],
+    "skeb": [
+      "",
+      "dispatch",
+      "object",
+      "skeb",
+      "skebfollowing",
+      "skebfollowingusers",
+      "skebpost",
+      "skebsearch",
+      "skebsentrequests",
+      "skebuser",
+      "skebworks"
+    ],
+    "slickpic": [
+      "",
+      "object",
+      "slickpic",
+      "slickpicalbum",
+      "slickpicuser"
+    ],
+    "slideshare": [
+      "",
+      "gallery",
+      "object",
+      "slidesharepresentation"
+    ],
+    "smugloli": [
+      "",
+      "base",
+      "object",
+      "vichan",
+      "vichanboard",
+      "vichanthread"
+    ],
+    "smugmug": [
+      "",
+      "object",
+      "smugmug",
+      "smugmugalbum",
+      "smugmugimage",
+      "smugmugpath"
+    ],
+    "snapchat": [
+      "",
+      "object",
+      "snapchat",
+      "snapchatavatar",
+      "snapchatlimitedsupport",
+      "snapchatspotlight",
+      "snapchatspotlights",
+      "snapchatstories",
+      "snapchatstory",
+      "snapchatuser"
+    ],
+    "snootbooru": [
+      "",
+      "base",
+      "booru",
+      "object",
+      "szurubooru",
+      "szuruboorupost",
+      "szuruboorutag"
+    ],
+    "socialmediagirlsforum": [
+      "",
+      "base",
+      "object",
+      "xenforo",
+      "xenforoforum",
+      "xenforomediaalbum",
+      "xenforomediacategory",
+      "xenforomediaitem",
+      "xenforomediauser",
+      "xenforopost",
+      "xenforoprofile",
+      "xenforothread"
+    ],
+    "sofurry": [
+      "",
+      "dispatch",
+      "object",
+      "sofurry",
+      "sofurryfavorite",
+      "sofurryfolder",
+      "sofurrygallery",
+      "sofurrysubmission",
+      "sofurryuser"
+    ],
+    "soundgasm": [
+      "",
+      "object",
+      "soundgasm",
+      "soundgasmaudio",
+      "soundgasmuser"
+    ],
+    "speakerdeck": [
+      "",
+      "gallery",
+      "object",
+      "speakerdeckpresentation"
+    ],
+    "steamcommunity": [
+      "",
+      "object",
+      "steamcommunitysharedfile"
+    ],
+    "steamgriddb": [
+      "",
+      "object",
+      "steamgriddb",
+      "steamgriddbasset",
+      "steamgriddbassets",
+      "steamgriddbgrids",
+      "steamgriddbheroes",
+      "steamgriddbicons",
+      "steamgriddblogos"
+    ],
+    "sturdychan": [
+      "",
+      "_2chen",
+      "_2chenboard",
+      "_2chenthread",
+      "base",
+      "object"
+    ],
+    "subscribestar": [
+      "",
+      "object",
+      "subscribestar",
+      "subscribestarpost",
+      "subscribestaruser"
+    ],
+    "sushi.ski": [
+      "",
+      "base",
+      "dispatch",
+      "misskey",
+      "misskeyavatar",
+      "misskeybackground",
+      "misskeyemoji",
+      "misskeyfavorite",
+      "misskeyfollowing",
+      "misskeyinfo",
+      "misskeynote",
+      "misskeynotes",
+      "misskeyuser",
+      "object"
+    ],
+    "sxypix": [
+      "",
+      "gallery",
+      "object",
+      "sxypixgallery"
+    ],
+    "szurubooru": [
+      "",
+      "base",
+      "booru",
+      "object",
+      "szurubooru",
+      "szuruboorupost",
+      "szuruboorutag"
+    ],
+    "tapas": [
+      "",
+      "object",
+      "tapas",
+      "tapascreator",
+      "tapasepisode",
+      "tapasseries"
+    ],
+    "tbib": [
+      "",
+      "base",
+      "booru",
+      "gelboorubase",
+      "gelboorufavorite",
+      "gelboorupool",
+      "gelboorupost",
+      "gelboorutag",
+      "gelbooruv02",
+      "gelbooruv02favorite",
+      "gelbooruv02pool",
+      "gelbooruv02post",
+      "gelbooruv02tag",
+      "object"
+    ],
+    "tcbscans": [
+      "",
+      "chapter",
+      "gallery",
+      "manga",
+      "object",
+      "tcbscansbase",
+      "tcbscanschapter",
+      "tcbscansmanga"
+    ],
+    "tco": [
+      "",
+      "base",
+      "object",
+      "urlshortener",
+      "urlshortenerlink"
+    ],
+    "telegraph": [
+      "",
+      "gallery",
+      "object",
+      "telegraphgallery"
+    ],
+    "tenor": [
+      "",
+      "object",
+      "tenor",
+      "tenorimage",
+      "tenorsearch",
+      "tenoruser"
+    ],
+    "thatpervert": [
+      "",
+      "base",
+      "object",
+      "reactor",
+      "reactorpost",
+      "reactorsearch",
+      "reactortag",
+      "reactoruser"
+    ],
+    "thebarchive": [
+      "",
+      "base",
+      "foolfuuka",
+      "foolfuukaboard",
+      "foolfuukagallery",
+      "foolfuukasearch",
+      "foolfuukathread",
+      "object"
+    ],
+    "thecollection": [
+      "",
+      "base",
+      "booru",
+      "gelbooruv01",
+      "gelbooruv01favorite",
+      "gelbooruv01post",
+      "gelbooruv01tag",
+      "object",
+      "scatbooru",
+      "scatboorufavorite",
+      "scatboorupost",
+      "scatboorutag"
+    ],
+    "thecollections": [
+      "",
+      "base",
+      "object",
+      "shimmie2",
+      "shimmie2post",
+      "shimmie2tag"
+    ],
+    "thefap": [
+      "",
+      "object",
+      "thefap",
+      "thefapmodel",
+      "thefappost"
+    ],
+    "thefappeningforum": [
+      "",
+      "base",
+      "object",
+      "xenforo",
+      "xenforoforum",
+      "xenforomediaalbum",
+      "xenforomediacategory",
+      "xenforomediaitem",
+      "xenforomediauser",
+      "xenforopost",
+      "xenforoprofile",
+      "xenforothread"
+    ],
+    "thehentaiworld": [
+      "",
+      "object",
+      "thehentaiworld",
+      "thehentaiworldpost",
+      "thehentaiworldtag"
+    ],
+    "thirsthub": [
+      "",
+      "base",
+      "object",
+      "xenforo",
+      "xenforoforum",
+      "xenforomediaalbum",
+      "xenforomediacategory",
+      "xenforomediaitem",
+      "xenforomediauser",
+      "xenforopost",
+      "xenforoprofile",
+      "xenforothread"
+    ],
+    "tiktok": [
+      "",
+      "dispatch",
+      "object",
+      "tiktok",
+      "tiktokavatar",
+      "tiktokfollowing",
+      "tiktoklikes",
+      "tiktokpost",
+      "tiktokposts",
+      "tiktokreposts",
+      "tiktoksaved",
+      "tiktokstories",
+      "tiktokuser",
+      "tiktokvmpost"
+    ],
+    "titsintops": [
+      "",
+      "base",
+      "object",
+      "xenforo",
+      "xenforoforum",
+      "xenforomediaalbum",
+      "xenforomediacategory",
+      "xenforomediaitem",
+      "xenforomediauser",
+      "xenforopost",
+      "xenforoprofile",
+      "xenforothread"
+    ],
+    "tmohentai": [
+      "",
+      "gallery",
+      "object",
+      "tmohentaigallery"
+    ],
+    "toyhouse": [
+      "",
+      "object",
+      "toyhouse",
+      "toyhouseart",
+      "toyhouseimage"
+    ],
+    "tumblr": [
+      "",
+      "object",
+      "tumblr",
+      "tumblrday",
+      "tumblrfollowers",
+      "tumblrfollowing",
+      "tumblrlikes",
+      "tumblrpost",
+      "tumblrsearch",
+      "tumblrtag",
+      "tumblruser"
+    ],
+    "tumblrgallery": [
+      "",
+      "gallery",
+      "object",
+      "tumblrgallery",
+      "tumblrgallerypost",
+      "tumblrgallerysearch",
+      "tumblrgallerytumblrblog"
+    ],
+    "tungsten": [
+      "",
+      "object",
+      "tungsten",
+      "tungstenmodel",
+      "tungstenpost",
+      "tungstenuser"
+    ],
+    "turbo": [
+      "",
+      "base",
+      "lolisafe",
+      "lolisafealbum",
+      "object",
+      "turboalbum",
+      "turbomedia"
+    ],
+    "turboimagehost": [
+      "",
+      "imagehostimage",
+      "object",
+      "turboimagehostgallery",
+      "turboimagehostimage"
+    ],
+    "twibooru": [
+      "",
+      "base",
+      "booru",
+      "object",
+      "twibooru",
+      "twiboorugallery",
+      "twiboorupost",
+      "twiboorusearch"
+    ],
+    "twitter": [
+      "",
+      "dispatch",
+      "object",
+      "twitter",
+      "twitteravatar",
+      "twitterbackground",
+      "twitterbookmark",
+      "twittercommunities",
+      "twittercommunity",
+      "twitterevent",
+      "twitterfollowers",
+      "twitterfollowing",
+      "twitterhashtag",
+      "twitterhighlights",
+      "twitterhome",
+      "twitterimage",
+      "twitterinfo",
+      "twitterlikes",
+      "twitterlist",
+      "twitterlistmembers",
+      "twittermedia",
+      "twitternotifications",
+      "twitterquotes",
+      "twittersearch",
+      "twittertimeline",
+      "twittertweet",
+      "twittertweets",
+      "twitteruser",
+      "twitterwithreplies"
+    ],
+    "unique-vintage": [
+      "",
+      "base",
+      "object",
+      "shopify",
+      "shopifycollection",
+      "shopifyproduct"
+    ],
+    "unsplash": [
+      "",
+      "object",
+      "unsplash",
+      "unsplashcollection",
+      "unsplashfavorite",
+      "unsplashimage",
+      "unsplashsearch",
+      "unsplashuser"
+    ],
+    "uploadir": [
+      "",
+      "object",
+      "uploadirfile"
+    ],
+    "urlgalleries": [
+      "",
+      "gallery",
+      "object",
+      "urlgalleriesgallery"
+    ],
+    "urlshortener": [
+      "",
+      "base",
+      "object",
+      "urlshortener",
+      "urlshortenerlink"
+    ],
+    "vanillarock": [
+      "",
+      "object",
+      "vanillarock",
+      "vanillarockpost",
+      "vanillarocktag"
+    ],
+    "vanlifetrader": [
+      "",
+      "object",
+      "vanlifetrader",
+      "vanlifetraderexplore",
+      "vanlifetraderlisting"
+    ],
+    "vichan": [
+      "",
+      "base",
+      "object",
+      "vichan",
+      "vichanboard",
+      "vichanthread"
+    ],
+    "vidyapics": [
+      "",
+      "base",
+      "object",
+      "shimmie2",
+      "shimmie2post",
+      "shimmie2tag"
+    ],
+    "vidyart2": [
+      "",
+      "base",
+      "booru",
+      "gelbooruv01",
+      "gelbooruv01favorite",
+      "gelbooruv01post",
+      "gelbooruv01tag",
+      "object",
+      "scatbooru",
+      "scatboorufavorite",
+      "scatboorupost",
+      "scatboorutag"
+    ],
+    "vipergirls": [
+      "",
+      "object",
+      "vipergirls",
+      "vipergirlspost",
+      "vipergirlsthread"
+    ],
+    "vipr": [
+      "",
+      "imagehostimage",
+      "object",
+      "viprimage"
+    ],
+    "visuabusters": [
+      "",
+      "base",
+      "booru",
+      "object",
+      "szurubooru",
+      "szuruboorupost",
+      "szuruboorutag"
+    ],
+    "vk": [
+      "",
+      "object",
+      "vk",
+      "vkalbum",
+      "vkphotos",
+      "vktagged",
+      "vkwallpost"
+    ],
+    "vsco": [
+      "",
+      "dispatch",
+      "object",
+      "vsco",
+      "vscoavatar",
+      "vscocollection",
+      "vscogallery",
+      "vscoimage",
+      "vscospace",
+      "vscospaces",
+      "vscouser",
+      "vscovideo"
+    ],
+    "wallhaven": [
+      "",
+      "dispatch",
+      "object",
+      "wallhaven",
+      "wallhavencollection",
+      "wallhavencollections",
+      "wallhavenimage",
+      "wallhavensearch",
+      "wallhavenuploads",
+      "wallhavenuser"
+    ],
+    "wallpapercave": [
+      "",
+      "object",
+      "wallpapercaveimage"
+    ],
+    "warosu": [
+      "",
+      "object",
+      "warosuthread"
+    ],
+    "weasyl": [
+      "",
+      "object",
+      "weasyl",
+      "weasylfavorite",
+      "weasylfolder",
+      "weasyljournal",
+      "weasyljournals",
+      "weasylsubmission",
+      "weasylsubmissions"
+    ],
+    "webmshare": [
+      "",
+      "object",
+      "webmshare",
+      "webmsharesearch",
+      "webmsharevideo"
+    ],
+    "webtoons": [
+      "",
+      "gallery",
+      "object",
+      "webtoonsartist",
+      "webtoonsbase",
+      "webtoonscomic",
+      "webtoonsepisode"
+    ],
+    "weebcentral": [
+      "",
+      "chapter",
+      "gallery",
+      "manga",
+      "object",
+      "weebcentralbase",
+      "weebcentralchapter",
+      "weebcentralmanga"
+    ],
+    "weibo": [
+      "",
+      "object",
+      "weibo",
+      "weiboalbum",
+      "weiboarticle",
+      "weibofeed",
+      "weibohome",
+      "weibonewvideo",
+      "weibostatus",
+      "weibouser",
+      "weibovideos"
+    ],
+    "whitekitten": [
+      "",
+      "base",
+      "booru",
+      "object",
+      "whitekitten",
+      "whitekittenpost",
+      "whitekittentag"
+    ],
+    "whyp": [
+      "",
+      "object",
+      "whyp",
+      "whypaudio",
+      "whypcollection",
+      "whypuser"
+    ],
+    "wikiart": [
+      "",
+      "object",
+      "wikiart",
+      "wikiartartist",
+      "wikiartartists",
+      "wikiartartworks",
+      "wikiartimage"
+    ],
+    "wikifeet": [
+      "",
+      "gallery",
+      "object",
+      "wikifeetgallery"
+    ],
+    "wikigg": [
+      "",
+      "base",
+      "object",
+      "wikimedia",
+      "wikimediaarticle",
+      "wikimediawiki"
+    ],
+    "wikimedia": [
+      "",
+      "base",
+      "object",
+      "wikimedia",
+      "wikimediaarticle",
+      "wikimediawiki"
+    ],
+    "wikimediacommons": [
+      "",
+      "base",
+      "object",
+      "wikimedia",
+      "wikimediaarticle",
+      "wikimediawiki"
+    ],
+    "wikispecies": [
+      "",
+      "base",
+      "object",
+      "wikimedia",
+      "wikimediaarticle",
+      "wikimediawiki"
+    ],
+    "windsorstore": [
+      "",
+      "base",
+      "object",
+      "shopify",
+      "shopifycollection",
+      "shopifyproduct"
+    ],
+    "xasiat": [
+      "",
+      "object",
+      "xasiat",
+      "xasiatalbum",
+      "xasiatcategory",
+      "xasiatmodel",
+      "xasiatsearch",
+      "xasiattag",
+      "xasiatvideo"
+    ],
+    "xbooru": [
+      "",
+      "base",
+      "booru",
+      "gelboorubase",
+      "gelboorufavorite",
+      "gelboorupool",
+      "gelboorupost",
+      "gelboorutag",
+      "gelbooruv02",
+      "gelbooruv02favorite",
+      "gelbooruv02pool",
+      "gelbooruv02post",
+      "gelbooruv02tag",
+      "object"
+    ],
+    "xcancel": [
+      "",
+      "base",
+      "nitter",
+      "nittermedia",
+      "nitterreplies",
+      "nittersearch",
+      "nittertweet",
+      "nittertweets",
+      "object"
+    ],
+    "xenforo": [
+      "",
+      "base",
+      "object",
+      "xenforo",
+      "xenforoforum",
+      "xenforomediaalbum",
+      "xenforomediacategory",
+      "xenforomediaitem",
+      "xenforomediauser",
+      "xenforopost",
+      "xenforoprofile",
+      "xenforothread"
+    ],
+    "xfolio": [
+      "",
+      "object",
+      "xfolio",
+      "xfolioseries",
+      "xfoliouser",
+      "xfoliowork"
+    ],
+    "xhamster": [
+      "",
+      "object",
+      "xhamster",
+      "xhamstergallery",
+      "xhamsteruser"
+    ],
+    "xvideos": [
+      "",
+      "gallery",
+      "object",
+      "xvideosbase",
+      "xvideosgallery",
+      "xvideosuser"
+    ],
+    "yandere": [
+      "",
+      "base",
+      "booru",
+      "moebooru",
+      "moeboorupool",
+      "moeboorupopular",
+      "moeboorupost",
+      "moeboorutag",
+      "object"
+    ],
+    "yiffverse": [
+      "",
+      "base",
+      "booru",
+      "object",
+      "yiffverse",
+      "yiffverseplaylist",
+      "yiffversepost",
+      "yiffversetag"
+    ],
+    "yourlesbians": [
+      "",
+      "gallery",
+      "object",
+      "yourlesbiansalbum"
+    ],
+    "ytdl": [
+      "",
+      "object",
+      "youtubedl"
+    ],
+    "zerochan": [
+      "",
+      "base",
+      "booru",
+      "object",
+      "zerochan",
+      "zerochanimage",
+      "zerochantag"
+    ]
+  },
+  "page_types": {
+    "2ch": [
+      "board",
+      "thread"
+    ],
+    "2chan": [
+      "thread"
+    ],
+    "2chen": [
+      "board",
+      "thread"
+    ],
+    "35photo": [
+      "genre",
+      "image",
+      "tag",
+      "user"
+    ],
+    "4archive": [
+      "board",
+      "thread"
+    ],
+    "4chan": [
+      "board",
+      "thread"
+    ],
+    "4chanarchives": [
+      "board",
+      "thread"
+    ],
+    "4plebs": [
+      "board",
+      "gallery",
+      "search",
+      "thread"
+    ],
+    "500px": [
+      "gallery",
+      "group",
+      "post",
+      "user"
+    ],
+    "8chan": [
+      "board",
+      "thread"
+    ],
+    "8kun": [
+      "board",
+      "thread"
+    ],
+    "8muses": [
+      "album"
+    ],
+    "94chan": [
+      "board",
+      "thread"
+    ],
+    "acidimg": [
+      "image"
+    ],
+    "adultempire": [
+      "gallery"
+    ],
+    "adultphotosets": [
+      "category",
+      "gallery",
+      "home",
+      "tag"
+    ],
+    "agnph": [
+      "post",
+      "tag"
+    ],
+    "ahottie": [
+      "gallery",
+      "search",
+      "tag"
+    ],
+    "aibooru": [
+      "artist",
+      "artist-search",
+      "favgroup",
+      "media-asset",
+      "pool",
+      "popular",
+      "post",
+      "random",
+      "tag"
+    ],
+    "allgirlbooru": [
+      "favorite",
+      "post",
+      "tag"
+    ],
+    "allporncomic": [
+      "chapter",
+      "manga",
+      "tag"
+    ],
+    "animepictures": [
+      "favorite",
+      "post",
+      "stars",
+      "tag"
+    ],
+    "ao3": [
+      "search",
+      "series",
+      "subscriptions",
+      "tag",
+      "user",
+      "user-bookmark",
+      "user-series",
+      "user-works",
+      "work"
+    ],
+    "arcalive": [
+      "board",
+      "post",
+      "user"
+    ],
+    "architizer": [
+      "firm",
+      "project"
+    ],
+    "archivedmoe": [
+      "board",
+      "gallery",
+      "search",
+      "thread"
+    ],
+    "archiveofsins": [
+      "board",
+      "gallery",
+      "search",
+      "thread"
+    ],
+    "arena": [
+      "channel"
+    ],
+    "artfight": [
+      "assets",
+      "attacks",
+      "characters",
+      "defenses",
+      "post",
+      "user"
+    ],
+    "artstation": [
+      "album",
+      "artwork",
+      "challenge",
+      "collection",
+      "collections",
+      "following",
+      "image",
+      "likes",
+      "search",
+      "user"
+    ],
+    "aryion": [
+      "favorite",
+      "gallery",
+      "messagepage",
+      "post",
+      "search",
+      "tag",
+      "watch"
+    ],
+    "atfbooru": [
+      "artist",
+      "artist-search",
+      "favgroup",
+      "media-asset",
+      "pool",
+      "popular",
+      "post",
+      "random",
+      "tag"
+    ],
+    "atfforum": [
+      "forum",
+      "media-album",
+      "media-category",
+      "media-item",
+      "media-user",
+      "post",
+      "profile",
+      "thread"
+    ],
+    "audiochan": [
+      "audio",
+      "collection",
+      "search",
+      "user"
+    ],
+    "azurlanewiki": [
+      "article",
+      "wiki"
+    ],
+    "b4k": [
+      "board",
+      "gallery",
+      "search",
+      "thread"
+    ],
+    "bakashots": [
+      "comparison",
+      "search"
+    ],
+    "baraag": [
+      "bookmark",
+      "favorite",
+      "following",
+      "hashtag",
+      "list",
+      "status",
+      "user"
+    ],
+    "batcave": [
+      "comic",
+      "issue"
+    ],
+    "bbc": [
+      "gallery",
+      "programme"
+    ],
+    "bbw-chan": [
+      "board",
+      "thread"
+    ],
+    "bcbnsfw": [
+      "post",
+      "tag"
+    ],
+    "behance": [
+      "collection",
+      "gallery",
+      "user"
+    ],
+    "bellazon": [
+      "forum",
+      "post",
+      "thread"
+    ],
+    "bilibili": [
+      "article",
+      "user-articles",
+      "user-articles-favorite"
+    ],
+    "bitly": [
+      "link"
+    ],
+    "blacktowhite": [
+      "forum",
+      "media-album",
+      "media-category",
+      "media-item",
+      "media-user",
+      "post",
+      "profile",
+      "thread"
+    ],
+    "blogger": [
+      "blog",
+      "label",
+      "post",
+      "search"
+    ],
+    "blogspot": [
+      "blog",
+      "label",
+      "post",
+      "search"
+    ],
+    "bluesky": [
+      "avatar",
+      "background",
+      "bookmark",
+      "feed",
+      "following",
+      "hashtag",
+      "info",
+      "likes",
+      "list",
+      "media",
+      "post",
+      "posts",
+      "replies",
+      "search",
+      "user",
+      "video"
+    ],
+    "booru": [
+      "books",
+      "favorite",
+      "gallery",
+      "image",
+      "playlist",
+      "pool",
+      "post",
+      "redirect",
+      "stars",
+      "tag",
+      "user"
+    ],
+    "booruvar": [
+      "artist",
+      "artist-search",
+      "favgroup",
+      "media-asset",
+      "pool",
+      "popular",
+      "post",
+      "random",
+      "tag"
+    ],
+    "boosty": [
+      "direct-messages",
+      "feed",
+      "following",
+      "media",
+      "post",
+      "user"
+    ],
+    "booth": [
+      "category",
+      "item",
+      "shop"
+    ],
+    "bulbapedia": [
+      "article",
+      "wiki"
+    ],
+    "bunkr": [
+      "album",
+      "direct-link",
+      "media"
+    ],
+    "cara": [
+      "post",
+      "user"
+    ],
+    "catbox": [
+      "album",
+      "file"
+    ],
+    "cavemanon": [
+      "post",
+      "tag"
+    ],
+    "celebforum": [
+      "forum",
+      "media-album",
+      "media-category",
+      "media-item",
+      "media-user",
+      "post",
+      "profile",
+      "thread"
+    ],
+    "chelseacrew": [
+      "collection",
+      "product"
+    ],
+    "chevereto": [
+      "album",
+      "category",
+      "file",
+      "user"
+    ],
+    "cien": [
+      "article",
+      "creator",
+      "following",
+      "recent"
+    ],
+    "civitai": [
+      "collection",
+      "generated",
+      "image",
+      "images",
+      "model",
+      "models",
+      "post",
+      "posts",
+      "search-images",
+      "search-models",
+      "tag",
+      "user",
+      "user-collections",
+      "user-images",
+      "user-models",
+      "user-posts",
+      "user-videos",
+      "videos"
+    ],
+    "clonr": [
+      "folder"
+    ],
+    "comedywildlifephoto": [
+      "gallery"
+    ],
+    "comicartfans": [
+      "artist",
+      "artwork",
+      "gallery",
+      "search"
+    ],
+    "comicvine": [
+      "tag"
+    ],
+    "coomerfans": [
+      "creator",
+      "post"
+    ],
+    "cosmos": [
+      "collection",
+      "collections",
+      "element",
+      "search",
+      "user"
+    ],
+    "cosplayrule34": [
+      "listing",
+      "post",
+      "posts",
+      "top"
+    ],
+    "cyberdrop": [
+      "album",
+      "media"
+    ],
+    "cyberfile": [
+      "file",
+      "folder",
+      "shared"
+    ],
+    "danbooru": [
+      "artist",
+      "artist-search",
+      "favgroup",
+      "media-asset",
+      "pool",
+      "popular",
+      "post",
+      "random",
+      "tag"
+    ],
+    "dandadan": [
+      "chapter",
+      "manga"
+    ],
+    "dankefuerslesen": [
+      "chapter",
+      "manga"
+    ],
+    "dcinside": [
+      "gallery",
+      "user"
+    ],
+    "derpibooru": [
+      "gallery",
+      "post",
+      "search"
+    ],
+    "desuarchive": [
+      "board",
+      "gallery",
+      "search",
+      "thread"
+    ],
+    "deviantart": [
+      "avatar",
+      "background",
+      "collection",
+      "deviation",
+      "favorite",
+      "folder",
+      "following",
+      "gallery",
+      "gallery-search",
+      "journal",
+      "scraps",
+      "search",
+      "stash",
+      "status",
+      "tag",
+      "user",
+      "watch",
+      "watch-posts"
+    ],
+    "discord": [
+      "channel",
+      "direct-message",
+      "direct-messages",
+      "message",
+      "server",
+      "server-assets",
+      "server-search"
+    ],
+    "drawfriends": [
+      "favorite",
+      "post",
+      "tag"
+    ],
+    "dynastyscans": [
+      "anthology",
+      "chapter",
+      "image",
+      "manga",
+      "search"
+    ],
+    "e621": [
+      "artist",
+      "artist-search",
+      "favorite",
+      "frontend",
+      "pool",
+      "popular",
+      "post",
+      "tag"
+    ],
+    "e6ai": [
+      "artist",
+      "artist-search",
+      "favorite",
+      "pool",
+      "popular",
+      "post",
+      "tag"
+    ],
+    "e926": [
+      "artist",
+      "artist-search",
+      "favorite",
+      "pool",
+      "popular",
+      "post",
+      "tag"
+    ],
+    "endchan": [
+      "board",
+      "thread"
+    ],
+    "eporner": [
+      "gallery"
+    ],
+    "erome": [
+      "album",
+      "search",
+      "user"
+    ],
+    "everia": [
+      "category",
+      "date",
+      "post",
+      "search",
+      "tag"
+    ],
+    "exhentai": [
+      "favorite",
+      "gallery",
+      "search"
+    ],
+    "facebook": [
+      "albums",
+      "avatar",
+      "info",
+      "photo",
+      "photos",
+      "set",
+      "user",
+      "video"
+    ],
+    "fanbox": [
+      "creator",
+      "home",
+      "post",
+      "redirect",
+      "supporting",
+      "tag"
+    ],
+    "fandom": [
+      "article",
+      "wiki"
+    ],
+    "fansly": [
+      "creator-media",
+      "creator-posts",
+      "home",
+      "list",
+      "lists",
+      "post"
+    ],
+    "fantia": [
+      "creator",
+      "post",
+      "supporting"
+    ],
+    "fapachi": [
+      "post",
+      "user"
+    ],
+    "fapello": [
+      "model",
+      "path",
+      "post"
+    ],
+    "fappic": [
+      "image"
+    ],
+    "fashionnova": [
+      "collection",
+      "product"
+    ],
+    "fikfap": [
+      "hashtag",
+      "post",
+      "user"
+    ],
+    "filester": [
+      "file",
+      "folder"
+    ],
+    "fireden": [
+      "board",
+      "gallery",
+      "search",
+      "thread"
+    ],
+    "fitnakedgirls": [
+      "blog",
+      "category",
+      "gallery",
+      "tag",
+      "video"
+    ],
+    "flickr": [
+      "album",
+      "favorite",
+      "gallery",
+      "group",
+      "image",
+      "search",
+      "user"
+    ],
+    "foolfuuka": [
+      "board",
+      "gallery",
+      "search",
+      "thread"
+    ],
+    "foolslide": [
+      "chapter",
+      "manga"
+    ],
+    "foriio": [
+      "user",
+      "work"
+    ],
+    "framedsc": [
+      "image",
+      "raw",
+      "search"
+    ],
+    "furaffinity": [
+      "favorite",
+      "folder",
+      "following",
+      "gallery",
+      "journal",
+      "journals",
+      "post",
+      "scraps",
+      "search",
+      "submissions",
+      "user"
+    ],
+    "furbooru": [
+      "gallery",
+      "post",
+      "search"
+    ],
+    "furry34": [
+      "playlist",
+      "post",
+      "tag"
+    ],
+    "ganknow": [
+      "post",
+      "user"
+    ],
+    "gelbooru": [
+      "favorite",
+      "pool",
+      "post",
+      "redirect",
+      "tag"
+    ],
+    "gelbooru_v01": [
+      "favorite",
+      "post",
+      "tag"
+    ],
+    "gelbooru_v02": [
+      "favorite",
+      "pool",
+      "post",
+      "tag"
+    ],
+    "girlsreleased": [
+      "model",
+      "set",
+      "site"
+    ],
+    "girlswithmuscle": [
+      "post",
+      "search"
+    ],
+    "gofile": [
+      "folder"
+    ],
+    "goonbox": [
+      "album",
+      "image"
+    ],
+    "gurochan": [
+      "board",
+      "thread"
+    ],
+    "harvardlawnuremberg": [
+      "document"
+    ],
+    "hatenablog": [
+      "archive",
+      "entry",
+      "home",
+      "search"
+    ],
+    "hdoujin": [
+      "favorite",
+      "gallery",
+      "search"
+    ],
+    "hentai2read": [
+      "chapter",
+      "manga"
+    ],
+    "hentaicosplay": [
+      "gallery"
+    ],
+    "hentaicosplays": [
+      "gallery"
+    ],
+    "hentaienvy": [
+      "gallery",
+      "search",
+      "tag"
+    ],
+    "hentaiera": [
+      "gallery",
+      "search",
+      "tag"
+    ],
+    "hentaifoundry": [
+      "favorite",
+      "image",
+      "pictures",
+      "popular",
+      "recent",
+      "scraps",
+      "stories",
+      "story",
+      "tag",
+      "user"
+    ],
+    "hentaifox": [
+      "gallery",
+      "search",
+      "tag"
+    ],
+    "hentaihand": [
+      "gallery",
+      "tag"
+    ],
+    "hentaihere": [
+      "chapter",
+      "manga"
+    ],
+    "hentaiimg": [
+      "gallery"
+    ],
+    "hentainexus": [
+      "gallery",
+      "search"
+    ],
+    "hentairox": [
+      "gallery",
+      "search",
+      "tag"
+    ],
+    "hentaizap": [
+      "gallery",
+      "search",
+      "tag"
+    ],
+    "hiperdex": [
+      "artist",
+      "chapter",
+      "manga"
+    ],
+    "hitomi": [
+      "gallery",
+      "index",
+      "search",
+      "tag"
+    ],
+    "horne": [
+      "doujin",
+      "favorite",
+      "feed",
+      "followed",
+      "illustration",
+      "image",
+      "nuita",
+      "user"
+    ],
+    "hotleak": [
+      "category",
+      "creator",
+      "post",
+      "search"
+    ],
+    "hypnohub": [
+      "favorite",
+      "pool",
+      "post",
+      "tag"
+    ],
+    "idolcomplex": [
+      "pool",
+      "post",
+      "tag"
+    ],
+    "illusioncardsbooru": [
+      "favorite",
+      "post",
+      "tag"
+    ],
+    "imagebam": [
+      "gallery",
+      "image"
+    ],
+    "imagechest": [
+      "gallery",
+      "user"
+    ],
+    "imagefap": [
+      "folder",
+      "gallery",
+      "image",
+      "user"
+    ],
+    "imagehost": [
+      "gallery",
+      "image"
+    ],
+    "imagepond": [
+      "album",
+      "file",
+      "user"
+    ],
+    "imageshack": [
+      "gallery",
+      "image",
+      "user"
+    ],
+    "imagetwist": [
+      "gallery",
+      "image"
+    ],
+    "imagevenue": [
+      "image"
+    ],
+    "imdb": [
+      "name-images",
+      "title-images"
+    ],
+    "imgadult": [
+      "image"
+    ],
+    "imgbb": [
+      "album",
+      "image",
+      "user"
+    ],
+    "imgbox": [
+      "gallery",
+      "image"
+    ],
+    "imgclick": [
+      "image"
+    ],
+    "imgdrive": [
+      "image"
+    ],
+    "imglike": [
+      "album",
+      "category",
+      "file",
+      "user"
+    ],
+    "imgpile": [
+      "post",
+      "user"
+    ],
+    "imgpv": [
+      "image"
+    ],
+    "imgspice": [
+      "image"
+    ],
+    "imgth": [
+      "gallery"
+    ],
+    "imgur": [
+      "album",
+      "favorite",
+      "favorite-folder",
+      "gallery",
+      "image",
+      "me",
+      "search",
+      "subreddit",
+      "tag",
+      "user"
+    ],
+    "imhentai": [
+      "gallery",
+      "search",
+      "tag"
+    ],
+    "imxto": [
+      "gallery",
+      "image"
+    ],
+    "imxtw": [
+      "image"
+    ],
+    "inkbunny": [
+      "favorite",
+      "following",
+      "pool",
+      "post",
+      "search",
+      "unread",
+      "user"
+    ],
+    "instagram": [
+      "avatar",
+      "collection",
+      "followers",
+      "following",
+      "highlights",
+      "info",
+      "photos",
+      "post",
+      "posts",
+      "reels",
+      "saved",
+      "stories",
+      "stories-tray",
+      "tag",
+      "tagged",
+      "user"
+    ],
+    "issuu": [
+      "publication",
+      "user"
+    ],
+    "itaku": [
+      "bookmarks",
+      "followers",
+      "following",
+      "gallery",
+      "image",
+      "post",
+      "posts",
+      "search",
+      "stars",
+      "user"
+    ],
+    "iwara": [
+      "favorite",
+      "followers",
+      "following",
+      "image",
+      "playlist",
+      "search",
+      "tag",
+      "user",
+      "user-images",
+      "user-playlists",
+      "user-videos",
+      "video"
+    ],
+    "joyreactor": [
+      "post",
+      "search",
+      "tag",
+      "user"
+    ],
+    "jpgfish": [
+      "album",
+      "category",
+      "file",
+      "user"
+    ],
+    "jschan": [
+      "board",
+      "thread"
+    ],
+    "kabeuchi": [
+      "user"
+    ],
+    "kagane": [
+      "chapter",
+      "manga"
+    ],
+    "kaliscan": [
+      "chapter",
+      "manga"
+    ],
+    "keenspot": [
+      "comic"
+    ],
+    "kemono": [
+      "artists",
+      "discord",
+      "discord-server",
+      "favorite",
+      "post",
+      "posts",
+      "user"
+    ],
+    "khinsider": [
+      "soundtrack"
+    ],
+    "kohlchan": [
+      "board",
+      "thread"
+    ],
+    "kokonotsuba": [
+      "board",
+      "thread"
+    ],
+    "komikcast": [
+      "chapter",
+      "manga"
+    ],
+    "konachan": [
+      "pool",
+      "popular",
+      "post",
+      "tag"
+    ],
+    "koofr": [
+      "shared"
+    ],
+    "leakgallery": [
+      "mostliked",
+      "post",
+      "trending",
+      "user"
+    ],
+    "leftybooru": [
+      "post",
+      "tag"
+    ],
+    "lensdump": [
+      "album",
+      "albums",
+      "image"
+    ],
+    "lexica": [
+      "search"
+    ],
+    "lightbrd": [
+      "media",
+      "replies",
+      "search",
+      "tweet",
+      "tweets"
+    ],
+    "lightroom": [
+      "gallery"
+    ],
+    "listal": [
+      "image",
+      "people"
+    ],
+    "livedoor": [
+      "blog",
+      "post"
+    ],
+    "lofter": [
+      "blog-posts",
+      "post"
+    ],
+    "lolibooru": [
+      "pool",
+      "popular",
+      "post",
+      "tag"
+    ],
+    "lolisafe": [
+      "album",
+      "direct-link",
+      "media"
+    ],
+    "loungeunderwear": [
+      "collection",
+      "product"
+    ],
+    "luscious": [
+      "album",
+      "search"
+    ],
+    "lynxchan": [
+      "board",
+      "thread"
+    ],
+    "madokami": [
+      "manga"
+    ],
+    "mangadex": [
+      "author",
+      "chapter",
+      "covers",
+      "feed",
+      "following",
+      "list",
+      "manga"
+    ],
+    "mangafire": [
+      "chapter",
+      "manga"
+    ],
+    "mangafox": [
+      "chapter",
+      "manga"
+    ],
+    "mangafreak": [
+      "chapter",
+      "manga"
+    ],
+    "mangahere": [
+      "chapter",
+      "manga"
+    ],
+    "mangakakalot": [
+      "bookmark",
+      "chapter",
+      "genre",
+      "manga"
+    ],
+    "manganato": [
+      "bookmark",
+      "chapter",
+      "genre",
+      "manga"
+    ],
+    "manganelo": [
+      "bookmark",
+      "chapter",
+      "genre",
+      "manga"
+    ],
+    "mangapark": [
+      "chapter",
+      "manga"
+    ],
+    "mangaread": [
+      "chapter",
+      "manga"
+    ],
+    "mangareader": [
+      "chapter",
+      "manga"
+    ],
+    "mangataro": [
+      "chapter",
+      "manga"
+    ],
+    "mangatown": [
+      "chapter",
+      "manga"
+    ],
+    "mangayi": [
+      "chapter",
+      "manga"
+    ],
+    "mangoxo": [
+      "album",
+      "channel"
+    ],
+    "mariowiki": [
+      "article",
+      "wiki"
+    ],
+    "mastodon": [
+      "bookmark",
+      "favorite",
+      "following",
+      "hashtag",
+      "list",
+      "status",
+      "user"
+    ],
+    "mastodon.social": [
+      "bookmark",
+      "favorite",
+      "following",
+      "hashtag",
+      "list",
+      "status",
+      "user"
+    ],
+    "mediawiki": [
+      "article",
+      "wiki"
+    ],
+    "mgewiki": [
+      "article",
+      "wiki"
+    ],
+    "mgrenders": [
+      "post",
+      "search"
+    ],
+    "michaelscameras": [
+      "collection",
+      "product"
+    ],
+    "misskey": [
+      "avatar",
+      "background",
+      "emoji",
+      "favorite",
+      "following",
+      "info",
+      "note",
+      "notes",
+      "user"
+    ],
+    "misskey.art": [
+      "avatar",
+      "background",
+      "emoji",
+      "favorite",
+      "following",
+      "info",
+      "note",
+      "notes",
+      "user"
+    ],
+    "misskey.design": [
+      "avatar",
+      "background",
+      "emoji",
+      "favorite",
+      "following",
+      "info",
+      "note",
+      "notes",
+      "user"
+    ],
+    "misskey.io": [
+      "avatar",
+      "background",
+      "emoji",
+      "favorite",
+      "following",
+      "info",
+      "note",
+      "notes",
+      "user"
+    ],
+    "mixdrop": [
+      "file"
+    ],
+    "modcloth": [
+      "collection",
+      "product"
+    ],
+    "moebooru": [
+      "pool",
+      "popular",
+      "post",
+      "tag"
+    ],
+    "motherless": [
+      "gallery",
+      "group",
+      "media"
+    ],
+    "myfigurecollection": [
+      "article",
+      "item",
+      "picture",
+      "user",
+      "user-articles",
+      "user-collection",
+      "user-pictures"
+    ],
+    "myhentaigallery": [
+      "gallery",
+      "tag"
+    ],
+    "myportfolio": [
+      "gallery"
+    ],
+    "natomanga": [
+      "bookmark",
+      "chapter",
+      "genre",
+      "manga"
+    ],
+    "naver-blog": [
+      "blog",
+      "post"
+    ],
+    "naver-chzzk": [
+      "comment",
+      "community"
+    ],
+    "naver-webtoon": [
+      "comic",
+      "episode"
+    ],
+    "nelomanga": [
+      "bookmark",
+      "chapter",
+      "genre",
+      "manga"
+    ],
+    "newgrounds": [
+      "art",
+      "audio",
+      "favorite",
+      "following",
+      "games",
+      "image",
+      "media",
+      "movies",
+      "search",
+      "user"
+    ],
+    "nhentai": [
+      "favorite",
+      "gallery",
+      "search",
+      "tag"
+    ],
+    "nijie": [
+      "doujin",
+      "favorite",
+      "feed",
+      "followed",
+      "illustration",
+      "image",
+      "nuita",
+      "user"
+    ],
+    "nitter": [
+      "media",
+      "replies",
+      "search",
+      "tweet",
+      "tweets"
+    ],
+    "nitter.net": [
+      "media",
+      "replies",
+      "search",
+      "tweet",
+      "tweets"
+    ],
+    "nitter.space": [
+      "media",
+      "replies",
+      "search",
+      "tweet",
+      "tweets"
+    ],
+    "nitter.tiekoetter": [
+      "media",
+      "replies",
+      "search",
+      "tweet",
+      "tweets"
+    ],
+    "nozomi": [
+      "index",
+      "post",
+      "search",
+      "tag"
+    ],
+    "nozrip": [
+      "post",
+      "tag"
+    ],
+    "nsfwalbum": [
+      "album",
+      "image"
+    ],
+    "nudostar": [
+      "image",
+      "model"
+    ],
+    "nudostarforum": [
+      "forum",
+      "media-album",
+      "media-category",
+      "media-item",
+      "media-user",
+      "post",
+      "profile",
+      "thread"
+    ],
+    "oauth": [
+      "deviantart",
+      "flickr",
+      "mastodon",
+      "pixiv",
+      "reddit",
+      "smugmug",
+      "tumblr"
+    ],
+    "ohpolly": [
+      "collection",
+      "product"
+    ],
+    "okporn": [
+      "gallery"
+    ],
+    "omgmiamiswimwear": [
+      "collection",
+      "product"
+    ],
+    "onlyhaven": [
+      "post",
+      "posts",
+      "user"
+    ],
+    "paheal": [
+      "post",
+      "tag"
+    ],
+    "palanq": [
+      "board",
+      "gallery",
+      "search",
+      "thread"
+    ],
+    "patreon": [
+      "collection",
+      "creator",
+      "post",
+      "user"
+    ],
+    "pawchive": [
+      "artists",
+      "favorite",
+      "post",
+      "posts",
+      "user"
+    ],
+    "pawoo": [
+      "bookmark",
+      "favorite",
+      "following",
+      "hashtag",
+      "list",
+      "status",
+      "user"
+    ],
+    "pexels": [
+      "collection",
+      "image",
+      "search",
+      "user"
+    ],
+    "philomena": [
+      "gallery",
+      "post",
+      "search"
+    ],
+    "pholder": [
+      "search",
+      "subreddit",
+      "user"
+    ],
+    "photovogue": [
+      "user"
+    ],
+    "picarto": [
+      "gallery"
+    ],
+    "picazor": [
+      "user"
+    ],
+    "picstate": [
+      "image"
+    ],
+    "pictoa": [
+      "album",
+      "image"
+    ],
+    "piczel": [
+      "folder",
+      "image",
+      "user"
+    ],
+    "pidgiwiki": [
+      "article",
+      "wiki"
+    ],
+    "pillowfort": [
+      "post",
+      "user"
+    ],
+    "pinterest": [
+      "allpins",
+      "board",
+      "created",
+      "pin",
+      "pinit",
+      "related-board",
+      "related-pin",
+      "search",
+      "section",
+      "user"
+    ],
+    "pinupgirlclothing": [
+      "collection",
+      "product"
+    ],
+    "pixeldrain": [
+      "album",
+      "file",
+      "folder"
+    ],
+    "pixhost": [
+      "gallery",
+      "image"
+    ],
+    "pixiv": [
+      "artworks",
+      "avatar",
+      "background",
+      "favorite",
+      "followed",
+      "me",
+      "pixivision",
+      "ranking",
+      "search",
+      "series",
+      "sketch",
+      "unlisted",
+      "user",
+      "work"
+    ],
+    "pixiv-novel": [
+      "bookmark",
+      "novel",
+      "series",
+      "user"
+    ],
+    "pixnet": [
+      "folder",
+      "image",
+      "set",
+      "user"
+    ],
+    "plurk": [
+      "post",
+      "timeline"
+    ],
+    "poipiku": [
+      "post",
+      "user"
+    ],
+    "ponybooru": [
+      "gallery",
+      "post",
+      "search"
+    ],
+    "poringa": [
+      "post",
+      "search",
+      "user"
+    ],
+    "pornhub": [
+      "gallery",
+      "gif",
+      "gifs",
+      "photos",
+      "user"
+    ],
+    "pornimage": [
+      "gallery"
+    ],
+    "pornpics": [
+      "category",
+      "gallery",
+      "listing",
+      "search",
+      "tag"
+    ],
+    "pornreactor": [
+      "post",
+      "search",
+      "tag",
+      "user"
+    ],
+    "pornstarstube": [
+      "gallery"
+    ],
+    "postimg": [
+      "gallery",
+      "image"
+    ],
+    "postmill": [
+      "forum",
+      "home",
+      "post",
+      "search",
+      "shorturl",
+      "tag",
+      "usersubmissions"
+    ],
+    "postype": [
+      "channel",
+      "post"
+    ],
+    "prequelfanart": [
+      "post",
+      "tag"
+    ],
+    "putmega": [
+      "album",
+      "category",
+      "file",
+      "user"
+    ],
+    "raddle": [
+      "forum",
+      "home",
+      "post",
+      "search",
+      "shorturl",
+      "tag",
+      "usersubmissions"
+    ],
+    "raidlondon": [
+      "collection",
+      "product"
+    ],
+    "rawkuma": [
+      "chapter",
+      "manga"
+    ],
+    "rbt": [
+      "board",
+      "gallery",
+      "search",
+      "thread"
+    ],
+    "reactor": [
+      "post",
+      "search",
+      "tag",
+      "user"
+    ],
+    "realbooru": [
+      "favorite",
+      "pool",
+      "post",
+      "tag"
+    ],
+    "reddit": [
+      "home",
+      "image",
+      "redirect",
+      "submission",
+      "subreddit",
+      "user"
+    ],
+    "redgifs": [
+      "collection",
+      "collections",
+      "image",
+      "niches",
+      "search",
+      "user"
+    ],
+    "ricardoadacor": [
+      "post",
+      "tag"
+    ],
+    "rule34": [
+      "favorite",
+      "pool",
+      "post",
+      "tag"
+    ],
+    "rule34hentai": [
+      "post",
+      "tag"
+    ],
+    "rule34us": [
+      "post",
+      "tag"
+    ],
+    "rule34vault": [
+      "playlist",
+      "post",
+      "tag"
+    ],
+    "rule34xyz": [
+      "playlist",
+      "post",
+      "tag"
+    ],
+    "s3ndpics": [
+      "post",
+      "search",
+      "user"
+    ],
+    "safebooru": [
+      "favorite",
+      "pool",
+      "post",
+      "tag"
+    ],
+    "sakugabooru": [
+      "pool",
+      "popular",
+      "post",
+      "tag"
+    ],
+    "sakuhentai": [
+      "gallery"
+    ],
+    "sankaku": [
+      "books",
+      "pool",
+      "post",
+      "tag"
+    ],
+    "sankakucomplex": [
+      "article",
+      "tag"
+    ],
+    "scatbooru": [
+      "favorite",
+      "post",
+      "tag"
+    ],
+    "schalenetwork": [
+      "favorite",
+      "gallery",
+      "search"
+    ],
+    "schan": [
+      "board",
+      "thread"
+    ],
+    "scrolller": [
+      "following",
+      "post",
+      "subreddit",
+      "user"
+    ],
+    "seiga": [
+      "image",
+      "user"
+    ],
+    "senmanga": [
+      "chapter"
+    ],
+    "sexcom": [
+      "board",
+      "feed",
+      "likes",
+      "pin",
+      "pins",
+      "related-pin",
+      "search"
+    ],
+    "shareimage": [
+      "gallery"
+    ],
+    "shimmie2": [
+      "post",
+      "tag"
+    ],
+    "shopify": [
+      "collection",
+      "product"
+    ],
+    "silverpic": [
+      "image"
+    ],
+    "simpcity": [
+      "forum",
+      "media-album",
+      "media-category",
+      "media-item",
+      "media-user",
+      "post",
+      "profile",
+      "thread"
+    ],
+    "simplyhentai": [
+      "gallery",
+      "language",
+      "manga",
+      "series",
+      "tag"
+    ],
+    "sizebooru": [
+      "favorite",
+      "gallery",
+      "post",
+      "tag",
+      "user"
+    ],
+    "skeb": [
+      "following",
+      "following-users",
+      "post",
+      "search",
+      "sentrequests",
+      "user",
+      "works"
+    ],
+    "slickpic": [
+      "album",
+      "user"
+    ],
+    "slideshare": [
+      "presentation"
+    ],
+    "smugloli": [
+      "board",
+      "thread"
+    ],
+    "smugmug": [
+      "album",
+      "image",
+      "path"
+    ],
+    "snapchat": [
+      "avatar",
+      "spotlight",
+      "spotlights",
+      "stories",
+      "story",
+      "user"
+    ],
+    "snootbooru": [
+      "post",
+      "tag"
+    ],
+    "socialmediagirlsforum": [
+      "forum",
+      "media-album",
+      "media-category",
+      "media-item",
+      "media-user",
+      "post",
+      "profile",
+      "thread"
+    ],
+    "sofurry": [
+      "favorite",
+      "folder",
+      "gallery",
+      "submission",
+      "user"
+    ],
+    "soundgasm": [
+      "audio",
+      "user"
+    ],
+    "speakerdeck": [
+      "presentation"
+    ],
+    "steamcommunity": [
+      "sharedfile"
+    ],
+    "steamgriddb": [
+      "asset",
+      "grids",
+      "heroes",
+      "icons",
+      "logos"
+    ],
+    "sturdychan": [
+      "board",
+      "thread"
+    ],
+    "subscribestar": [
+      "post",
+      "user"
+    ],
+    "sushi.ski": [
+      "avatar",
+      "background",
+      "emoji",
+      "favorite",
+      "following",
+      "info",
+      "note",
+      "notes",
+      "user"
+    ],
+    "sxypix": [
+      "gallery"
+    ],
+    "szurubooru": [
+      "post",
+      "tag"
+    ],
+    "tapas": [
+      "creator",
+      "episode",
+      "series"
+    ],
+    "tbib": [
+      "favorite",
+      "pool",
+      "post",
+      "tag"
+    ],
+    "tcbscans": [
+      "chapter",
+      "manga"
+    ],
+    "tco": [
+      "link"
+    ],
+    "telegraph": [
+      "gallery"
+    ],
+    "tenor": [
+      "image",
+      "search",
+      "user"
+    ],
+    "thatpervert": [
+      "post",
+      "search",
+      "tag",
+      "user"
+    ],
+    "thebarchive": [
+      "board",
+      "gallery",
+      "search",
+      "thread"
+    ],
+    "thecollection": [
+      "favorite",
+      "post",
+      "tag"
+    ],
+    "thefap": [
+      "model",
+      "post"
+    ],
+    "thefappeningforum": [
+      "forum",
+      "media-album",
+      "media-category",
+      "media-item",
+      "media-user",
+      "post",
+      "profile",
+      "thread"
+    ],
+    "thehentaiworld": [
+      "post",
+      "tag"
+    ],
+    "thirsthub": [
+      "forum",
+      "media-album",
+      "media-category",
+      "media-item",
+      "media-user",
+      "post",
+      "profile",
+      "thread"
+    ],
+    "tiktok": [
+      "avatar",
+      "following",
+      "likes",
+      "post",
+      "posts",
+      "reposts",
+      "saved",
+      "stories",
+      "user",
+      "vmpost"
+    ],
+    "titsintops": [
+      "forum",
+      "media-album",
+      "media-category",
+      "media-item",
+      "media-user",
+      "post",
+      "profile",
+      "thread"
+    ],
+    "tmohentai": [
+      "gallery"
+    ],
+    "toyhouse": [
+      "art",
+      "image"
+    ],
+    "tumblr": [
+      "day",
+      "followers",
+      "following",
+      "likes",
+      "post",
+      "search",
+      "tag",
+      "user"
+    ],
+    "tumblrgallery": [
+      "post",
+      "search",
+      "tumblrblog"
+    ],
+    "tungsten": [
+      "model",
+      "post",
+      "user"
+    ],
+    "turbo": [
+      "album",
+      "media"
+    ],
+    "turboimagehost": [
+      "gallery",
+      "image"
+    ],
+    "twibooru": [
+      "gallery",
+      "post",
+      "search"
+    ],
+    "twitter": [
+      "avatar",
+      "background",
+      "bookmark",
+      "communities",
+      "community",
+      "event",
+      "followers",
+      "following",
+      "hashtag",
+      "highlights",
+      "home",
+      "image",
+      "info",
+      "likes",
+      "list",
+      "list-members",
+      "media",
+      "notifications",
+      "quotes",
+      "search",
+      "timeline",
+      "tweet",
+      "tweets",
+      "user",
+      "with-replies"
+    ],
+    "unique-vintage": [
+      "collection",
+      "product"
+    ],
+    "unsplash": [
+      "collection",
+      "favorite",
+      "image",
+      "search",
+      "user"
+    ],
+    "uploadir": [
+      "file"
+    ],
+    "urlgalleries": [
+      "gallery"
+    ],
+    "urlshortener": [
+      "link"
+    ],
+    "vanillarock": [
+      "post",
+      "tag"
+    ],
+    "vanlifetrader": [
+      "explore",
+      "listing"
+    ],
+    "vichan": [
+      "board",
+      "thread"
+    ],
+    "vidyapics": [
+      "post",
+      "tag"
+    ],
+    "vidyart2": [
+      "favorite",
+      "post",
+      "tag"
+    ],
+    "vipergirls": [
+      "post",
+      "thread"
+    ],
+    "vipr": [
+      "image"
+    ],
+    "visuabusters": [
+      "post",
+      "tag"
+    ],
+    "vk": [
+      "album",
+      "photos",
+      "tagged",
+      "wall-post"
+    ],
+    "vsco": [
+      "avatar",
+      "collection",
+      "gallery",
+      "image",
+      "space",
+      "spaces",
+      "user",
+      "video"
+    ],
+    "wallhaven": [
+      "collection",
+      "collections",
+      "image",
+      "search",
+      "uploads",
+      "user"
+    ],
+    "wallpapercave": [
+      "image"
+    ],
+    "warosu": [
+      "thread"
+    ],
+    "weasyl": [
+      "favorite",
+      "folder",
+      "journal",
+      "journals",
+      "submission",
+      "submissions"
+    ],
+    "webmshare": [
+      "search",
+      "video"
+    ],
+    "webtoons": [
+      "artist",
+      "comic",
+      "episode"
+    ],
+    "weebcentral": [
+      "chapter",
+      "manga"
+    ],
+    "weibo": [
+      "album",
+      "article",
+      "feed",
+      "home",
+      "newvideo",
+      "status",
+      "user",
+      "videos"
+    ],
+    "whitekitten": [
+      "post",
+      "tag"
+    ],
+    "whyp": [
+      "audio",
+      "collection",
+      "user"
+    ],
+    "wikiart": [
+      "artist",
+      "artists",
+      "artworks",
+      "image"
+    ],
+    "wikifeet": [
+      "gallery"
+    ],
+    "wikigg": [
+      "article",
+      "wiki"
+    ],
+    "wikimedia": [
+      "article",
+      "wiki"
+    ],
+    "wikimediacommons": [
+      "article",
+      "wiki"
+    ],
+    "wikispecies": [
+      "article",
+      "wiki"
+    ],
+    "windsorstore": [
+      "collection",
+      "product"
+    ],
+    "xasiat": [
+      "album",
+      "category",
+      "model",
+      "search",
+      "tag",
+      "video"
+    ],
+    "xbooru": [
+      "favorite",
+      "pool",
+      "post",
+      "tag"
+    ],
+    "xcancel": [
+      "media",
+      "replies",
+      "search",
+      "tweet",
+      "tweets"
+    ],
+    "xenforo": [
+      "forum",
+      "media-album",
+      "media-category",
+      "media-item",
+      "media-user",
+      "post",
+      "profile",
+      "thread"
+    ],
+    "xfolio": [
+      "series",
+      "user",
+      "work"
+    ],
+    "xhamster": [
+      "gallery",
+      "user"
+    ],
+    "xvideos": [
+      "gallery",
+      "user"
+    ],
+    "yandere": [
+      "pool",
+      "popular",
+      "post",
+      "tag"
+    ],
+    "yiffverse": [
+      "playlist",
+      "post",
+      "tag"
+    ],
+    "yourlesbians": [
+      "album"
+    ],
+    "zerochan": [
+      "image",
+      "tag"
+    ]
+  }
+}

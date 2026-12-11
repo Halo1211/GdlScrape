@@ -45,3 +45,14 @@ gallery-dl tetap program Python eksternal yang dipanggil sebagai subprocess.
 Setelah semua modul ter-port: `reviewer` dan para penulis ditugaskan mendeteksi bug di
 seluruh kode Rust (per area, paralel), plus `cargo audit`. Ketua (Claude Code) memutuskan
 temuan mana yang valid dan **memperbaikinya sendiri**, lalu verifikasi ulang penuh.
+
+## Catatan untuk fase bug-fix (dikumpulkan selama port)
+
+- `gdl_core::extract_destination` salah untuk flag gabungan (`-vd out`), prioritas `-D` vs `-d`,
+  trailing space, dan flag yang memakan nilai (`--exec -d`). Lihat `tests/command_parity.rs`.
+- `gdl_config`: validasi sintaks filter hanya struktural (Python memakai `ast`); katalog extractor
+  dan daftar modul postprocessor disederhanakan. Perlu fixture paritas dari Python.
+- `gdl_store::feature_store`: test belum mencakup seluruh `tests/test_management.py`; tambahkan paritas DB.
+- `gdl_core::command`: ada duplikat fungsi berawalan `_` dan alias tanpa `_`; rapikan.
+- `gdl_store::secure_vault`: non-Windows memakai crate `keyring`; atribut Secret Service mungkin
+  berbeda dari python-keyring.
