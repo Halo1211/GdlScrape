@@ -1,0 +1,13 @@
+[package]
+name = "gdl_logic"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+gdl_core = { path = "../gdl_core" }
+serde_json = "1"
+
+[lints]
+workspace = true
