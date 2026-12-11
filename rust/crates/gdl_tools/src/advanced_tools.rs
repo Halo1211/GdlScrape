@@ -2257,6 +2257,19 @@ pub fn retry_strategy_editor_checked(strategy: &BTreeMap<String, bool>, name: &s
     strategy.get(name).copied().unwrap_or(true)
 }
 
+/// Save the editor's checkbox state using the exact seven Python strategy keys.
+pub fn save_strategy(checked: &BTreeMap<String, bool>) -> BTreeMap<String, bool> {
+    RETRY_STRATEGY_NAMES
+        .iter()
+        .map(|name| {
+            (
+                (*name).to_owned(),
+                checked.get(*name).copied().unwrap_or(true),
+            )
+        })
+        .collect()
+}
+
 // ---------------------------------------------------------------------------
 // `group_queue_dialog` counts, message and sorting
 // ---------------------------------------------------------------------------
@@ -3244,6 +3257,9 @@ mod tests {
         assert!(!retry_strategy_editor_checked(&strategy, "network"));
         assert!(retry_strategy_editor_checked(&strategy, "config"));
         assert!(retry_strategy_editor_checked(&strategy, "auth/cookies"));
+        let saved = save_strategy(&strategy);
+        assert_eq!(saved.get("network"), Some(&false));
+        assert_eq!(saved.get("config"), Some(&true));
     }
 
     #[test]

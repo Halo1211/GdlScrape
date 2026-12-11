@@ -3,6 +3,62 @@
 //! left for the GUI layer.
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+/// Probe `gallery-dl --version` without a shell. Call from a worker thread.
+pub fn check_version(executable: &str) -> Result<String, String> {
+    let output = Command::new(executable)
+        .arg("--version")
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| error.to_string())?;
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    if !output.status.success() {
+        return Err(if stdout.is_empty() {
+            format!("gallery-dl exited with {}", output.status)
+        } else {
+            stdout
+        });
+    }
+    if !is_gallery_dl_version_output(&stdout) {
+        return Err(format!(
+            "Unexpected --version output: {}",
+            if stdout.is_empty() {
+                "(empty)"
+            } else {
+                &stdout
+            }
+        ));
+    }
+    Ok(stdout)
+}
+
+/// Validate a config JSON document, including duplicate keys and finite numbers.
+pub fn validate_config(text: &str) -> Result<Value, String> {
+    let duplicates = duplicate_json_keys(text)?;
+    if !duplicates.is_empty() {
+        return Err(format!(
+            "Duplicate config keys: {}",
+            duplicates.into_iter().collect::<Vec<_>>().join(", ")
+        ));
+    }
+    validate_config_text(text)
+}
+
+/// Atomically save serialized session JSON.
+pub fn save_session(path: &Path, data: &Value) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(data).map_err(|error| error.to_string())?;
+    gdl_core::atomic_write_text_with(path, &text, gdl_core::TextEncoding::Utf8, None, None)
+        .map_err(|error| error.to_string())
+}
+
+/// Load and validate a session JSON document.
+pub fn load_session(path: &Path) -> Result<Value, String> {
+    let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
+    let data: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
+    apply_session_data(&data)
+}
 
 pub fn is_gallery_dl_version_output(value: &str) -> bool {
     let text = value.trim();
@@ -354,5 +410,14 @@ mod tests {
             duplicate_json_keys("{\"a\":1,\"a\":2}").map(|s| s.len()),
             Ok(1)
         );
+    }
+
+    #[test]
+    fn session_config_and_version_probe_contracts() {
+        assert!(validate_config("{\"extractor\":{}}").is_ok());
+        assert!(validate_config("{\"x\":1,\"x\":2}").is_err());
+        let session = session_data("https://example.test", "gallery-dl", None, ".");
+        assert!(validate_session_data(&session).is_ok());
+        assert!(check_version("definitely-not-a-real-gallery-dl").is_err());
     }
 }
