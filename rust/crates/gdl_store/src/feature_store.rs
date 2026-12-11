@@ -3,7 +3,7 @@
 //! The schema and migration statements intentionally mirror
 //! `gallery_dl_app/feature_store.py`; keep them compatible with existing files.
 
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 #[cfg(test)]
@@ -227,8 +227,27 @@ impl FeatureStore {
     }
 
     fn initialize(&self) -> rusqlite::Result<()> {
-        let db = self.connect()?;
-        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
+        let mut db = self.connect()?;
+        let wal_deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            match db.query_row("PRAGMA journal_mode=WAL", [], |row| row.get::<_, String>(0)) {
+                Ok(_) => break,
+                Err(error)
+                    if matches!(
+                        error.sqlite_error_code(),
+                        Some(
+                            rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
+                        )
+                    ) && std::time::Instant::now() < wal_deadline =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        db.execute_batch("PRAGMA synchronous=NORMAL;")?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute_batch("
         CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS history (
           id INTEGER PRIMARY KEY AUTOINCREMENT, occurred_at TEXT NOT NULL, status TEXT NOT NULL,
@@ -267,49 +286,49 @@ impl FeatureStore {
           oauth_instance TEXT NOT NULL DEFAULT '', cache_file TEXT NOT NULL DEFAULT '',
           created_at REAL NOT NULL, updated_at REAL NOT NULL);")?;
         Self::migrate_column(
-            &db,
+            &tx,
             "library_entries",
             "command",
             "command TEXT NOT NULL DEFAULT ''",
         )?;
         Self::migrate_column(
-            &db,
+            &tx,
             "library_entries",
             "account_profile_id",
             "account_profile_id INTEGER",
         )?;
         Self::migrate_column(
-            &db,
+            &tx,
             "library_entries",
             "notes",
             "notes TEXT NOT NULL DEFAULT ''",
         )?;
-        Self::migrate_column(&db, "run_items", "tag", "tag TEXT NOT NULL DEFAULT ''")?;
-        Self::migrate_column(&db, "run_items", "notes", "notes TEXT NOT NULL DEFAULT ''")?;
-        Self::migrate_column(&db, "runs", "owner_pid", "owner_pid INTEGER")?;
+        Self::migrate_column(&tx, "run_items", "tag", "tag TEXT NOT NULL DEFAULT ''")?;
+        Self::migrate_column(&tx, "run_items", "notes", "notes TEXT NOT NULL DEFAULT ''")?;
+        Self::migrate_column(&tx, "runs", "owner_pid", "owner_pid INTEGER")?;
         Self::migrate_column(
-            &db,
+            &tx,
             "schedules",
             "account_profile_id",
             "account_profile_id INTEGER",
         )?;
         Self::migrate_column(
-            &db,
+            &tx,
             "account_profiles",
             "oauth_instance",
             "oauth_instance TEXT NOT NULL DEFAULT ''",
         )?;
         Self::migrate_column(
-            &db,
+            &tx,
             "account_profiles",
             "cache_file",
             "cache_file TEXT NOT NULL DEFAULT ''",
         )?;
-        Ok(())
+        tx.commit()
     }
 
     fn migrate_column(
-        db: &Connection,
+        db: &Transaction<'_>,
         table: &str,
         column: &str,
         declaration: &str,
@@ -441,55 +460,65 @@ impl FeatureStore {
     }
 
     pub fn migrate_jsonl_history(&self, source: impl AsRef<Path>) -> rusqlite::Result<usize> {
-        if self.meta("jsonl_history_migrated")?.as_deref() == Some("1") {
-            return Ok(0);
-        }
         let path = source.as_ref();
         if path.exists() && !path.is_file() {
             return Ok(0);
         }
-        let mut imported = 0;
-        if path.is_file() {
-            let lines = match _recent_bounded_jsonl_lines(path, 5 * 1024 * 1024, 64 * 1024) {
+        let lines = if path.is_file() {
+            match _recent_bounded_jsonl_lines(path, 5 * 1024 * 1024, 64 * 1024) {
                 Ok(lines) => lines,
                 Err(_) => return Ok(0),
-            };
-            let mut db = self.connect()?;
-            let tx = db.transaction()?;
-            for line in lines {
-                let Ok(record) = serde_json::from_str::<Value>(&line) else {
-                    continue;
-                };
-                if !record.is_object()
-                    || record["url"].is_null()
-                    || record["url"].as_str() == Some("")
-                {
-                    continue;
-                }
-                let text = |key: &str, fallback: &str| {
-                    record[key]
-                        .as_str()
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or(fallback)
-                        .to_owned()
-                };
-                let count = |key: &str| {
-                    record[key]
-                        .as_i64()
-                        .unwrap_or(0)
-                        .clamp(0, SQLITE_MAX_INTEGER)
-                };
-                let rc = _nullable_return_code(&record["rc"]);
-                tx.execute("INSERT INTO history(occurred_at,status,service,item_id,url,return_code,error_type,downloaded,skipped,message) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                    params![text("time", ""), text("status", "unknown"), text("service", "-"), text("id", "-"),
-                    gdl_core::redact_sensitive_text(record["url"].as_str().unwrap_or("")), rc,
-                    text("error_type", "unknown"), count("downloaded"), count("skipped"),
-                    gdl_core::redact_sensitive_text(&text("message", ""))])?;
-                imported += 1;
             }
-            tx.commit()?;
+        } else {
+            Vec::new()
+        };
+        let mut db = self.connect()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let migrated: Option<String> = tx
+            .query_row(
+                "SELECT value FROM meta WHERE key='jsonl_history_migrated'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if migrated.as_deref() == Some("1") {
+            return Ok(0);
         }
-        self.set_meta("jsonl_history_migrated", "1")?;
+        let mut imported = 0;
+        for line in lines {
+            let Ok(record) = serde_json::from_str::<Value>(&line) else {
+                continue;
+            };
+            if !record.is_object() || record["url"].is_null() || record["url"].as_str() == Some("")
+            {
+                continue;
+            }
+            let text = |key: &str, fallback: &str| {
+                record[key]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(fallback)
+                    .to_owned()
+            };
+            let count = |key: &str| {
+                record[key]
+                    .as_i64()
+                    .unwrap_or(0)
+                    .clamp(0, SQLITE_MAX_INTEGER)
+            };
+            let rc = _nullable_return_code(&record["rc"]);
+            tx.execute("INSERT INTO history(occurred_at,status,service,item_id,url,return_code,error_type,downloaded,skipped,message) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                params![text("time", ""), text("status", "unknown"), text("service", "-"), text("id", "-"),
+                gdl_core::redact_sensitive_text(record["url"].as_str().unwrap_or("")), rc,
+                text("error_type", "unknown"), count("downloaded"), count("skipped"),
+                gdl_core::redact_sensitive_text(&text("message", ""))])?;
+            imported += 1;
+        }
+        tx.execute(
+            "INSERT INTO meta(key,value) VALUES('jsonl_history_migrated','1') ON CONFLICT(key) DO UPDATE SET value='1'",
+            [],
+        )?;
+        tx.commit()?;
         Ok(imported)
     }
 
@@ -950,6 +979,69 @@ mod tests {
         assert_eq!(store.migrate_jsonl_history(&source).expect("migrate"), 1);
         assert_eq!(store.migrate_jsonl_history(&source).expect("once"), 0);
         assert_eq!(store.list_history(10, "").expect("history").len(), 1);
+        let _ = std::fs::remove_file(source);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn concurrent_legacy_database_initialization_is_serialized() {
+        let path = temp_db();
+        let conn = Connection::open(&path).expect("legacy database");
+        conn.execute_batch("CREATE TABLE library_entries(id INTEGER PRIMARY KEY, url TEXT, service TEXT); CREATE TABLE run_items(run_id INTEGER, job_index INTEGER, command TEXT, url TEXT, status TEXT, downloaded INTEGER, skipped INTEGER, return_code INTEGER, message TEXT, updated_at REAL, PRIMARY KEY(run_id, job_index)); CREATE TABLE runs(id INTEGER PRIMARY KEY, started_at REAL, finished_at REAL, status TEXT, source TEXT); CREATE TABLE schedules(id INTEGER PRIMARY KEY, name TEXT, command_text TEXT, frequency TEXT, interval_minutes INTEGER, time_of_day TEXT, weekdays TEXT, enabled INTEGER, next_run_at REAL, last_run_at REAL, created_at REAL, updated_at REAL); CREATE TABLE account_profiles(id INTEGER PRIMARY KEY, name TEXT, site TEXT, auth_kind TEXT, username TEXT, cookie_source TEXT, secret_key TEXT, secret_ref TEXT, created_at REAL, updated_at REAL);").expect("legacy schema");
+        drop(conn);
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
+        let threads: Vec<_> = (0..8)
+            .map(|_| {
+                let path = path.clone();
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    FeatureStore::new(path)
+                })
+            })
+            .collect();
+        for thread in threads {
+            let result = thread.join().expect("initializer thread");
+            if let Err(error) = result {
+                panic!("database initialization failed: {error}");
+            }
+        }
+        let store = FeatureStore::new(&path).expect("migrated db");
+        let columns: Vec<String> = store
+            .connect()
+            .expect("connect")
+            .prepare("PRAGMA table_info(library_entries)")
+            .expect("columns stmt")
+            .query_map([], |row| row.get(1))
+            .expect("columns query")
+            .filter_map(Result::ok)
+            .collect();
+        assert!(columns.iter().any(|column| column == "command"));
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn concurrent_jsonl_history_migration_imports_once() {
+        let path = temp_db();
+        let store = FeatureStore::new(&path).expect("initialize");
+        let source = path.with_extension("jsonl");
+        std::fs::write(&source, "{\"url\":\"https://example.org/concurrent\"}\n").expect("source");
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
+        let threads: Vec<_> = (0..8)
+            .map(|_| {
+                let path = path.clone();
+                let source = source.clone();
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    FeatureStore::new(path).and_then(|store| store.migrate_jsonl_history(source))
+                })
+            })
+            .collect();
+        for thread in threads {
+            assert!(thread.join().expect("migration thread").is_ok());
+        }
+        assert_eq!(store.list_history(20, "").expect("history").len(), 1);
         let _ = std::fs::remove_file(source);
         let _ = std::fs::remove_file(path);
     }

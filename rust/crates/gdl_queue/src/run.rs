@@ -229,6 +229,7 @@ impl QueueController {
         self.total_run = indices.len();
         self.processed_run = 0;
         self.processed_in_run.clear();
+        self.history_pending_indices.clear();
         self.persistence_failures_reported.clear();
         self.started_at = Some(now_seconds());
         let worker_count = self.worker_count_setting.min(indices.len());
@@ -521,7 +522,7 @@ impl QueueController {
             self.results.insert(index, result.clone());
             if !self.processed_in_run.contains(&index) {
                 self.processed_in_run.insert(index);
-                self.write_history_reported(index, &result);
+                self.history_pending_indices.insert(index);
             }
             let run_id = self.current_run_id;
             if let Err(error) = self.services.mark_run_item(
@@ -589,6 +590,7 @@ impl QueueController {
                 "stopped on application exit",
             );
         }
+        self.flush_pending_history();
         let _ = self.services.finish_run(self.current_run_id, "stopped");
         self.current_run_id = None;
         self.active_workers = 0;
@@ -851,6 +853,7 @@ impl QueueController {
             now_seconds(),
         );
         let counted_this_run = self.processed_in_run.contains(&index);
+        let was_pending_history = self.history_pending_indices.remove(&index);
         self.results.insert(index, result.clone());
         self.active_job_indices.remove(&index);
         self.done_indices.remove(&index);
@@ -877,6 +880,8 @@ impl QueueController {
         if !counted_this_run {
             self.processed_in_run.insert(index);
             self.processed_run = (self.processed_run + 1).min(self.total_run);
+        }
+        if !counted_this_run || was_pending_history {
             self.write_history_reported(index, &result);
         }
         let run_id = self.current_run_id;
@@ -925,6 +930,7 @@ impl QueueController {
         if self.active_workers == 0 {
             self.active_workers = 0;
             self.discard_pending_queue_items_inner();
+            self.flush_pending_history();
             self.flags.set_paused(false);
             self.running_indices.clear();
             self.active_job_indices.clear();
@@ -1110,6 +1116,59 @@ mod tests {
         // Idempotent-ish: second stop still allowed while workers counted.
         assert!(c.stop_download());
         assert_eq!(c.processed_run, 2);
+    }
+
+    #[test]
+    fn job_done_race_corrects_history_written_by_stop_as_pending() {
+        let mut c = controller();
+        load_jobs(&mut c, "https://example.com/a\nhttps://example.com/b");
+        assert!(c.start_download_now());
+        c.selection.insert(1);
+        assert!(c.cancel_selected());
+
+        // Workers have emitted JobStarted, but the UI has not drained it yet.
+        // Stop therefore records pending results before the real terminal events.
+        assert!(c.stop_download());
+        c.on_job_started(0, 0, "https://example.com/a");
+        c.on_job_started(0, 1, "https://example.com/b");
+        c.on_job_done(0, 0, "stopped", 0, 0, 0, 0, -1, "stopped by user");
+        c.on_job_done(0, 1, "cancelled", 0, 0, 0, 0, -1, "cancelled by user");
+
+        let services = c
+            .services
+            .downcast_ref::<RecordingServices>()
+            .expect("recording services");
+        assert_eq!(services.history_records.len(), 2);
+        assert_eq!(services.history_records[0].message, "stopped by user");
+        assert_eq!(services.history_records[0].status, "stopped");
+        assert_eq!(services.history_records[1].message, "cancelled by user");
+        assert_eq!(services.history_records[1].status, "cancelled");
+    }
+
+    #[test]
+    fn stopped_pending_history_flushes_at_worker_finish_without_job_done() {
+        let mut c = controller();
+        load_jobs(&mut c, "https://example.com/a");
+        assert!(c.start_download_now());
+        assert!(c.stop_download());
+        assert!(
+            c.services
+                .downcast_ref::<RecordingServices>()
+                .expect("recording services")
+                .history_records
+                .is_empty()
+        );
+
+        let worker_count = c.active_workers;
+        for worker_id in 0..worker_count {
+            c.on_worker_finished(worker_id);
+        }
+        let services = c
+            .services
+            .downcast_ref::<RecordingServices>()
+            .expect("recording services");
+        assert_eq!(services.history_records.len(), 1);
+        assert_eq!(services.history_records[0].message, "stopped before start");
     }
 
     #[test]

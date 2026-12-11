@@ -411,6 +411,7 @@ pub struct QueueController {
     pub running_indices: BTreeSet<usize>,
     pub active_job_indices: BTreeSet<usize>,
     pub processed_in_run: BTreeSet<usize>,
+    pub history_pending_indices: BTreeSet<usize>,
     pub total_run: usize,
     pub processed_run: usize,
     pub started_at: Option<f64>,
@@ -490,6 +491,7 @@ impl QueueController {
             running_indices: BTreeSet::new(),
             active_job_indices: BTreeSet::new(),
             processed_in_run: BTreeSet::new(),
+            history_pending_indices: BTreeSet::new(),
             total_run: 0,
             processed_run: 0,
             started_at: None,
@@ -1666,6 +1668,21 @@ impl QueueController {
             self.report_persistence_failure("writing history", &error);
         }
     }
+
+    pub(crate) fn flush_pending_history(&mut self) {
+        let pending: Vec<(usize, JobResult)> = std::mem::take(&mut self.history_pending_indices)
+            .into_iter()
+            .filter_map(|index| {
+                self.results
+                    .get(&index)
+                    .cloned()
+                    .map(|result| (index, result))
+            })
+            .collect();
+        for (index, result) in pending {
+            self.write_history_reported(index, &result);
+        }
+    }
 }
 
 /// Windows drive prefix of a destination (`Path(dest).drive` on Windows:
@@ -1711,6 +1728,7 @@ pub(crate) mod tests {
         pub mark_error: Option<String>,
         pub finish_error: Option<String>,
         pub history_writes: Vec<usize>,
+        pub history_records: Vec<JobResult>,
         pub begun: Vec<(Vec<usize>, String)>,
         pub finished: Vec<(Option<i64>, String)>,
         pub prepared: Vec<(Option<i64>, bool)>,
@@ -1777,8 +1795,9 @@ pub(crate) mod tests {
             Ok(())
         }
 
-        fn write_history(&mut self, index: usize, _result: &JobResult) -> Result<(), String> {
+        fn write_history(&mut self, index: usize, result: &JobResult) -> Result<(), String> {
             self.history_writes.push(index);
+            self.history_records.push(result.clone());
             Ok(())
         }
 

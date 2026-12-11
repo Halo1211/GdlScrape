@@ -239,7 +239,48 @@ impl KeyringBackend for WindowsCredentials {
 }
 
 #[cfg(windows)]
+struct WindowsVaultLock(windows_sys::Win32::Foundation::HANDLE);
+
+#[cfg(windows)]
+impl WindowsVaultLock {
+    fn acquire() -> Result<Self, String> {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::System::Threading::{CreateMutexW, INFINITE, WaitForSingleObject};
+        let name: Vec<u16> = std::ffi::OsStr::new("Local\\Gallery-DL-GUI-Credential-Migration")
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
+        // SAFETY: name is NUL terminated and CreateMutexW copies it synchronously.
+        let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
+        if handle.is_null() {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+        // SAFETY: handle is a valid mutex returned by CreateMutexW.
+        let wait = unsafe { WaitForSingleObject(handle, INFINITE) };
+        if wait != 0 && wait != 0x80 {
+            // SAFETY: handle was returned by CreateMutexW and has not been closed.
+            unsafe { windows_sys::Win32::Foundation::CloseHandle(handle) };
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+        Ok(Self(handle))
+    }
+}
+
+#[cfg(windows)]
+impl Drop for WindowsVaultLock {
+    fn drop(&mut self) {
+        use windows_sys::Win32::System::Threading::ReleaseMutex;
+        // SAFETY: this thread acquired the mutex and owns its valid handle.
+        unsafe {
+            ReleaseMutex(self.0);
+            windows_sys::Win32::Foundation::CloseHandle(self.0);
+        }
+    }
+}
+
+#[cfg(windows)]
 fn win_get(reference: &str) -> Result<Option<String>, String> {
+    let _lock = WindowsVaultLock::acquire()?;
     unsafe {
         let primary = read_credential(SERVICE_NAME);
         match primary? {
@@ -309,6 +350,7 @@ unsafe fn wide(p: *const u16) -> String {
 }
 #[cfg(windows)]
 fn win_set(reference: &str, secret: &str) -> Result<(), String> {
+    let _lock = WindowsVaultLock::acquire()?;
     if let Some((old_secret, old_user)) = unsafe { read_credential(SERVICE_NAME)? }
         && old_user != reference
     {
@@ -364,6 +406,7 @@ unsafe fn write_credential(target: &str, user: &str, secret: &str) -> Result<(),
 }
 #[cfg(windows)]
 fn win_delete(reference: &str) -> Result<(), String> {
+    let _lock = WindowsVaultLock::acquire()?;
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Security::Credentials::{CRED_TYPE_GENERIC, CredDeleteW};
     for target in [
@@ -568,5 +611,46 @@ mod tests {
         );
         win_delete(&b).expect("cleanup B");
         win_delete(&a).expect("cleanup A");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn concurrent_windows_credential_updates_preserve_every_secret() {
+        let references: Vec<String> = (0..12)
+            .map(|index| format!("{}-{index}", SecretVault::new_reference()))
+            .collect();
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(references.len()));
+        let threads: Vec<_> = references
+            .iter()
+            .map(|reference| {
+                let reference = reference.clone();
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    win_set(&reference, &format!("secret-{reference}"))
+                })
+            })
+            .collect();
+        for thread in threads {
+            let result = thread.join().expect("credential writer thread");
+            if let Err(error) = result {
+                if error.contains("1312") || error.contains("logon session does not exist") {
+                    for reference in &references {
+                        let _ = win_delete(reference);
+                    }
+                    return;
+                }
+                panic!("credential write failed: {error}");
+            }
+        }
+        for reference in &references {
+            assert_eq!(
+                win_get(reference).expect("credential read").as_deref(),
+                Some(format!("secret-{reference}").as_str())
+            );
+        }
+        for reference in &references {
+            win_delete(reference).expect("credential cleanup");
+        }
     }
 }

@@ -178,12 +178,17 @@ impl ChildHolder {
     /// Blocking wait, polling `try_wait` so other threads can still signal
     /// or kill the child while this thread waits.
     pub fn wait_blocking(&self) -> Option<ExitStatus> {
+        self.wait_blocking_with(|| {})
+    }
+
+    fn wait_blocking_with(&self, mut after_poll: impl FnMut()) -> Option<ExitStatus> {
         loop {
             if let Some(status) = self.try_wait() {
                 return Some(status);
             }
+            after_poll();
             if !self.is_running() {
-                return None;
+                return self.try_wait();
             }
             thread::sleep(Duration::from_millis(5));
         }
@@ -767,6 +772,27 @@ mod tests {
         );
         assert!(out.ends_with(" ... [truncated]"));
         assert_eq!(truncate_log_line("short", false), "short");
+    }
+
+    #[test]
+    fn blocking_wait_returns_status_consumed_by_running_check() {
+        let mut command = if cfg!(windows) {
+            let mut command = Command::new("cmd");
+            command.args(["/C", "exit 0"]);
+            command
+        } else {
+            let mut command = Command::new("sh");
+            command.args(["-c", "exit 0"]);
+            command
+        };
+        let child = command.spawn().expect("spawn short-lived child");
+        let holder = ChildHolder::new(child);
+        let status = holder
+            .wait_blocking_with(|| {
+                thread::sleep(Duration::from_millis(20));
+            })
+            .expect("exit status retained");
+        assert_eq!(status.code(), Some(0));
     }
 
     #[test]
