@@ -225,6 +225,20 @@ export global Theme {
     out property <color> accent-grad-3: dark ? #5baef0 : #4793c9;
     out property <color> accent-grad-4: dark ? #7595f7 : #5e7fd3;
     out property <color> accent-grad-5: dark ? #8f7cff : #7567dc;
+    // Header accent line sampled in 10 steps from the Python gradient
+    // (themes.py): teal until 34%, purple at 66%, dark navy at 100%.
+    out property <color> accent-line-1: dark ? #39dfe1 : #19bcb6;
+    out property <color> accent-line-2: dark ? #39dfe1 : #19bcb6;
+    out property <color> accent-line-3: dark ? #39dfe1 : #19bcb6;
+    out property <color> accent-line-4: dark ? #3cdfdf : #1db9bb;
+    out property <color> accent-line-5: dark ? #57bde7 : #2fa8c4;
+    out property <color> accent-line-6: dark ? #739df5 : #4b93cd;
+    out property <color> accent-line-7: dark ? #8f7cff : #7567dc;
+    out property <color> accent-line-8: dark ? #6e5fa5 : #8a7fd0;
+    out property <color> accent-line-9: dark ? #4b4686 : #b3a9d8;
+    out property <color> accent-line-10: dark ? #252f4e : #d8e5ef;
+    // QMessageBox question icon (blue circle) from the Py captures.
+    out property <color> dialog-icon-bg: dark ? #46a2da : #4a9cff;
     out property <color> rail-bg: dark ? #080c13 : #f8fbfe;
     out property <color> rail-border: dark ? #263445 : #d5e1ed;
     out property <color> panel-bg: dark ? #0a0f18 : #ffffff;
@@ -258,6 +272,9 @@ export global Theme {
     out property <color> editor-bg: dark ? #050810 : #fbfdff;
     out property <color> editor-border: dark ? #243246 : #cad8e6;
     out property <color> editor-fg: dark ? #75e5dc : #176e70;
+    // Dimmed editor placeholder (half-strength editor colour over the
+    // editor background, as rendered by QPlainTextEdit).
+    out property <color> editor-placeholder-fg: dark ? #3d7776 : #7b899d;
     out property <color> log-fg: dark ? #f4f7ff : #176e70;
     out property <length> radius-input: 8px;
     out property <length> radius-editor: 9px;
@@ -310,9 +327,13 @@ export global Theme {
     out property <length> pad-mini-h: 6px;
     out property <length> mini-min-width: 64px;
     out property <length> btn-min-width: 68px;
-    out property <length> btn-min-height: 26px;
-    out property <length> button-min-height: 28px;
-    out property <length> button-strong-min-height: 36px;
+    // Slint min-height is the *total* widget height, so these tokens carry
+    // the QSS min-height plus vertical padding/border (measured on the
+    // PySide6 captures): mini 28+6=34, normal 28+8=36, primary/danger
+    // 36+8+2=46.
+    out property <length> btn-min-height: 34px;
+    out property <length> button-min-height: 36px;
+    out property <length> button-strong-min-height: 46px;
     // checkbox / spin glyphs
     out property <color> checkbox-fg: dark ? #f2f6ff : #172033;
     out property <length> checkbox-size: 15px;

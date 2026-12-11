@@ -12,35 +12,55 @@ export component HistoryPage inherits VerticalBox {
     padding-top: 8px;
     padding-bottom: 4px;
     spacing: 6px;
-                        HorizontalBox {
-                            spacing: 8px;
-                            Eyebrow { text: root.indonesian ? "RIWAYAT" : "HISTORY"; height: 32px; vertical-alignment: center; }
-                            Rectangle { horizontal-stretch: 1; }
-                            GdlButton { text: root.indonesian ? "Muat ulang" : "Refresh"; kind: "mini"; clicked => { root.ui-action("history-refresh"); } }
-                            GdlButton { text: root.indonesian ? "Bersihkan" : "Clear"; kind: "mini"; clicked => { root.ui-action("history-clear"); } }
+    HorizontalBox {
+        spacing: 8px;
+        padding: 0px;
+        Eyebrow { text: root.indonesian ? "RIWAYAT" : "HISTORY"; height: 34px; vertical-alignment: center; }
+        Rectangle { horizontal-stretch: 1; }
+        GdlButton { text: root.indonesian ? "Muat ulang" : "Refresh"; width: 86px; height: 34px; clicked => { root.ui-action("history-refresh"); } }
+        GdlButton { text: root.indonesian ? "Bersihkan" : "Clear"; width: 86px; height: 34px; clicked => { root.ui-action("history-clear"); } }
+    }
+    // Single bordered table surface (header + rows) filling the page,
+    // like the Python QTableWidget; columns 100/100/100/100/stretch.
+    Rectangle {
+        vertical-stretch: 1;
+        min-height: 0px;
+        background: Theme.table-bg;
+        border-color: Theme.table-border;
+        border-width: 1px;
+        border-radius: Theme.radius-table;
+        clip: true;
+        VerticalLayout {
+            spacing: 0px;
+            TableHeader {
+                labels: root.indonesian ? ["Waktu", "Status", "Layanan", "ID", "URL"] : ["Time", "Status", "Service", "ID", "URL"];
+                w0: 100px; w1: 100px; w2: 100px; w3: 100px; w4: 200px;
+            }
+            ScrollView {
+                vertical-stretch: 1;
+                min-height: 0px;
+                VerticalLayout {
+                    spacing: 0px;
+                    for row[idx] in root.history-model : Rectangle {
+                        height: 32px;
+                        background: Theme.table-bg;
+                        HorizontalLayout {
+                            padding-left: 6px;
+                            spacing: 0px;
+                            Text { text: row.time; color: Theme.table-fg; width: 100px; vertical-alignment: center; }
+                            Text { text: row.status; color: row.status-color; width: 100px; font-weight: 700; vertical-alignment: center; }
+                            Text { text: row.service; color: Theme.table-fg; width: 100px; vertical-alignment: center; }
+                            Text { text: row.ident; color: Theme.table-fg; width: 100px; vertical-alignment: center; }
+                            Text { text: row.url; color: Theme.table-fg; horizontal-stretch: 1; vertical-alignment: center; }
                         }
-                        TableHeader {
-                            labels: root.indonesian ? ["Waktu", "Status", "Layanan", "ID", "URL"] : ["Time", "Status", "Service", "ID", "URL"];
-                            w0: 150px; w1: 110px; w2: 110px; w3: 130px; w4: 200px;
-                        }
-                        ScrollView {
-                            vertical-stretch: 1;
-                            min-height: 0px;
-                            VerticalLayout {
-                                spacing: 0px;
-                                for row[idx] in root.history-model : Rectangle {
-                                    height: 36px;
-                                    background: Math.mod(idx, 2) == 0 ? Theme.table-bg : Theme.table-alt-bg;
-                                    HorizontalLayout {
-                                        padding-left: 6px;
-                                        spacing: 6px;
-                                        Text { text: row.time; color: Theme.table-fg; width: 150px; vertical-alignment: center; }
-                                        Text { text: row.status; color: row.status-color; width: 110px; font-weight: 700; vertical-alignment: center; }
-                                        Text { text: row.service; color: Theme.table-fg; width: 110px; vertical-alignment: center; }
-                                        Text { text: row.ident; color: Theme.table-fg; width: 130px; vertical-alignment: center; }
-                                        Text { text: row.url; color: Theme.table-fg; horizontal-stretch: 1; vertical-alignment: center; }
-                                    }
-                                }
-                            }
+                        Rectangle {
+                            y: parent.height - 1px;
+                            height: 1px;
+                            background: Theme.table-row-border;
                         }
                     }
+                }
+            }
+        }
+    }
+}

@@ -283,32 +283,57 @@ component ConfirmPopup inherits PopupWindow {
     callback confirmed;
     callback cancelled;
     close-policy: PopupClosePolicy.no-auto-close;
-    width: 440px;
-    height: 260px;
+    // QMessageBox.question geometry from the PySide6 captures (400x112):
+    // question icon + prompt text, Yes/No buttons at the bottom right.
+    // The dialog title lives in the window title bar in PySide6, so it is
+    // not repeated in the body.
+    width: 400px;
+    height: 112px;
     Rectangle {
-        background: Theme.panel-bg;
+        background: Theme.dialog-bg;
         border-color: Theme.panel-border;
         border-width: 1px;
-        border-radius: Theme.radius-card;
+        border-radius: 0px;
         VerticalBox {
-            padding: 12px;
+            padding-left: 14px;
+            padding-right: 14px;
+            padding-top: 12px;
+            padding-bottom: 12px;
             spacing: 8px;
-            Text { text: root.title; color: Theme.section-fg; font-weight: 900; font-size: Theme.font-size-section; }
-            ScrollView {
+            HorizontalBox {
+                spacing: 14px;
+                padding: 0px;
                 vertical-stretch: 1;
-                min-height: 0px;
+                Rectangle {
+                    width: 32px;
+                    height: 32px;
+                    border-radius: 16px;
+                    background: Theme.dialog-icon-bg;
+                    Text {
+                        text: "?";
+                        color: #ffffff;
+                        font-size: 18px;
+                        font-weight: 700;
+                        width: parent.width;
+                        height: parent.height;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
                 Text {
                     text: root.prompt;
-                    width: 400px;
+                    horizontal-stretch: 1;
                     wrap: word-wrap;
-                    color: Theme.label-fg;
+                    color: Theme.text-base;
+                    vertical-alignment: center;
                 }
             }
             HorizontalBox {
                 spacing: 6px;
+                padding: 0px;
                 Rectangle { horizontal-stretch: 1; }
-                GdlButton { text: root.indonesian ? "Batal" : "Cancel"; kind: "ghost"; clicked => { root.close(); root.cancelled(); } }
-                GdlButton { text: root.indonesian ? "Konfirmasi" : "Confirm"; kind: "primary"; clicked => { root.close(); root.confirmed(); } }
+                GdlButton { text: root.indonesian ? "Ya" : "Yes"; width: 88px; height: 34px; clicked => { root.close(); root.confirmed(); } }
+                GdlButton { text: root.indonesian ? "Tidak" : "No"; width: 88px; height: 34px; clicked => { root.close(); root.cancelled(); } }
             }
         }
     }

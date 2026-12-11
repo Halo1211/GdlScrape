@@ -86,6 +86,36 @@
         { "action": "edit", "resource": "*", "effect": "deny" }
       ]
     },
+    "detector2": {
+      "description": "Detektor bug (iceman), tidak mengubah file",
+      "mode": "all",
+      "model": "opencode/iceman-free",
+      "steps": 400,
+      "system": "Kamu DETEKTOR BUG port Python->Rust GdlScrape. Jangan mengubah file. Bandingkan crate Rust dengan modul Python sumber di gallery_dl_app/. Laporkan hanya temuan yang yakin, urut paling parah, format: [SEVERITY] file:baris - masalah - skenario gagal konkret - bukti.",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" }
+      ]
+    },
+    "detector3": {
+      "description": "Detektor bug (seaglass), tidak mengubah file",
+      "mode": "all",
+      "model": "opencode/seaglass-alpha-free",
+      "steps": 400,
+      "system": "Kamu DETEKTOR BUG port Python->Rust GdlScrape. Jangan mengubah file. Bandingkan crate Rust dengan modul Python sumber di gallery_dl_app/. Laporkan hanya temuan yang yakin, urut paling parah, format: [SEVERITY] file:baris - masalah - skenario gagal konkret - bukti.",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" }
+      ]
+    },
+    "detector4": {
+      "description": "Detektor bug (nemotron), tidak mengubah file",
+      "mode": "all",
+      "model": "opencode/nemotron-3.5-lightning-free",
+      "steps": 400,
+      "system": "Kamu DETEKTOR BUG port Python->Rust GdlScrape. Jangan mengubah file. Bandingkan crate Rust dengan modul Python sumber di gallery_dl_app/. Laporkan hanya temuan yang yakin, urut paling parah, format: [SEVERITY] file:baris - masalah - skenario gagal konkret - bukti.",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" }
+      ]
+    },
     "reviewer": {
       "description": "Reviewer kode Rust konversi GdlScrape (deepseek), tidak mengubah file",
       "mode": "all",

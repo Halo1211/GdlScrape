@@ -152,6 +152,64 @@ export component ActionIcon inherits Rectangle {
         background: root.icon-color;
         border-radius: 1px;
     }
+    if root.kind == "download" : Text {
+        x: 1px;
+        y: 0px;
+        width: 14px;
+        height: 16px;
+        text: "↓";
+        color: root.icon-color;
+        font-size: 13px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.kind == "pause" : Rectangle {
+        x: 4px;
+        y: 3px;
+        width: 3px;
+        height: 10px;
+        background: root.icon-color;
+        border-radius: 1px;
+    }
+    if root.kind == "pause" : Rectangle {
+        x: 9px;
+        y: 3px;
+        width: 3px;
+        height: 10px;
+        background: root.icon-color;
+        border-radius: 1px;
+    }
+    if root.kind == "stop" : Rectangle {
+        x: 4px;
+        y: 4px;
+        width: 8px;
+        height: 8px;
+        background: root.icon-color;
+        border-radius: 1px;
+    }
+    if root.kind == "cancel" : Text {
+        x: 1px;
+        y: 0px;
+        width: 14px;
+        height: 16px;
+        text: "✕";
+        color: root.icon-color;
+        font-size: 12px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.kind == "retry" : Text {
+        x: 1px;
+        y: 0px;
+        width: 14px;
+        height: 16px;
+        text: "↻";
+        color: root.icon-color;
+        font-size: 14px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
 }
 
 export component GdlButton inherits Rectangle {
@@ -162,6 +220,8 @@ export component GdlButton inherits Rectangle {
     in property <bool> has-icon: false;
     in property <string> icon-kind: "";
     in property <string> trailing-icon-kind: "";
+    // Menu-style buttons: content packed at the start instead of centered.
+    in property <bool> left-aligned: false;
     callback clicked();
     property <color> fg: !root.is-enabled && root.kind != "ghost" && root.kind != "nav" ? Theme.disabled-fg
         : root.kind == "primary" ? Theme.primary-fg
@@ -187,7 +247,8 @@ export component GdlButton inherits Rectangle {
         : ta.pressed ? Theme.button-pressed-bg
         : ta.has-hover ? Theme.button-hover-bg : Theme.button-bg;
     HorizontalLayout {
-        padding-left: root.kind == "mini" ? Theme.pad-mini-h : root.kind == "ghost" ? Theme.pad-button-h : Theme.pad-button-h;
+        alignment: root.left-aligned ? LayoutAlignment.start : LayoutAlignment.center;
+        padding-left: root.kind == "mini" ? Theme.pad-mini-h : Theme.pad-button-h;
         padding-right: root.kind == "mini" ? Theme.pad-mini-h : Theme.pad-button-h;
         padding-top: Theme.pad-button-v;
         padding-bottom: Theme.pad-button-v;
@@ -207,8 +268,7 @@ export component GdlButton inherits Rectangle {
         }
         if root.text != "" : Text {
             text: root.text;
-            horizontal-stretch: 1;
-            horizontal-alignment: center;
+            horizontal-alignment: root.left-aligned ? TextHorizontalAlignment.left : TextHorizontalAlignment.center;
             vertical-alignment: center;
             font-size: root.kind == "nav" ? 10px : root.kind == "primary" && Theme.dark ? 11px : Theme.font-size-base;
             font-weight: root.kind == "primary" || root.kind == "danger" ? 900 : root.kind == "normal" || root.kind == "mini" ? 700 : 600;
@@ -229,6 +289,33 @@ export component GdlButton inherits Rectangle {
     accessible-role: button;
     accessible-label: root.text;
     accessible-enabled: root.is-enabled;
+}
+
+// Flat QMenu item: transparent at rest, selected colours on hover,
+// left-aligned text with the QMenu::item padding (7px vertical, 10px
+// left, 28px right for the shortcut area).
+export component MenuItem inherits Rectangle {
+    in property <string> text;
+    in property <bool> is-enabled: true;
+    callback clicked();
+    height: 26px;
+    border-radius: 5px;
+    background: ta.has-hover && root.is-enabled ? Theme.menu-selected-bg : #00000000;
+    Text {
+        x: 10px;
+        width: parent.width - 38px;
+        height: parent.height;
+        text: root.text;
+        color: !root.is-enabled ? Theme.disabled-fg : ta.has-hover ? Theme.menu-selected-fg : Theme.menu-item-fg;
+        font-size: Theme.font-size-base;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        enabled: root.is-enabled;
+        clicked => { root.clicked(); }
+    }
+    accessible-role: button;
+    accessible-label: root.text;
 }
 
 export component Panel inherits Rectangle {
@@ -266,12 +353,14 @@ export component MetricBlock inherits Rectangle {
         padding-top: 6px;
         padding-bottom: 6px;
         spacing: 1px;
-        Eyebrow { text: root.caption; }
+        Eyebrow { text: root.caption; height: 13px; }
         Text {
             text: root.value;
+            height: 30px;
             color: root.purple ? Theme.metric-purple-fg : Theme.metric-value-fg;
             font-size: Theme.font-size-metric;
             font-weight: 800;
+            vertical-alignment: center;
         }
     }
 }
@@ -298,7 +387,7 @@ export component ActivityGraph inherits Rectangle {
     // the Python trace sits as a flat teal line along the bottom with its
     // endpoint dot at the right (ActivityGraph default samples are 0.08).
     in property <float> level: 0.0;
-    height: 40px;
+    height: 58px;
     HorizontalLayout {
         spacing: 2px;
         for idx in 48 : Rectangle {
@@ -376,7 +465,7 @@ export component SpinControl inherits Rectangle {
     in property <string> suffix: "";
     in property <bool> is-enabled: true;
     callback changed(int);
-    min-height: 28px;
+    min-height: 34px;
     min-width: Theme.spin-min-width;
     background: Theme.input-bg;
     border-color: Theme.focus-border == Theme.input-border ? Theme.input-border : Theme.input-border;
@@ -399,22 +488,23 @@ export component SpinControl inherits Rectangle {
         VerticalBox {
             width: 18px;
             spacing: 0px;
+            padding: 0px;
             Rectangle {
-                height: 14px;
+                height: 17px;
                 background: up-ta.has-hover ? Theme.spin-button-hover-bg : Theme.spin-button-bg;
                 if Theme.dark : Image {
                     source: @image-url("../assets/control-up-dark.png");
                     width: Theme.control-arrow-size;
                     height: Theme.control-arrow-size;
                     x: 3px;
-                    y: 1px;
+                    y: 3px;
                 }
                 if !Theme.dark : Image {
                     source: @image-url("../assets/control-up-light.png");
                     width: Theme.control-arrow-size;
                     height: Theme.control-arrow-size;
                     x: 3px;
-                    y: 1px;
+                    y: 3px;
                 }
                 up-ta := TouchArea {
                     enabled: root.is-enabled;
@@ -427,21 +517,21 @@ export component SpinControl inherits Rectangle {
                 }
             }
             Rectangle {
-                height: 14px;
+                height: 17px;
                 background: down-ta.has-hover ? Theme.spin-button-hover-bg : Theme.spin-button-bg;
                 if Theme.dark : Image {
                     source: @image-url("../assets/control-down-dark.png");
                     width: Theme.control-arrow-size;
                     height: Theme.control-arrow-size;
                     x: 3px;
-                    y: 1px;
+                    y: 3px;
                 }
                 if !Theme.dark : Image {
                     source: @image-url("../assets/control-down-light.png");
                     width: Theme.control-arrow-size;
                     height: Theme.control-arrow-size;
                     x: 3px;
-                    y: 1px;
+                    y: 3px;
                 }
                 down-ta := TouchArea {
                     enabled: root.is-enabled;
@@ -463,6 +553,7 @@ export component ToolRow inherits HorizontalBox {
     in property <string> action-id;
     callback activated(string);
     spacing: 8px;
+    padding: 0px;
     GdlButton {
         text: root.label;
         min-width: 145px;
@@ -483,25 +574,28 @@ export component TableHeader inherits HorizontalBox {
     in property <length> w3: 100px;
     in property <length> w4: 100px;
     in property <length> w5: 100px;
+    padding: 0px;
     Rectangle {
         height: 32px;
         background: Theme.table-header-bg;
-        border-color: Theme.table-header-border;
-        border-width: 1px;
-        border-radius: 6px;
         HorizontalLayout {
-            padding-left: 6px;
-            padding-right: 6px;
-            spacing: 6px;
+            spacing: 0px;
             for label[idx] in root.labels : Text {
                 text: label;
                 color: Theme.table-header-fg;
                 font-size: 10px;
                 font-weight: 800;
+                horizontal-alignment: center;
                 vertical-alignment: center;
+                height: 32px;
                 width: idx == 0 ? root.w0 : idx == 1 ? root.w1 : idx == 2 ? root.w2 : idx == 3 ? root.w3 : idx == 4 ? root.w4 : idx == 5 ? root.w5 : 100px;
                 horizontal-stretch: idx == root.labels.length - 1 ? 1 : 0;
             }
+        }
+        Rectangle {
+            y: parent.height - 1px;
+            height: 1px;
+            background: Theme.table-header-border;
         }
     }
 }

@@ -1,5 +1,5 @@
 import { Theme, QueueRow } from "theme.slint";
-import { Eyebrow } from "widgets.slint";
+import { Eyebrow, MenuItem } from "widgets.slint";
 import { VerticalBox, HorizontalBox, ScrollView, ComboBox, LineEdit } from "std-widgets.slint";
 
 export component TransfersPage inherits VerticalBox {
@@ -11,6 +11,9 @@ export component TransfersPage inherits VerticalBox {
     callback search-edited(string);
     callback combo-selected(string, string);
     callback row-selected(int);
+    callback queue-context(string);
+    in-out property <length> ctx-x: 0px;
+    in-out property <length> ctx-y: 0px;
     min-height: 0px;
     padding-left: 4px;
     padding-right: 4px;
@@ -19,17 +22,18 @@ export component TransfersPage inherits VerticalBox {
     spacing: 6px;
     HorizontalBox {
         spacing: 8px;
+        padding: 0px;
         Eyebrow { text: "TRANSFERS"; height: 32px; vertical-alignment: center; }
         Rectangle { horizontal-stretch: 1; }
         LineEdit {
-            width: 200px;
+            width: 260px;
             height: 32px;
             placeholder-text: root.indonesian ? "Cari URL, layanan, ID, tujuan, tag..." : "Search URL, service, ID, destination, tag...";
             text <=> root.search-text;
             edited(new-text) => { root.search-edited(new-text); }
         }
         ComboBox {
-            width: 118px;
+            width: 114px;
             height: 32px;
             model: root.indonesian ? ["Semua", "Antre", "Berjalan", "Selesai", "Gagal", "Dihentikan", "Dibatalkan"] : Theme.queue-filter-items;
             current-value: root.queue-filter-value;
@@ -39,6 +43,8 @@ export component TransfersPage inherits VerticalBox {
     // One bordered table surface (header + rows) that stretches to the
     // bottom of the card, like the Python QTableWidget: with an empty
     // queue the table background still fills the remaining card height.
+    // Column widths are the fixed PySide6 widths (38/100/125/250/95/92/105)
+    // with centred header labels; spare width stays blank at the right.
     Rectangle {
         vertical-stretch: 1;
         min-height: 0px;
@@ -50,19 +56,17 @@ export component TransfersPage inherits VerticalBox {
         VerticalLayout {
             spacing: 0px;
             Rectangle {
-                height: 34px;
+                height: 32px;
                 background: Theme.table-header-bg;
                 HorizontalLayout {
-                    padding-left: 6px;
-                    padding-right: 6px;
-                    spacing: 6px;
-                    Text { text: "#"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 36px; vertical-alignment: center; }
-                    Text { text: root.indonesian ? "Layanan" : "Service"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 96px; vertical-alignment: center; }
-                    Text { text: "ID"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 118px; vertical-alignment: center; }
-                    Text { text: root.indonesian ? "Tujuan" : "Destination"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; horizontal-stretch: 1; vertical-alignment: center; }
-                    Text { text: "Tag"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 88px; vertical-alignment: center; }
-                    Text { text: "Status"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 88px; vertical-alignment: center; }
-                    Text { text: root.indonesian ? "Statistik" : "Stats"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 96px; vertical-alignment: center; }
+                    spacing: 0px;
+                    Text { text: "#"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 38px; horizontal-alignment: center; vertical-alignment: center; }
+                    Text { text: root.indonesian ? "Layanan" : "Service"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 100px; horizontal-alignment: center; vertical-alignment: center; }
+                    Text { text: "ID"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 125px; horizontal-alignment: center; vertical-alignment: center; }
+                    Text { text: root.indonesian ? "Tujuan" : "Destination"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 250px; horizontal-alignment: center; vertical-alignment: center; }
+                    Text { text: "Tag"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 95px; horizontal-alignment: center; vertical-alignment: center; }
+                    Text { text: "Status"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 92px; horizontal-alignment: center; vertical-alignment: center; }
+                    Text { text: root.indonesian ? "Berkas" : "Files"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 105px; horizontal-alignment: center; vertical-alignment: center; }
                 }
                 Rectangle {
                     y: parent.height - 1px;
@@ -78,22 +82,77 @@ export component TransfersPage inherits VerticalBox {
                     for row[idx] in root.queue-model : Rectangle {
                         height: Theme.table-row-height;
                         background: root.selected-row == idx ? Theme.table-selection-bg : Math.mod(idx, 2) == 0 ? Theme.table-bg : Theme.table-alt-bg;
-                        border-color: Theme.table-row-border;
-                        border-width: 1px;
                         HorizontalLayout {
                             padding-left: 6px;
-                            padding-right: 6px;
-                            spacing: 6px;
-                            Text { text: row.num; color: Theme.table-fg; width: 36px; vertical-alignment: center; }
-                            Text { text: row.service; color: row.service-color; width: 96px; vertical-alignment: center; }
-                            Text { text: row.ident; color: Theme.table-fg; width: 118px; vertical-alignment: center; }
-                            Text { text: row.dest; color: Theme.table-fg; horizontal-stretch: 1; vertical-alignment: center; }
-                            Text { text: row.tag; color: Theme.table-fg; width: 88px; vertical-alignment: center; }
-                            Text { text: row.status; color: row.status-color; width: 88px; font-weight: 700; vertical-alignment: center; }
-                            Text { text: row.stats; color: Theme.table-fg; width: 96px; vertical-alignment: center; }
+                            spacing: 0px;
+                            Text { text: row.num; color: Theme.table-fg; width: 38px; vertical-alignment: center; }
+                            Text { text: row.service; color: row.service-color; width: 100px; vertical-alignment: center; }
+                            Text { text: row.ident; color: Theme.table-fg; width: 125px; vertical-alignment: center; }
+                            Text { text: row.dest; color: Theme.table-fg; width: 250px; vertical-alignment: center; }
+                            Text { text: row.tag; color: Theme.table-fg; width: 95px; vertical-alignment: center; }
+                            Text { text: row.status; color: row.status-color; width: 92px; font-weight: 700; vertical-alignment: center; }
+                            Text { text: row.stats; color: Theme.table-fg; width: 105px; vertical-alignment: center; }
                         }
-                        TouchArea { clicked => { root.selected-row = idx; root.row-selected(idx); } }
+                        Rectangle {
+                            y: parent.height - 1px;
+                            height: 1px;
+                            background: Theme.table-row-border;
+                        }
                     }
+                }
+            }
+        }
+        // Overlay handles row selection from the click position and the
+        // right-click queue context menu (PySide6 custom context menu).
+        table-ta := TouchArea {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            clicked => {
+                let row-idx = Math.floor((self.mouse-y - 32px) / Theme.table-row-height);
+                if (row-idx >= 0 && row-idx < root.queue-model.length) {
+                    root.selected-row = row-idx;
+                    root.row-selected(row-idx);
+                }
+            }
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                    root.ctx-x = Math.min(self.pressed-x, Math.max(0px, parent.width - 224px));
+                    root.ctx-y = Math.min(self.pressed-y, Math.max(0px, parent.height - 335px));
+                    ctx-menu-popup.show();
+                }
+            }
+        }
+        ctx-menu-popup := PopupWindow {
+            x: root.ctx-x;
+            y: root.ctx-y;
+            width: 220px;
+            height: 331px;
+            close-policy: PopupClosePolicy.close-on-click-outside;
+            Rectangle {
+                width: parent.width;
+                height: parent.height;
+                background: Theme.menu-bg;
+                border-color: Theme.menu-border;
+                border-width: 1px;
+                border-radius: 6px;
+                VerticalBox {
+                    padding: 6px;
+                    spacing: 0px;
+                    MenuItem { text: "Copy URL"; clicked => { ctx-menu-popup.close(); root.queue-context("queue-copy-url"); } }
+                    MenuItem { text: "Copy Command"; clicked => { ctx-menu-popup.close(); root.queue-context("queue-copy-command"); } }
+                    MenuItem { text: "Open Destination"; clicked => { ctx-menu-popup.close(); root.queue-context("queue-open-destination"); } }
+                    Rectangle { height: 11px; Rectangle { y: 5px; height: 1px; background: Theme.menu-separator-bg; } }
+                    MenuItem { text: "Retry Selected"; clicked => { ctx-menu-popup.close(); root.queue-context("queue-retry-selected"); } }
+                    MenuItem { text: "Cancel Selected"; clicked => { ctx-menu-popup.close(); root.queue-context("cancel-row"); } }
+                    Rectangle { height: 11px; Rectangle { y: 5px; height: 1px; background: Theme.menu-separator-bg; } }
+                    MenuItem { text: "Move Up"; clicked => { ctx-menu-popup.close(); root.queue-context("queue-move-up"); } }
+                    MenuItem { text: "Move Down"; clicked => { ctx-menu-popup.close(); root.queue-context("queue-move-down"); } }
+                    MenuItem { text: "Move Top"; clicked => { ctx-menu-popup.close(); root.queue-context("queue-move-top"); } }
+                    MenuItem { text: "Move Bottom"; clicked => { ctx-menu-popup.close(); root.queue-context("queue-move-bottom"); } }
+                    Rectangle { height: 11px; Rectangle { y: 5px; height: 1px; background: Theme.menu-separator-bg; } }
+                    MenuItem { text: "Delete Selected"; clicked => { ctx-menu-popup.close(); root.queue-context("queue-delete-selected"); } }
                 }
             }
         }
