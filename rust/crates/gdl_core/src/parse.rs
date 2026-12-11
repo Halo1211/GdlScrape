@@ -58,9 +58,8 @@ pub fn parse_url_meta(url: &str) -> (String, String) {
     if host.is_empty() {
         return ("-".into(), "-".into());
     }
-    let path = after
-        .find('/')
-        .map_or("", |i| after[i..].split(['?', '#']).next().unwrap_or(""));
+    let path_part = after.split(['?', '#']).next().unwrap_or("");
+    let path = path_part.find('/').map_or("", |i| &path_part[i..]);
     let normalized_host = host.strip_prefix("www.").unwrap_or(host);
     if (normalized_host.starts_with("kemono.") || normalized_host.starts_with("coomer."))
         && let Some((service, ident)) = kemono_service_and_user(path)
@@ -594,21 +593,18 @@ fn parse_text_database_with_limits(
 }
 
 pub fn find_exact_duplicate_groups(jobs: &[DownloadJob]) -> Vec<Vec<usize>> {
-    let mut groups: Vec<(String, String, String, Vec<usize>)> = Vec::new();
+    let mut groups: Vec<(Vec<String>, Vec<usize>)> = Vec::new();
     for (i, j) in jobs.iter().enumerate() {
-        let key = (j.raw.clone(), j.tag.clone(), j.notes.clone());
-        if let Some(g) = groups.iter_mut().find(|g| {
-            (g.0.as_str(), g.1.as_str(), g.2.as_str())
-                == (key.0.as_str(), key.1.as_str(), key.2.as_str())
-        }) {
-            g.3.push(i);
+        let key = crate::normalized_job_argv(j);
+        if let Some(g) = groups.iter_mut().find(|g| g.0 == key) {
+            g.1.push(i);
         } else {
-            groups.push((key.0, key.1, key.2, vec![i]));
+            groups.push((key, vec![i]));
         }
     }
     groups
         .into_iter()
-        .filter_map(|g| (g.3.len() > 1).then_some(g.3))
+        .filter_map(|g| (g.1.len() > 1).then_some(g.1))
         .collect()
 }
 
@@ -947,5 +943,22 @@ mod tests {
             job("https://example.com/a", "tag", ""),
         ];
         assert_eq!(find_exact_duplicate_groups(&jobs), vec![vec![0, 1]]);
+    }
+
+    #[test]
+    fn duplicate_identity_normalizes_gallery_dl_prefix_and_query_path() {
+        let jobs = vec![
+            job("https://example.com/a", "", ""),
+            job("gallery-dl https://example.com/a", "", ""),
+        ];
+        assert_eq!(find_exact_duplicate_groups(&jobs), vec![vec![0, 1]]);
+        assert_eq!(
+            parse_url_meta("https://example.com?next=/a/123"),
+            ("example".into(), "-".into())
+        );
+        assert_eq!(
+            parse_url_meta("https://pixiv.net?next=/users/222"),
+            ("pixiv".into(), "-".into())
+        );
     }
 }

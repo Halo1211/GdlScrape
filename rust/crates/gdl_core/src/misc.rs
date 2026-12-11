@@ -44,9 +44,24 @@ pub fn normalize_process_return_code(value: i64, default: i32) -> i32 {
 }
 
 pub fn safe_filename(name: &str) -> String {
-    let mut s = name.trim().to_owned();
-    for c in ['<', '>', ':', '"', '/', '\\', '|', '?', '*'] {
-        s = s.replace(c, "_");
+    let mut s = String::with_capacity(name.len());
+    let mut invalid = false;
+    for c in name.trim().chars() {
+        if c <= '\u{1f}' || ['<', '>', ':', '"', '/', '\\', '|', '?', '*'].contains(&c) {
+            if !invalid {
+                s.push('_');
+                invalid = true;
+            }
+        } else {
+            s.push(c);
+            invalid = false;
+        }
+    }
+    s = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    s = s.trim_matches([' ', '.']).chars().take(120).collect();
+    s = s.trim_end_matches([' ', '.']).to_owned();
+    if s.is_empty() {
+        s = "untagged".to_owned();
     }
     let stem = s.split('.').next().unwrap_or("").to_ascii_uppercase();
     if [
@@ -297,6 +312,15 @@ mod tests {
     #[test]
     fn reserved_name_is_prefixed() {
         assert_eq!(safe_filename("CON"), "_CON");
+    }
+
+    #[test]
+    fn safe_filename_matches_python_sanitization() {
+        assert_eq!(safe_filename("a\tb"), "a_b");
+        assert_eq!(safe_filename("\tname\n"), "name");
+        assert_eq!(safe_filename("   "), "untagged");
+        assert_eq!(safe_filename(&"x".repeat(200)).len(), 120);
+        assert_eq!(safe_filename("folder.  "), "folder");
     }
 
     #[test]

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 #[cfg(test)]
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const FEATURE_DB: &str = ".gallery_dl_gui_dashboard/library.sqlite3";
+pub const FEATURE_DB: &str = "library.sqlite3";
 const SQLITE_MAX_INTEGER: i64 = i64::MAX;
 
 pub fn _finite_timestamp(value: &Value, field: &str) -> Result<f64, String> {
@@ -21,10 +21,37 @@ pub fn _finite_timestamp(value: &Value, field: &str) -> Result<f64, String> {
 }
 
 pub fn _nullable_return_code(value: &Value) -> Option<i64> {
-    if value.is_null() || value.as_str() == Some("") {
-        None
+    match value {
+        Value::Null => None,
+        Value::Bool(value) => Some(i64::from(*value)),
+        Value::Number(value) => Some(normalize_return_code(
+            value
+                .as_i64()
+                .map(i128::from)
+                .or_else(|| value.as_u64().map(i128::from))
+                .or_else(|| value.as_f64().map(|v| v as i128))
+                .unwrap_or(-1),
+        )),
+        Value::String(value) => {
+            if value.is_empty() {
+                None
+            } else {
+                Some(normalize_return_code(
+                    value.trim().parse::<i128>().unwrap_or(-1),
+                ))
+            }
+        }
+        _ => Some(-1),
+    }
+}
+
+fn normalize_return_code(value: i128) -> i64 {
+    const I32_MIN: i128 = i32::MIN as i128;
+    const I32_MAX: i128 = i32::MAX as i128;
+    if value > I32_MAX {
+        (((value + 0x8000_0000).rem_euclid(0x1_0000_0000)) - 0x8000_0000) as i64
     } else {
-        value.as_i64()
+        value.max(I32_MIN) as i64
     }
 }
 
@@ -149,11 +176,42 @@ impl FeatureStore {
             std::fs::create_dir_all(parent)
                 .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
         }
-        let store = Self {
+        let mut store = Self {
             path,
             recovered_corrupt_path: None,
         };
-        store.initialize()?;
+        if let Err(error) = store.initialize() {
+            let corrupt = matches!(
+                error.sqlite_error_code(),
+                Some(rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase)
+            );
+            if !corrupt {
+                return Err(error);
+            }
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            let mut quarantined = store.path.clone();
+            let extension = format!("corrupt_{stamp}");
+            let mut filename = store.path.file_name().unwrap_or_default().to_os_string();
+            filename.push(format!(".{extension}"));
+            quarantined.set_file_name(filename);
+            std::fs::rename(&store.path, &quarantined)
+                .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+            for suffix in ["-wal", "-shm"] {
+                let mut sidecar = store.path.as_os_str().to_os_string();
+                sidecar.push(suffix);
+                let sidecar = PathBuf::from(sidecar);
+                if sidecar.exists() {
+                    let mut destination = quarantined.as_os_str().to_os_string();
+                    destination.push(suffix);
+                    std::fs::rename(sidecar, PathBuf::from(destination))
+                        .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+                }
+            }
+            store.recovered_corrupt_path = Some(quarantined);
+            store.initialize()?;
+        }
         Ok(store)
     }
 
@@ -339,12 +397,22 @@ impl FeatureStore {
         let mut ids = Vec::new();
         for entry in entries {
             let url = entry["url"].as_str().unwrap_or("").trim();
-            tx.execute("INSERT INTO library_entries(title,url,command,service,tag,notes,output_dir,account_profile_id,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,unixepoch('subsec'),unixepoch('subsec')) ON CONFLICT(url) DO UPDATE SET title=CASE WHEN excluded.title='' THEN title ELSE excluded.title END, command=CASE WHEN excluded.command='' THEN command ELSE excluded.command END, service=excluded.service, tag=CASE WHEN excluded.tag='' THEN tag ELSE excluded.tag END, notes=CASE WHEN excluded.notes='' THEN notes ELSE excluded.notes END, output_dir=CASE WHEN excluded.output_dir='' THEN output_dir ELSE excluded.output_dir END, account_profile_id=COALESCE(excluded.account_profile_id,account_profile_id),updated_at=unixepoch('subsec')", params![entry["title"].as_str().unwrap_or(""),gdl_core::redact_sensitive_text(url),entry["command"].as_str().unwrap_or(""),entry["service"].as_str().unwrap_or("-"),entry["tag"].as_str().unwrap_or(""),entry["notes"].as_str().unwrap_or(""),entry["output_dir"].as_str().unwrap_or(""),entry["account_profile_id"].as_i64()])?;
-            ids.push(tx.query_row(
-                "SELECT id FROM library_entries WHERE url=?1",
-                [gdl_core::redact_sensitive_text(url)],
-                |r| r.get(0),
-            )?);
+            let title =
+                gdl_core::redact_sensitive_text(entry["title"].as_str().unwrap_or("").trim());
+            let command =
+                gdl_core::redact_sensitive_text(entry["command"].as_str().unwrap_or("").trim());
+            let tag = gdl_core::redact_sensitive_text(entry["tag"].as_str().unwrap_or("").trim());
+            let notes =
+                gdl_core::redact_sensitive_text(entry["notes"].as_str().unwrap_or("").trim());
+            let output_dir =
+                gdl_core::redact_sensitive_text(entry["output_dir"].as_str().unwrap_or("").trim());
+            let url = gdl_core::redact_sensitive_text(url);
+            tx.execute("INSERT INTO library_entries(title,url,command,service,tag,notes,output_dir,account_profile_id,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,unixepoch('subsec'),unixepoch('subsec')) ON CONFLICT(url) DO UPDATE SET title=CASE WHEN excluded.title='' THEN title ELSE excluded.title END, command=CASE WHEN excluded.command='' THEN command ELSE excluded.command END, service=excluded.service, tag=CASE WHEN excluded.tag='' THEN tag ELSE excluded.tag END, notes=CASE WHEN excluded.notes='' THEN notes ELSE excluded.notes END, output_dir=CASE WHEN excluded.output_dir='' THEN output_dir ELSE excluded.output_dir END, account_profile_id=COALESCE(excluded.account_profile_id,account_profile_id),updated_at=unixepoch('subsec')", params![title,url,command,entry["service"].as_str().unwrap_or("-"),tag,notes,output_dir,entry["account_profile_id"].as_i64()])?;
+            ids.push(
+                tx.query_row("SELECT id FROM library_entries WHERE url=?1", [url], |r| {
+                    r.get(0)
+                })?,
+            );
         }
         tx.commit()?;
         Ok(ids)
@@ -411,14 +479,7 @@ impl FeatureStore {
                         .unwrap_or(0)
                         .clamp(0, SQLITE_MAX_INTEGER)
                 };
-                let rc = if record["rc"].is_object()
-                    || record["rc"].is_array()
-                    || record["rc"].is_boolean()
-                {
-                    Some(-1)
-                } else {
-                    _nullable_return_code(&record["rc"])
-                };
+                let rc = _nullable_return_code(&record["rc"]);
                 tx.execute("INSERT INTO history(occurred_at,status,service,item_id,url,return_code,error_type,downloaded,skipped,message) VALUES(?,?,?,?,?,?,?,?,?,?)",
                     params![text("time", ""), text("status", "unknown"), text("service", "-"), text("id", "-"),
                     gdl_core::redact_sensitive_text(record["url"].as_str().unwrap_or("")), rc,
@@ -462,7 +523,9 @@ impl FeatureStore {
         )?;
         let id = tx.last_insert_rowid();
         for &index in indices {
-            let job = jobs.get(index).cloned().unwrap_or(Value::Null);
+            let job = jobs.get(index).ok_or_else(|| {
+                rusqlite::Error::InvalidParameterName(format!("job index {index} is out of range"))
+            })?;
             let text = |key: &str| job[key].as_str().unwrap_or("");
             tx.execute("INSERT INTO run_items(run_id,job_index,command,url,tag,notes,status,updated_at) VALUES(?,?,?,?,?,?,'queued',?)",
                 params![id,index as i64,gdl_core::redact_sensitive_text(text("raw")),gdl_core::redact_sensitive_text(text("url")),gdl_core::redact_sensitive_text(text("tag")),gdl_core::redact_sensitive_text(text("notes")),now])?;
@@ -534,7 +597,7 @@ impl FeatureStore {
             _finite_timestamp(&values["next_run_at"], "next_run_at")?
         };
         let enabled =
-            values["enabled"].as_bool().unwrap_or(true) && !command.contains("[REDACTED]");
+            values["enabled"].as_bool().unwrap_or(true) && !command.contains(gdl_core::REDACTED);
         let interval = values["interval_minutes"]
             .as_i64()
             .unwrap_or(1440)
@@ -716,6 +779,95 @@ mod tests {
         let rows = store.list_history(5, "").expect("query");
         assert!(rows.is_empty());
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn feature_db_is_a_filename_under_python_app_data_directory() {
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(PathBuf::from)
+            .expect("home");
+        let expected = home
+            .join(".gallery_dl_gui_dashboard")
+            .join("library.sqlite3");
+        assert_eq!(
+            gdl_core::app_data_dir().expect("app data").join(FEATURE_DB),
+            expected
+        );
+    }
+
+    #[test]
+    fn corrupt_database_is_quarantined_with_sidecars_and_reinitialized() {
+        let path = temp_db();
+        std::fs::write(&path, b"not a sqlite database").expect("corrupt fixture");
+        let mut wal = path.as_os_str().to_os_string();
+        wal.push("-wal");
+        std::fs::write(PathBuf::from(wal), b"wal").expect("wal fixture");
+        let store = FeatureStore::new(&path).expect("recovery");
+        let recovered = store
+            .recovered_corrupt_path
+            .as_ref()
+            .expect("recovered path");
+        assert!(recovered.exists());
+        assert!(
+            store
+                .list_history(1, "")
+                .expect("fresh database")
+                .is_empty()
+        );
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(recovered);
+        let mut quarantined_wal = recovered.as_os_str().to_os_string();
+        quarantined_wal.push("-wal");
+        let _ = std::fs::remove_file(PathBuf::from(quarantined_wal));
+    }
+
+    #[test]
+    fn library_redacts_each_text_field_and_begin_run_rejects_missing_index() {
+        let path = temp_db();
+        let store = FeatureStore::new(&path).expect("initialize");
+        let secret = "gallery-dl --password secret https://example.com/a";
+        store.add_library_entry(&serde_json::json!({"url":"https://example.com/a", "title":secret, "command":secret, "tag":secret, "notes":secret, "output_dir":secret})).expect("insert");
+        let rows = store.list_library("").expect("list");
+        for field in ["title", "command", "tag", "notes", "output_dir"] {
+            assert!(
+                !rows[0][field].as_str().unwrap_or("").contains("secret"),
+                "{field}"
+            );
+        }
+        assert!(store.begin_run(&[], &[0], "manual").is_err());
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn nullable_return_codes_match_python_coercion() {
+        assert_eq!(_nullable_return_code(&serde_json::json!("5")), Some(5));
+        assert_eq!(_nullable_return_code(&serde_json::json!(true)), Some(1));
+        assert_eq!(_nullable_return_code(&serde_json::json!("")), None);
+        assert_eq!(
+            _nullable_return_code(&serde_json::json!({"invalid":true})),
+            Some(-1)
+        );
+        assert_eq!(
+            _nullable_return_code(&serde_json::json!(3221225786_i64)),
+            Some(-1073741510)
+        );
+    }
+
+    #[test]
+    fn redacted_schedule_is_saved_disabled() {
+        let path = temp_db();
+        let store = FeatureStore::new(&path).expect("initialize");
+        store.save_schedule(&serde_json::json!({"command_text":"gallery-dl --password secret https://x", "enabled":true}), None).expect("save");
+        let schedule = &store.list_schedules().expect("list")[0];
+        assert_eq!(schedule["enabled"], 0);
+        assert!(
+            schedule["command_text"]
+                .as_str()
+                .unwrap_or("")
+                .contains(gdl_core::REDACTED)
+        );
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]

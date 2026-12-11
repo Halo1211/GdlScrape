@@ -530,11 +530,22 @@ fn expand_user(text: &str) -> String {
             |home| home.join(rest).to_string_lossy().into_owned(),
         );
     }
+    #[cfg(windows)]
+    if let Some(rest) = text.strip_prefix('~')
+        && let Some((user, suffix)) = rest.split_once(['/', '\\'])
+        && !user.is_empty()
+        && let Some(parent) = home_dir().and_then(|home| home.parent().map(Path::to_path_buf))
+    {
+        return parent
+            .join(user)
+            .join(suffix)
+            .to_string_lossy()
+            .into_owned();
+    }
     text.to_owned()
 }
 
-/// `os.path.expandvars` equivalent on Windows (`%VAR%`, undefined variables
-/// left untouched).
+/// `ntpath.expandvars` equivalent (`%VAR%`, `$VAR`, and `${VAR}`).
 #[cfg(windows)]
 fn expand_vars(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
@@ -557,6 +568,29 @@ fn expand_vars(text: &str) -> String {
             }
             out.push('%');
             i += 1;
+        } else if chars[i] == '$' {
+            let braced = chars.get(i + 1) == Some(&'{');
+            let start = i + if braced { 2 } else { 1 };
+            let mut end = start;
+            if braced {
+                while end < chars.len() && chars[end] != '}' {
+                    end += 1;
+                }
+            } else {
+                while end < chars.len() && (chars[end].is_ascii_alphanumeric() || chars[end] == '_')
+                {
+                    end += 1;
+                }
+            }
+            let valid = end > start && (!braced || chars.get(end) == Some(&'}'));
+            let name: String = chars[start..end].iter().collect();
+            if valid && let Ok(value) = std::env::var(&name) {
+                out.push_str(&value);
+                i = end + usize::from(braced);
+            } else {
+                out.push('$');
+                i += 1;
+            }
         } else {
             out.push(chars[i]);
             i += 1;
@@ -2187,6 +2221,23 @@ mod tests {
         let argv = command_string_to_argv(Some(quoted));
         assert_eq!(argv.first().map(String::as_str), Some(path_value.as_str()));
         assert_eq!(argv.get(1).map(String::as_str), Some("-m"));
+        assert_eq!(
+            command_string_to_argv(Some("$PATH")),
+            vec![path_value.clone()]
+        );
+        assert_eq!(command_string_to_argv(Some("${PATH}")), vec![path_value]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn expands_named_windows_user_home() {
+        let profile = home_dir().expect("profile");
+        let expected = profile
+            .parent()
+            .expect("profile parent")
+            .join("other")
+            .join("folder");
+        assert_eq!(expand_user("~other\\folder"), expected.to_string_lossy());
     }
 
     #[cfg(not(windows))]

@@ -22,8 +22,7 @@
 //! Start here, Download-or-Defaults, Options, Login & Cookies, Sites,
 //! Preview + Config helper), the flowchart, real-time command/config
 //! preview, Add to Queue, Save Defaults/Save As, guided recipes, the
-//! login-method panels (OAuth process itself is stage 2), and a
-//! read-only Site Config Studio listing driven by
+//! login-method panels, and a Site Config Studio listing driven by
 //! `gdl_composer::config_option_definitions`.
 //!
 //! Stage 2 (W6-B2): the studio gained editor tabs hosting the four
@@ -33,12 +32,31 @@
 //! `file-filter`) and Structured Value (per-option JSON editor).
 //! Committed edits land in the studio draft
 //! (`App::composer_studio_config` + removals) and reach the saved
-//! config through `proposed_config`.  Still stage 2: generated
-//! per-option forms for every catalog key, the full reference and
-//! advanced studio tabs, the OAuth process, and bundled examples.
+//! config through `proposed_config`.
+//!
+//! Stage 2 continued (W6-B3): generated per-option forms for every
+//! catalog key (`config_option_definitions` + keys already in the
+//! config) with goal filtering and pending edits, the full studio
+//! reference tab (documented options resolved through
+//! `gdl_config::resolve_config_path`), the per-site archive tab, the
+//! typed advanced-option tab, the review/discard tab, the full
+//! postprocessor catalog reached through the postprocessor editor's
+//! "More options" button (the reference tab filtered to
+//! `postprocessor.*` paths, like Python `open_postprocessor_catalog`),
+//! the real OAuth process (start/stop/send through `gdl_logic`
+//! `oauth_flow`, child output streamed and redacted off the GUI
+//! thread, no shell), the guided Link Builder embedded in the job
+//! card sharing `App::link_builder` with the standalone dialog, and
+//! `copy_commands` through the OS clipboard (`arboard`).
+//! `ensure_urls` deliberately keeps the local URL-shape validation:
+//! the Rust crates have no gallery-dl extractor pattern catalog, so
+//! full extractor matching remains a noted deviation (see
+//! `STAGE1_COVERAGE`).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Map, Value};
@@ -241,6 +259,100 @@ pub struct ComposerViewModel {
     /// Studio draft deletions (config paths such as
     /// `extractor.<site>.postprocessors`) applied before the overlay.
     pub studio_removals: Vec<Vec<String>>,
+    /// Reference-tab path overrides (`apply_config_path_drafts`),
+    /// applied after the studio overlay.
+    pub path_overrides: Vec<(gdl_config::ConfigPath, Value)>,
+    /// Reference-tab path removals, applied before the overrides.
+    pub path_removals: Vec<gdl_config::ConfigPath>,
+}
+
+/// One unapplied generated-form edit (Python `site_options_pending`
+/// entries: `(raw, parsed, acknowledged)`).
+#[derive(Clone, Debug)]
+pub struct GeneratedPending {
+    pub kind: PendingKind,
+    pub ack: bool,
+}
+
+/// Raw form contents awaiting the Apply parse step.
+#[derive(Clone, Debug)]
+pub enum PendingKind {
+    /// Line-edit text, parsed with the spec type at apply time.
+    Raw(String),
+    /// Already-typed value (checkbox/combo/checklist control).
+    Value(Value),
+    /// Live structured-editor state, parsed at apply time.
+    Structured(Box<crate::pages::editor_config_value::ConfigValueState>),
+}
+
+/// One unapplied reference-tab edit (Python `reference_pending`).
+#[derive(Clone, Debug)]
+pub struct RefPending {
+    pub path: gdl_config::ConfigPath,
+    pub document: String,
+    pub site: String,
+    pub subcategory: String,
+    pub downloader: String,
+    pub pp_index: usize,
+    pub type_kind: String,
+    pub raw: String,
+    pub structured: Option<Box<crate::pages::editor_config_value::ConfigValueState>>,
+    pub ack: bool,
+}
+
+/// Where the shared structured value editor currently commits: the
+/// studio draft directly, the generated form's pending map, or the
+/// reference tab's pending map.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ConfigValueMode {
+    #[default]
+    Draft,
+    Generated,
+    Reference,
+}
+
+/// Running OAuth helper process (Python `oauth_process`).  The
+/// process handle is shared with the waiter thread polling for exit;
+/// child output is streamed by reader threads that only post text to
+/// the event loop.
+#[derive(Clone, Debug)]
+pub struct OAuthChild {
+    pub process: Arc<Mutex<Child>>,
+    pub stdin: Arc<Mutex<Option<ChildStdin>>>,
+    pub site: String,
+}
+
+/// Stage-2 (W6-B3) composer state kept on `App` (one registration
+/// field): generated/reference pendings, path-draft overrides, the
+/// combo value tables the Slint models mirror, and the OAuth child.
+#[derive(Clone, Debug, Default)]
+pub struct Stage2State {
+    pub generated_pending: BTreeMap<(String, String), GeneratedPending>,
+    /// Detail choice-combo values parallel to the label model.
+    pub generated_choices: Vec<Value>,
+    /// Detail checklist values + checked flags (parallel models).
+    pub checklist_values: Vec<String>,
+    pub checklist_checked: Vec<bool>,
+    pub reference_pending: BTreeMap<String, RefPending>,
+    pub path_overrides: Vec<(gdl_config::ConfigPath, Value)>,
+    pub path_removals: Vec<gdl_config::ConfigPath>,
+    /// Raw documented paths parallel to the reference row model.
+    pub ref_raw_paths: Vec<String>,
+    /// Reference choice-combo values parallel to the label model.
+    pub ref_choices: Vec<Value>,
+    /// Reference site-combo values (index 0 = shared/all websites).
+    pub ref_sites: Vec<String>,
+    /// Reference page-type values (index 0 = whole website).
+    pub ref_page_type_values: Vec<String>,
+    /// Reference postprocessor-combo action indexes ("New" = len).
+    pub ref_pp_values: Vec<usize>,
+    /// Path currently loaded in the reference editor.
+    pub ref_current_path: Option<gdl_config::ConfigPath>,
+    /// Applied-status line of the loaded reference path (pending
+    /// suffixes are appended to this, like Python `appliedStatus`).
+    pub ref_status_base: String,
+    pub config_value_mode: ConfigValueMode,
+    pub oauth: Option<OAuthChild>,
 }
 
 /// Python `current_state()` directory text splitting (`[;\n]+`).
@@ -598,6 +710,24 @@ pub fn proposed_config(vm: &ComposerViewModel) -> Value {
         delete_config_path(&mut data, path);
     }
     deep_merge(&mut data, &vm.studio_config);
+    // Reference-tab path drafts (Python `apply_config_path_drafts`):
+    // removals first, then overrides, preserving peer keys.
+    if (!vm.path_removals.is_empty() || !vm.path_overrides.is_empty())
+        && let Some(root_map) = data.as_object().cloned()
+    {
+        let mut root = root_map;
+        for path in &vm.path_removals {
+            if let Ok(next) = gdl_config::edit_config_path(&root, path, None, true) {
+                root = next;
+            }
+        }
+        for (path, value) in &vm.path_overrides {
+            if let Ok(next) = gdl_config::edit_config_path(&root, path, Some(value), false) {
+                root = next;
+            }
+        }
+        data = Value::Object(root);
+    }
     data
 }
 
@@ -691,6 +821,53 @@ fn friendly_option_name(key: &str, indonesian: bool) -> String {
             "Delay after rate limiting (429)",
             "Jeda setelah batas laju (429)",
         )),
+        // Remaining Python `_FRIENDLY_OPTION_NAMES` pairs (W6-B3).
+        "include" => Some(("Include profile sections", "Sertakan bagian profil")),
+        "original" => Some(("Use original files", "Gunakan file asli")),
+        "quality" => Some(("Image quality", "Kualitas gambar")),
+        "videos" => Some(("Video downloads", "Unduhan video")),
+        "replies" => Some(("Include replies", "Sertakan balasan")),
+        "comments" => Some(("Include comments", "Sertakan komentar")),
+        "metadata" => Some(("Extra information", "Informasi tambahan")),
+        "tags" => Some(("Tag language", "Bahasa tag")),
+        "ugoira" => Some(("Animated artwork", "Karya animasi")),
+        "pinned" => Some(("Include pinned posts", "Sertakan postingan tersemat")),
+        "previews" => Some(("Use preview images", "Gunakan gambar pratinjau")),
+        "embeds" => Some(("Include embedded media", "Sertakan media tersemat")),
+        "max-posts" => Some(("Maximum posts", "Maksimum postingan")),
+        "limit" => Some(("Results per request", "Hasil per permintaan")),
+        "compression" => Some(("Archive compression", "Kompresi arsip")),
+        "extension" => Some(("File extension", "Ekstensi file")),
+        "files" => Some(("Files to include", "File yang disertakan")),
+        "keep-files" => Some(("Keep original files", "Pertahankan file asli")),
+        "mode" => Some(("Processing mode", "Cara pemrosesan")),
+        "enabled" => Some(("Enable this feature", "Aktifkan fitur ini")),
+        "depth" => Some((
+            "How far to follow linked pages",
+            "Seberapa jauh mengikuti halaman terkait",
+        )),
+        "filter" => Some(("Choose which files to download", "Pilih file yang diunduh")),
+        "image-filter" => Some(("Filter images", "Saring gambar")),
+        "filesize-min" => Some(("Minimum file size", "Ukuran file minimum")),
+        "filesize-max" => Some(("Maximum file size", "Ukuran file maksimum")),
+        "rate" => Some(("Download speed limit", "Batas kecepatan unduhan")),
+        "chunk-size" => Some(("Size of each transfer block", "Ukuran setiap blok transfer")),
+        "headers" => Some(("Request headers", "Header permintaan")),
+        "progress" => Some(("Show download progress", "Tampilkan progres unduhan")),
+        "log" => Some(("Log file", "File log")),
+        "event" => Some(("When to run this action", "Kapan tindakan dijalankan")),
+        "command" => Some(("Command to run", "Perintah yang dijalankan")),
+        "commands" => Some(("Commands to run", "Perintah yang dijalankan")),
+        "mtime" => Some((
+            "Preserve file modification time",
+            "Pertahankan waktu perubahan file",
+        )),
+        "part" => Some((
+            "Use temporary files during downloads",
+            "Gunakan file sementara saat mengunduh",
+        )),
+        "verify" => Some(("Verify server certificates", "Periksa sertifikat server")),
+        "skip" => Some(("Handle existing files", "Penanganan file yang sudah ada")),
         _ => None,
     };
     match pair {
@@ -710,6 +887,395 @@ fn path_part_text(part: &gdl_config::ConfigPathPart) -> String {
         gdl_config::ConfigPathPart::Key(key) => key.clone(),
         gdl_config::ConfigPathPart::Index(index) => index.to_string(),
     }
+}
+
+/// Starter help texts (Python `_STARTER_OPTION_HELP`).
+pub fn starter_option_help(key: &str, indonesian: bool) -> Option<String> {
+    let pair: Option<(&str, &str)> = match key {
+        "base-directory" => Some((
+            "Choose the main folder for this website's downloads.",
+            "Pilih folder utama unduhan situs ini.",
+        )),
+        "filename" => Some((
+            "Pattern for saved file names. Keep {extension} so files retain their type.",
+            "Pola nama file tersimpan. Pertahankan {extension} agar jenis file tetap benar.",
+        )),
+        "archive" => Some((
+            "Keeps a list of downloaded items so repeats can be skipped.",
+            "Menyimpan daftar item terunduh agar unduhan berulang dapat dilewati.",
+        )),
+        "retries" => Some((
+            "How many times to try again after a failed download.",
+            "Berapa kali mencoba lagi setelah unduhan gagal.",
+        )),
+        "timeout" => Some((
+            "How long to wait for a response before giving up.",
+            "Lama menunggu respons sebelum berhenti.",
+        )),
+        "archive-pragma" => Some((
+            "Advanced SQLite options. Leave the default unless needed. One command per row, e.g. journal_mode=WAL. This is a list, without names.",
+            "Opsi lanjutan SQLite. Biarkan bawaan jika tidak diperlukan. Satu perintah per baris, mis. journal_mode=WAL. Ini daftar, tanpa kolom nama.",
+        )),
+        "archive-event" => Some((
+            "Choose when to record a download: file = after saving a file; after = after finishing a post; skip = when a file is skipped. file is the usual choice.",
+            "Pilih kapan riwayat dicatat: file = setelah file tersimpan; after = setelah satu postingan selesai; skip = saat file dilewati. Biasanya cukup file.",
+        )),
+        "extension-map" => Some((
+            "Rename a file extension: left = original extension, right = replacement. Example: jpeg → jpg. This changes the name, not the file format.",
+            "Ganti nama ekstensi: kiri = ekstensi asal, kanan = pengganti. Contoh: jpeg → jpg. Ini mengubah nama, bukan format isi file.",
+        )),
+        "previews" => Some((
+            "Save preview images too. For Instagram: Enabled = all previews; Disabled = none; List = choose audio covers and/or video thumbnails.",
+            "Simpan gambar pratinjau juga. Untuk Instagram: Aktif = semua pratinjau; Nonaktif = tidak ada; Daftar = pilih sampul audio dan/atau thumbnail video.",
+        )),
+        _ => None,
+    };
+    pair.map(|(en, id)| tr(indonesian, en, id))
+}
+
+/// Instagram `include` checklist labels (Python `_INSTAGRAM_INCLUDE_NAMES`).
+pub fn instagram_include_name(choice: &str, indonesian: bool) -> Option<String> {
+    let pair: Option<(&str, &str)> = match choice {
+        "posts" => Some(("Posts (photos and videos)", "Posts (foto dan video)")),
+        "reels" => Some(("Reels", "Reels")),
+        "tagged" => Some(("Tagged posts", "Tagged (menandai akun)")),
+        "stories" => Some(("Stories", "Stories (story)")),
+        "highlights" => Some(("Story highlights", "Highlights (sorotan)")),
+        "info" => Some(("Profile information", "Info (informasi profil)")),
+        "avatar" => Some(("Profile picture", "Avatar (foto profil)")),
+        _ => None,
+    };
+    pair.map(|(en, id)| tr(indonesian, en, id))
+}
+
+/// Studio form specs for one site (Python `site_form_specs`): the full
+/// `config_option_definitions` catalog plus matching keys already
+/// present in the site's config block, sorted by (group, key).
+pub fn site_form_specs(
+    category: &str,
+    proposed: &Value,
+    indonesian: bool,
+) -> Vec<ConfigOptionSpec> {
+    let mut specs = config_option_definitions(category);
+    let known: BTreeSet<String> = specs.iter().map(|spec| spec.key.clone()).collect();
+    let block = proposed
+        .get("extractor")
+        .and_then(|extractor| extractor.get(category))
+        .and_then(Value::as_object);
+    if let Some(block) = block {
+        for (key, value) in block {
+            if !known.contains(key) && valid_option_key(key) {
+                specs.push(ConfigOptionSpec {
+                    key: key.clone(),
+                    value_type: gdl_composer::option_value_type(key, value).to_owned(),
+                    default: Value::Null,
+                    group: "From your config".to_owned(),
+                    description: tr(
+                        indonesian,
+                        "Existing option from your config. Its value is preserved until you edit it.",
+                        "Opsi lama dari config Anda. Nilainya dipertahankan sampai Anda mengeditnya.",
+                    ),
+                    choices: Vec::new(),
+                    sensitive: gdl_core::is_sensitive_option_key(key),
+                    scope: "site".to_owned(),
+                    allowed_types: Vec::new(),
+                    string_items: false,
+                    example: String::new(),
+                    choice_help: BTreeMap::new(),
+                    suggestions: Vec::new(),
+                });
+            }
+        }
+    }
+    specs.sort_by(|a, b| {
+        (a.group.as_str(), a.key.as_str()).cmp(&(b.group.as_str(), b.key.as_str()))
+    });
+    specs
+}
+
+/// `[a-z][a-z0-9-]*` key shape (Python regexes for discovered options).
+pub fn valid_option_key(key: &str) -> bool {
+    let mut chars = key.chars();
+    match chars.next() {
+        Some(first) if first.is_ascii_lowercase() => {}
+        _ => return false,
+    }
+    chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// Where a spec's current value comes from (Python
+/// `current_config_value` sources).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfigValueSource {
+    SiteOverride,
+    InheritedGeneral,
+    General,
+    BuiltInDefault,
+}
+
+impl ConfigValueSource {
+    pub fn label(self, indonesian: bool) -> String {
+        match self {
+            Self::SiteOverride => tr(indonesian, "Site override", "Override situs"),
+            Self::InheritedGeneral => tr(indonesian, "Inherited General", "Warisan Umum"),
+            Self::General => tr(indonesian, "General", "Umum"),
+            Self::BuiltInDefault => tr(indonesian, "Built-in default", "Default bawaan"),
+        }
+        .to_owned()
+    }
+
+    /// Short form-state text (Python generated-form card labels).
+    pub fn state_label(self, indonesian: bool) -> String {
+        match self {
+            Self::SiteOverride => tr(indonesian, "custom for this website", "khusus situs ini"),
+            Self::InheritedGeneral => tr(
+                indonesian,
+                "from shared settings",
+                "dari pengaturan bersama",
+            ),
+            _ => tr(indonesian, "default", "bawaan"),
+        }
+        .to_owned()
+    }
+}
+
+/// Current effective value of one spec for `category` (Python
+/// `current_config_value` against the proposed config).
+pub fn current_config_value(
+    category: &str,
+    spec: &ConfigOptionSpec,
+    proposed: &Value,
+) -> (Value, ConfigValueSource, bool) {
+    let empty = Map::new();
+    let extractor = proposed
+        .get("extractor")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
+    if !category.is_empty() {
+        if let Some(block) = extractor.get(category).and_then(Value::as_object)
+            && let Some(value) = block.get(&spec.key)
+        {
+            return (value.clone(), ConfigValueSource::SiteOverride, true);
+        }
+        if let Some(value) = extractor.get(&spec.key) {
+            return (value.clone(), ConfigValueSource::InheritedGeneral, false);
+        }
+    } else if let Some(value) = extractor.get(&spec.key) {
+        return (value.clone(), ConfigValueSource::General, true);
+    }
+    (
+        spec.default.clone(),
+        ConfigValueSource::BuiltInDefault,
+        false,
+    )
+}
+
+/// Goal combo codes (Python `site_options_goal` data order).
+pub const STUDIO_GOALS: [&str; 6] = ["starter", "content", "paths", "history", "network", "after"];
+
+/// Goal-filtered studio specs (Python `reload_site_options` matching).
+/// Returns `(visible, hidden_count)` where hidden counts search
+/// matches the beginner goal did not show.
+pub fn goal_visible_specs(
+    specs: &[ConfigOptionSpec],
+    goal_index: i32,
+    search: &str,
+    show_all: bool,
+    indonesian: bool,
+) -> (Vec<ConfigOptionSpec>, usize) {
+    let needle = search.trim().to_lowercase();
+    let all_matches: Vec<ConfigOptionSpec> = specs
+        .iter()
+        .filter(|spec| {
+            needle.is_empty()
+                || format!(
+                    "{} {} {} {}",
+                    spec.key,
+                    friendly_option_name(&spec.key, indonesian),
+                    spec.group,
+                    spec.description
+                )
+                .to_lowercase()
+                .contains(&needle)
+        })
+        .cloned()
+        .collect();
+    let beginner_mode = needle.is_empty() && !show_all;
+    let goal = STUDIO_GOALS[bounded_index(goal_index, STUDIO_GOALS.len())];
+    let mut matching: Vec<ConfigOptionSpec> = if beginner_mode && goal == "paths" {
+        let keys: [&str; 3] = ["base-directory", "directory", "filename"];
+        all_matches
+            .iter()
+            .filter(|spec| keys.contains(&spec.key.as_str()))
+            .cloned()
+            .collect()
+    } else if beginner_mode && goal == "history" {
+        all_matches
+            .iter()
+            .filter(|spec| spec.key == "archive")
+            .cloned()
+            .collect()
+    } else if beginner_mode && goal == "network" {
+        let keys: [&str; 5] = ["retries", "timeout", "sleep", "sleep-request", "sleep-429"];
+        all_matches
+            .iter()
+            .filter(|spec| keys.contains(&spec.key.as_str()))
+            .cloned()
+            .collect()
+    } else if beginner_mode && goal == "content" {
+        all_matches
+            .iter()
+            .filter(|spec| {
+                spec.scope == "site" && STARTER_SITE_OPTIONS.contains(&spec.key.as_str())
+            })
+            .cloned()
+            .collect()
+    } else if beginner_mode {
+        let mut specific: Vec<ConfigOptionSpec> = all_matches
+            .iter()
+            .filter(|spec| {
+                spec.scope == "site"
+                    && (STARTER_SITE_OPTIONS.contains(&spec.key.as_str())
+                        || (spec.value_type == "boolean"
+                            && (spec.group == "Content" || spec.group == "Metadata")))
+            })
+            .cloned()
+            .collect();
+        specific.sort_by_key(|spec| {
+            STARTER_SITE_OPTIONS
+                .iter()
+                .position(|key| *key == spec.key)
+                .unwrap_or(STARTER_SITE_OPTIONS.len())
+        });
+        if specific.is_empty() {
+            specific = all_matches
+                .iter()
+                .filter(|spec| spec.scope == "site")
+                .take(4)
+                .cloned()
+                .collect();
+        }
+        let mut picked: Vec<ConfigOptionSpec> = specific.into_iter().take(8).collect();
+        picked.extend(
+            all_matches
+                .iter()
+                .filter(|spec| {
+                    spec.scope != "site" && STARTER_SHARED_OPTIONS.contains(&spec.key.as_str())
+                })
+                .cloned(),
+        );
+        picked
+    } else {
+        all_matches.clone()
+    };
+    // Beginner paths goal edits directory/filename through the guided
+    // path-rules editor (File Names & Folders tab), not generated cards.
+    if beginner_mode && goal == "paths" {
+        matching.retain(|spec| spec.key != "directory" && spec.key != "filename");
+    }
+    let hidden = all_matches.len().saturating_sub(matching.len());
+    (matching, hidden)
+}
+
+/// Editor control generated for one spec (Python card branches).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GeneratedControl {
+    BoolCheck,
+    ChoiceCombo,
+    Checklist,
+    Structured,
+    Text,
+}
+
+pub fn generated_control_kind(spec: &ConfigOptionSpec, current: &Value) -> GeneratedControl {
+    let all_string_choices =
+        !spec.choices.is_empty() && spec.choices.iter().all(|choice| choice.is_string());
+    if spec.value_type == "json"
+        && all_string_choices
+        && (spec.default.is_array() || spec.allowed_types.iter().any(|kind| kind == "list"))
+    {
+        return GeneratedControl::Checklist;
+    }
+    let boolean_choices = spec.choices.iter().all(|choice| choice.is_boolean());
+    if spec.value_type == "boolean"
+        && !spec.allowed_types.iter().any(|kind| kind == "list")
+        && (spec.choices.is_empty() || (boolean_choices && spec.choices.len() <= 2))
+    {
+        return GeneratedControl::BoolCheck;
+    }
+    if !spec.choices.is_empty()
+        && !spec.allowed_types.iter().any(|kind| kind == "list")
+        && !spec.allowed_types.iter().any(|kind| kind == "object")
+    {
+        return GeneratedControl::ChoiceCombo;
+    }
+    if !spec.sensitive
+        && (spec.value_type == "json"
+            || spec.allowed_types.iter().any(|kind| kind == "list")
+            || current.is_array()
+            || current.is_object())
+    {
+        return GeneratedControl::Structured;
+    }
+    GeneratedControl::Text
+}
+
+fn pending_raw_empty(kind: &PendingKind) -> bool {
+    match kind {
+        PendingKind::Raw(text) => text.trim().is_empty(),
+        PendingKind::Value(value) => value.is_null() || value.as_str().is_some_and(str::is_empty),
+        PendingKind::Structured(_) => false,
+    }
+}
+
+/// Parse every pending generated edit for `category` (Python
+/// `apply_generated_site_options` validation, without the draft
+/// merge).  Returns `(key, typed value)` pairs in key order.
+pub fn parse_generated_pending(
+    specs: &[ConfigOptionSpec],
+    pending: &BTreeMap<(String, String), GeneratedPending>,
+    category: &str,
+    indonesian: bool,
+) -> Result<Vec<(String, Value)>, String> {
+    let mut parsed_pairs = Vec::new();
+    for ((site, key), edit) in pending.iter() {
+        if site != category {
+            continue;
+        }
+        let Some(spec) = specs.iter().find(|spec| spec.key == *key) else {
+            continue;
+        };
+        let friendly = friendly_option_name(key, indonesian);
+        if spec.sensitive && (pending_raw_empty(&edit.kind) || !edit.ack) {
+            return Err(tr(
+                indonesian,
+                &format!("Enter {friendly} and confirm plain-text storage."),
+                &format!("Masukkan {friendly} dan konfirmasikan penyimpanan teks biasa."),
+            ));
+        }
+        let value = match &edit.kind {
+            PendingKind::Raw(text) => {
+                gdl_composer::parse_typed_config_value(text, &spec.value_type)
+                    .map_err(|error| format!("{friendly}: {error}"))?
+            }
+            PendingKind::Value(value) => value.clone(),
+            PendingKind::Structured(state) => state
+                .value()
+                .map_err(|error| format!("{friendly}: {error}"))?,
+        };
+        if gdl_config::contains_config_secrets(&value) && !edit.ack {
+            return Err(format!(
+                "{friendly}: {}",
+                tr(
+                    indonesian,
+                    "Confirm plain-text storage first.",
+                    "Konfirmasikan penyimpanannya dalam teks biasa."
+                )
+            ));
+        }
+        parsed_pairs.push((key.clone(), value));
+    }
+    Ok(parsed_pairs)
 }
 
 /// "Changes explained" summary (Python `describe_changes`).
@@ -902,26 +1468,13 @@ pub fn auth_method_help(method: &str, indonesian: bool) -> String {
 // Queue / config write helpers (pure parts)
 // ---------------------------------------------------------------------------
 
-/// Validate prepared links (Python `ensure_urls`, without the embedded
-/// guided Link Builder batch — stage 2). Extractor recognition uses the
-/// local URL-shape check in stage 1; full extractor matching is stage 2.
+/// Validate prepared links (Python `ensure_urls`). Extractor
+/// recognition uses the local URL-shape check only: the Rust crates
+/// have no gallery-dl extractor pattern catalog, so full extractor
+/// matching stays a noted deviation (W6-B3 keeps shape validation).
+/// The guided-builder merge lives in `collect_prepared_urls`.
 pub fn ensure_urls(text: &str, indonesian: bool) -> Result<Vec<String>, String> {
-    let mut validated: Vec<String> = Vec::new();
-    for (index, line) in text.lines().enumerate() {
-        if line.trim().is_empty() {
-            continue;
-        }
-        let target = gdl_links::validate_url_shape(line).map_err(|error| {
-            format!(
-                "{}{index}: {error}",
-                if indonesian { "Baris " } else { "Line " },
-                index = index + 1
-            )
-        })?;
-        if !validated.contains(&target) {
-            validated.push(target);
-        }
-    }
+    let validated = parse_url_lines(text, indonesian)?;
     if validated.is_empty() {
         return Err(tr(
             indonesian,
@@ -947,11 +1500,18 @@ pub fn queue_candidate(current: &str, lines: &[String]) -> Result<String, String
 }
 
 /// Whether adding to the queue must save defaults first (Python
-/// `requires_saved_config`).
+/// `requires_saved_config`, including studio/path draft overrides).
 pub fn requires_saved_config(vm: &ComposerViewModel) -> bool {
     vm.state.apply_to_config
         || !vm.state.secret_value.is_empty()
         || !vm.state.extra_auth_value.is_empty()
+        || !vm.studio_removals.is_empty()
+        || !vm.path_overrides.is_empty()
+        || !vm.path_removals.is_empty()
+        || vm
+            .studio_config
+            .as_object()
+            .is_some_and(|map| !map.is_empty())
 }
 
 /// Back up (when present) and atomically write a config JSON document.
@@ -1075,11 +1635,414 @@ pub fn oauth_argv(
 }
 
 // ---------------------------------------------------------------------------
+// Reference tab / archive / advanced studio (Python studio tabs)
+// ---------------------------------------------------------------------------
+
+/// Reference group filter prefixes (Python `reference_group` order).
+pub const REF_GROUP_PREFIXES: [&str; 7] = [
+    "",
+    "extractor.",
+    "downloader.",
+    "output.",
+    "postprocessor.",
+    "cache.",
+    "jinja.",
+];
+
+/// Typed-value combo kinds (Python reference/advanced type combos).
+pub const TYPED_KINDS: [&str; 6] = ["text", "boolean", "integer", "number", "json", "null"];
+
+pub fn typed_kind(index: i32) -> &'static str {
+    TYPED_KINDS[bounded_index(index, TYPED_KINDS.len())]
+}
+
+pub fn typed_kind_index(kind: &str) -> i32 {
+    TYPED_KINDS
+        .iter()
+        .position(|candidate| *candidate == kind)
+        .map_or(0, |index| index as i32)
+}
+
+/// Reference table rows `(raw path, label, section)` (Python
+/// `reload_reference`): friendly label or capitalized last segment,
+/// section = first two path segments.
+pub fn filter_documented_options(
+    options: &[Value],
+    prefix: &str,
+    needle: &str,
+    indonesian: bool,
+) -> Vec<(String, String, String)> {
+    let needle = needle.trim().to_lowercase();
+    options
+        .iter()
+        .filter_map(|entry| {
+            let raw = entry.get("path").and_then(Value::as_str).unwrap_or("");
+            if !raw.starts_with(prefix) {
+                return None;
+            }
+            let parts: Vec<&str> = raw.split('.').collect();
+            let last = parts.last().copied().unwrap_or(raw);
+            let haystack = format!(
+                "{raw} {} {}",
+                entry
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .unwrap_or(""),
+                friendly_option_name(last, indonesian)
+            )
+            .to_lowercase();
+            if !needle.is_empty() && !haystack.contains(&needle) {
+                return None;
+            }
+            let label = match last {
+                "base-directory" | "filename" | "archive" | "retries" | "timeout" | "include"
+                | "original" | "quality" | "videos" | "replies" | "comments" | "metadata"
+                | "tags" | "ugoira" | "pinned" | "previews" | "embeds" | "max-posts" | "limit"
+                | "compression" | "extension" | "files" | "keep-files" | "mode" | "enabled"
+                | "depth" | "filter" | "image-filter" | "filesize-min" | "filesize-max"
+                | "rate" | "proxy" | "chunk-size" | "postprocessors" | "headers" | "progress"
+                | "log" | "directory" | "event" | "command" | "commands" | "mtime" | "part"
+                | "verify" | "skip" | "cookies" | "cookies-update" | "username"
+                | "archive-pragma" | "path-restrict" | "path-replace" | "path-strip"
+                | "sleep-request" | "sleep-429" => friendly_option_name(last, indonesian),
+                _ => {
+                    let mut text = last.replace('-', " ");
+                    if let Some(first) = text.get_mut(0..1) {
+                        first.make_ascii_uppercase();
+                    }
+                    text
+                }
+            };
+            let section = parts.iter().take(2).copied().collect::<Vec<_>>().join(".");
+            Some((raw.to_owned(), label, section))
+        })
+        .collect()
+}
+
+/// Reference help text (Python `load_reference_editor`): description,
+/// default, optional example and notes.
+pub fn reference_help_text(entry: &Value, indonesian: bool) -> String {
+    let description = entry
+        .get("description")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let default_text = entry
+        .get("default_text")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let default_rendered = if default_text.is_empty() {
+        entry
+            .get("default")
+            .map(|value| value.to_string())
+            .unwrap_or_else(|| "null".to_owned())
+    } else {
+        default_text.to_owned()
+    };
+    let mut text = format!(
+        "{description}\n\n{}{default_rendered}",
+        tr(indonesian, "Default: ", "Bawaan: ")
+    );
+    if let Some(example) = entry.get("example").and_then(Value::as_str)
+        && !example.is_empty()
+    {
+        text.push_str(&format!(
+            "\n\n{}{example}",
+            tr(indonesian, "Example: ", "Contoh: ")
+        ));
+    }
+    if let Some(notes) = entry.get("notes").and_then(Value::as_str)
+        && !notes.is_empty()
+    {
+        text.push_str(&format!("\n\n{notes}"));
+    }
+    text
+}
+
+/// Stable map key for a config path (pending-draft keying).
+pub fn path_key(path: &gdl_config::ConfigPath) -> String {
+    path.iter()
+        .map(|part| match part {
+            gdl_config::ConfigPathPart::Key(key) => format!("k:{key}"),
+            gdl_config::ConfigPathPart::Index(index) => format!("i:{index}"),
+        })
+        .collect::<Vec<_>>()
+        .join("\u{1f}")
+}
+
+/// Insert or replace one path override (Python dict assignment).
+pub fn upsert_path_override(
+    overrides: &mut Vec<(gdl_config::ConfigPath, Value)>,
+    path: gdl_config::ConfigPath,
+    value: Value,
+) {
+    if let Some(existing) = overrides.iter_mut().find(|(p, _)| *p == path) {
+        existing.1 = value;
+    } else {
+        overrides.push((path, value));
+    }
+}
+
+/// Drop any override at `path`.
+pub fn remove_path_override(
+    overrides: &mut Vec<(gdl_config::ConfigPath, Value)>,
+    path: &gdl_config::ConfigPath,
+) {
+    overrides.retain(|(p, _)| p != path);
+}
+
+/// Postprocessor catalog search text (Python
+/// `open_postprocessor_catalog`).
+pub fn postprocessor_catalog_search(name: &str) -> String {
+    if name.is_empty() {
+        "postprocessor.".to_owned()
+    } else {
+        format!("postprocessor.{name}.")
+    }
+}
+
+/// Index of `wanted` in a combo value table, or 0 (Python
+/// `findData` + `max(0, ...)` pattern).
+pub fn find_value_index(values: &[usize], wanted: usize) -> i32 {
+    values
+        .iter()
+        .position(|value| *value == wanted)
+        .map_or(0, |index| index as i32)
+}
+
+/// `name` additions for a postprocessor reference edit (Python
+/// `reference_action_name`): empty when the existing action already
+/// resolves to `kind`, otherwise set the action's `name` field.
+pub fn ref_action_name_additions(
+    proposed: &Value,
+    path: &gdl_config::ConfigPath,
+    kind: &str,
+) -> Vec<(gdl_config::ConfigPath, Value)> {
+    if path.len() < 2 {
+        return Vec::new();
+    }
+    let empty = Map::new();
+    let root = proposed.as_object().unwrap_or(&empty);
+    let action_path: gdl_config::ConfigPath = path[..path.len() - 1].to_vec();
+    let (mut action, mut found) = gdl_config::config_path_value(root, &action_path, Value::Null);
+    if !found && matches!(path[path.len() - 2], gdl_config::ConfigPathPart::Index(0)) {
+        let items_path: gdl_config::ConfigPath = path[..path.len() - 2].to_vec();
+        let (items, items_found) = gdl_config::config_path_value(root, &items_path, Value::Null);
+        if items_found {
+            action = items;
+            found = true;
+        }
+    }
+    if found
+        && (action.is_object() || action.is_string())
+        && gdl_config::resolved_postprocessor_action(root, &action, None)
+            .get("name")
+            .and_then(Value::as_str)
+            == Some(kind)
+    {
+        return Vec::new();
+    }
+    let mut name_path = action_path;
+    name_path.push(gdl_config::ConfigPathPart::Key("name".to_owned()));
+    vec![(name_path, Value::String(kind.to_owned()))]
+}
+
+/// Advanced custom-option key shape
+/// (`[A-Za-z][A-Za-z0-9_.-]*`, Python `apply_advanced`).
+pub fn valid_advanced_key(key: &str) -> bool {
+    let mut chars = key.chars();
+    match chars.next() {
+        Some(first) if first.is_ascii_alphabetic() => {}
+        _ => return false,
+    }
+    chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+}
+
+/// Per-site archive draft pairs (Python `apply_archive` via
+/// `site_archive_options`).
+pub fn archive_draft_pairs(
+    path: &str,
+    duplicates: bool,
+    format: &str,
+) -> Result<Vec<(String, Value)>, String> {
+    let block = gdl_composer::site_archive_options(path, duplicates, format)?;
+    let mut pairs: Vec<(String, Value)> = block
+        .as_object()
+        .map(|map| map.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+        .unwrap_or_default();
+    pairs.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(pairs)
+}
+
+// ---------------------------------------------------------------------------
+// OAuth process helpers (Python `send_oauth_response` pure core)
+// ---------------------------------------------------------------------------
+
+/// What a Send-response click should do (Python branch on pixiv).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OAuthSend {
+    /// Write the code plus newline to the child's stdin.
+    PixivCode(String),
+    /// GET this validated localhost callback URL on a worker thread.
+    Callback(String),
+}
+
+/// Plan an OAuth Send (validation via `gdl_logic::oauth_flow`).
+pub fn oauth_send_plan(site: &str, response: &str, indonesian: bool) -> Result<OAuthSend, String> {
+    let value = response.trim();
+    if value.is_empty() {
+        return Err(tr(
+            indonesian,
+            "Enter the authorization response first.",
+            "Masukkan respons otorisasi terlebih dahulu.",
+        ));
+    }
+    if site.eq_ignore_ascii_case("pixiv") {
+        return Ok(OAuthSend::PixivCode(value.to_owned()));
+    }
+    Ok(OAuthSend::Callback(gdl_logic::local_oauth_callback_url(
+        site, value,
+    )?))
+}
+
+/// HTTP request text for the validated localhost callback URL.
+pub fn build_local_http_request(url: &str) -> Result<String, String> {
+    let rest = url.split_once("://").map(|(_, rest)| rest).unwrap_or(url);
+    let target = match rest.find('/') {
+        Some(index) => &rest[index..],
+        None => "/",
+    };
+    if target.contains(['\r', '\n', ' ']) {
+        return Err("Callback URL is invalid".to_owned());
+    }
+    Ok(format!(
+        "GET {target} HTTP/1.1\r\nHost: localhost:6414\r\nConnection: close\r\nAccept: */*\r\n\r\n"
+    ))
+}
+
+/// Classify an HTTP status line (200-299 delivered, else failed).
+pub fn parse_http_status_line(line: &str) -> Result<(), String> {
+    let code = line
+        .split_whitespace()
+        .nth(1)
+        .and_then(|part| part.parse::<u16>().ok());
+    match code {
+        Some(code) if (200..300).contains(&code) => Ok(()),
+        Some(code) => Err(format!("HTTP {code}")),
+        None => Err("Invalid HTTP response".to_owned()),
+    }
+}
+
+/// Blocking localhost GET (worker threads only; no proxy, like the
+/// Python `QNetworkAccessManager` with `NoProxy`).
+pub fn perform_local_callback_get(url: &str) -> Result<(), String> {
+    use std::net::TcpStream;
+    use std::time::Duration;
+    let request = build_local_http_request(url)?;
+    let mut stream = TcpStream::connect(("127.0.0.1", 6414u16))
+        .map_err(|error| gdl_core::redact_sensitive_text(&error.to_string()))?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|error| gdl_core::redact_sensitive_text(&error.to_string()))?;
+    let mut buffer = [0u8; 8192];
+    let read = stream
+        .read(&mut buffer)
+        .map_err(|error| gdl_core::redact_sensitive_text(&error.to_string()))?;
+    let text = String::from_utf8_lossy(&buffer[..read]);
+    let first_line = text.lines().next().unwrap_or("");
+    parse_http_status_line(first_line)
+}
+
+/// Read text from the OS clipboard (Python `paste_links`).
+pub fn read_clipboard_text() -> Result<String, String> {
+    let mut clipboard = arboard::Clipboard::new().map_err(|error| error.to_string())?;
+    clipboard.get_text().map_err(|error| error.to_string())
+}
+
+/// Copy text to the OS clipboard (Python `QApplication.clipboard`).
+pub fn copy_to_clipboard(text: &str) -> Result<(), String> {
+    let mut clipboard = arboard::Clipboard::new().map_err(|error| error.to_string())?;
+    clipboard
+        .set_text(text.to_owned())
+        .map_err(|error| error.to_string())
+}
+
+// ---------------------------------------------------------------------------
+// Guided Link Builder collection (Python `ensure_urls` guided part)
+// ---------------------------------------------------------------------------
+
+fn parse_url_lines(text: &str, indonesian: bool) -> Result<Vec<String>, String> {
+    let mut validated: Vec<String> = Vec::new();
+    for (index, line) in text.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let prefix = if indonesian { "Baris " } else { "Line " };
+        let target = gdl_links::validate_url_shape(line)
+            .map_err(|error| format!("{prefix}{}: {error}", index + 1))?;
+        if !validated.contains(&target) {
+            validated.push(target);
+        }
+    }
+    Ok(validated)
+}
+
+/// Merge guided-builder links after the prepared links, de-duplicated
+/// in encounter order (Python `append_built_links` semantics inside
+/// `ensure_urls`).
+pub fn merge_guided_links(validated: Vec<String>, guided: &[String]) -> Vec<String> {
+    let mut merged = validated;
+    for url in guided {
+        if !url.trim().is_empty() && !merged.contains(url) {
+            merged.push(url.clone());
+        }
+    }
+    merged
+}
+
+/// Prepared links plus guided links (URL-shape validation only; full
+/// extractor matching is unavailable in the Rust crates — noted
+/// deviation, see the module header).
+pub fn collect_prepared_urls(
+    text: &str,
+    guided: &[String],
+    indonesian: bool,
+) -> Result<Vec<String>, String> {
+    let merged = merge_guided_links(parse_url_lines(text, indonesian)?, guided);
+    if merged.is_empty() {
+        return Err(tr(
+            indonesian,
+            "Add at least one URL.",
+            "Tambahkan minimal satu URL.",
+        ));
+    }
+    Ok(merged)
+}
+
+/// Whether the guided builder currently holds active input (Python
+/// `ensure_urls` gate: batch text, or any visible field filled).
+pub fn guided_links_active(state: &crate::pages::link_builder::LinkBuilderState) -> bool {
+    if state.batch {
+        return !state.batch_text.trim().is_empty();
+    }
+    let field_count =
+        crate::pages::link_builder::field_specs(&state.site_key, &state.mode_key, false).len();
+    state
+        .fields
+        .iter()
+        .take(field_count.max(1))
+        .any(|field| !field.trim().is_empty())
+}
+
+// ---------------------------------------------------------------------------
 // Site Config Studio listing (stage 1: read-only rows)
 // ---------------------------------------------------------------------------
 
-/// Filter option specs for the studio list: starter subset unless
-/// searching/showing all (Python `site_form_specs` behaviour, simplified).
+/// Starter subset (stage-1 behaviour): shared starters plus site
+/// starters.  Kept for the structured-value tab's key list; the
+/// generated form itself uses [`goal_visible_specs`].
+#[allow(dead_code)]
 pub fn filter_studio_specs(
     specs: &[ConfigOptionSpec],
     search: &str,
@@ -1407,6 +2370,7 @@ pub fn init_config_value_editor(window: &AppWindow, app: &mut App) {
     };
     state.set_value(&fallback);
     sync_config_value(window, &state);
+    app.composer_stage2.config_value_mode = ConfigValueMode::Draft;
     app.editor_config_value = Some(state);
     app.editor_config_value_target = Some((site, key));
 }
@@ -1418,6 +2382,2138 @@ pub fn init_all_studio_editors(window: &AppWindow, app: &mut App) {
     init_path_rules_editor(window, app, "filename");
     init_content_filter_editor(window, app);
     init_config_value_editor(window, app);
+}
+
+// ---------------------------------------------------------------------------
+// Generated per-option form (Python `reload_site_options` cards)
+// ---------------------------------------------------------------------------
+
+fn value_truthy(value: &Value) -> bool {
+    match value {
+        Value::Bool(flag) => *flag,
+        Value::String(text) => gdl_core::safe_bool(Some(text), false),
+        Value::Number(number) => number.as_f64().is_some_and(|n| n != 0.0),
+        _ => false,
+    }
+}
+
+/// Choice-combo label for one typed choice value.
+fn choice_label(value: &Value, beginner: bool, indonesian: bool) -> String {
+    match value {
+        Value::Bool(flag) if beginner => tr(
+            indonesian,
+            if *flag { "Enabled" } else { "Disabled" },
+            if *flag { "Aktif" } else { "Nonaktif" },
+        )
+        .to_owned(),
+        Value::String(text) if beginner => {
+            let mut label = text.replace('-', " ");
+            if let Some(first) = label.get_mut(0..1) {
+                first.make_ascii_uppercase();
+            }
+            label
+        }
+        Value::Null => "null".to_owned(),
+        Value::Bool(flag) => flag.to_string(),
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// Proposed config as a map (editor input documents).
+fn proposed_map(window: &AppWindow, app: &App) -> Map<String, Value> {
+    let vm = view_model_from_window(window, app);
+    proposed_config(&vm)
+        .as_object()
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// Studio rows + status + Apply-button state (Python
+/// `update_site_options_status`).
+fn sync_generated_status(window: &AppWindow, app: &App) {
+    let props = global(window);
+    let category = studio_site(window);
+    if category.is_empty() {
+        return;
+    }
+    let indonesian = window.get_indonesian();
+    let vm = view_model_from_window(window, app);
+    let proposed = proposed_config(&vm);
+    let specs = site_form_specs(&category, &proposed, indonesian);
+    let (visible, hidden) = goal_visible_specs(
+        &specs,
+        props.get_studio_goal_index(),
+        &props.get_studio_search_text(),
+        props.get_studio_show_all(),
+        indonesian,
+    );
+    let pending_count = app
+        .composer_stage2
+        .generated_pending
+        .keys()
+        .filter(|(site, _)| site == &category)
+        .count();
+    let rows: Vec<crate::app::ComposerStudioRow> = visible
+        .iter()
+        .map(|spec| {
+            let (current, source, _explicit) = current_config_value(&category, spec, &proposed);
+            let current_text = if spec.sensitive && source != ConfigValueSource::BuiltInDefault {
+                "<hidden>".to_owned()
+            } else {
+                value_to_string(&current)
+            };
+            crate::app::ComposerStudioRow {
+                key: spec.key.clone().into(),
+                group: spec.group.clone().into(),
+                value_type: spec.value_type.clone().into(),
+                default_text: value_to_string(&spec.default).into(),
+                description: spec.description.clone().into(),
+                sensitive: spec.sensitive,
+                scope: spec.scope.clone().into(),
+                current_text: current_text.into(),
+                source_text: source.label(indonesian).into(),
+                pending: app
+                    .composer_stage2
+                    .generated_pending
+                    .contains_key(&(category.clone(), spec.key.clone())),
+            }
+        })
+        .collect();
+    let shown = rows.len();
+    props.set_studio_model(slint::ModelRc::new(slint::VecModel::from(rows)));
+    let hidden_part = if hidden > 0 {
+        tr(
+            indonesian,
+            &format!(" · {hidden} more under Show all settings"),
+            &format!(" · {hidden} lainnya di Tampilkan semua pengaturan"),
+        )
+    } else {
+        String::new()
+    };
+    props.set_studio_status_text(
+        format!(
+            "{category}: {}{hidden_part} · {}",
+            tr(
+                indonesian,
+                &format!("{shown} settings shown"),
+                &format!("{shown} pengaturan tampil")
+            ),
+            tr(
+                indonesian,
+                &format!("{pending_count} change(s) ready to apply."),
+                &format!("{pending_count} perubahan siap diterapkan.")
+            )
+        )
+        .into(),
+    );
+    props.set_studio_apply_enabled(pending_count > 0);
+    props.set_studio_apply_text(
+        tr(
+            indonesian,
+            &format!("Apply changes for {category} ({pending_count})"),
+            &format!("Terapkan perubahan untuk {category} ({pending_count})"),
+        )
+        .into(),
+    );
+}
+
+/// First visible generated-form key for the current studio site.
+fn first_visible_generated_key(window: &AppWindow, app: &App) -> String {
+    let props = global(window);
+    let category = studio_site(window);
+    let indonesian = window.get_indonesian();
+    let vm = view_model_from_window(window, app);
+    let proposed = proposed_config(&vm);
+    let specs = site_form_specs(&category, &proposed, indonesian);
+    let (visible, _) = goal_visible_specs(
+        &specs,
+        props.get_studio_goal_index(),
+        &props.get_studio_search_text(),
+        props.get_studio_show_all(),
+        indonesian,
+    );
+    visible
+        .first()
+        .map_or_else(String::new, |spec| spec.key.clone())
+}
+
+/// Reselect the detail option: keep the current key when still
+/// visible under the goal/search filter, else the first visible key.
+fn reselect_generated_visible(window: &AppWindow, app: &mut App) {
+    let props = global(window);
+    let selected = props.get_studio_selected_key().to_string();
+    let indonesian = window.get_indonesian();
+    let site = studio_site(window);
+    let specs = site_form_specs(&site, &Value::Object(proposed_map(window, app)), indonesian);
+    let (visible, _) = goal_visible_specs(
+        &specs,
+        props.get_studio_goal_index(),
+        &props.get_studio_search_text(),
+        props.get_studio_show_all(),
+        indonesian,
+    );
+    let target = if visible.iter().any(|spec| spec.key == selected) {
+        selected
+    } else {
+        visible
+            .first()
+            .map_or_else(String::new, |spec| spec.key.clone())
+    };
+    if !target.is_empty() {
+        select_generated_option(window, app, &target);
+    }
+}
+
+/// Host the structured editor for one generated spec with the given
+/// starting value (Python card `StructuredConfigEditor` setup).
+fn init_generated_structured(
+    window: &AppWindow,
+    app: &mut App,
+    site: &str,
+    spec: &ConfigOptionSpec,
+    pending_state: Option<crate::pages::editor_config_value::ConfigValueState>,
+    current: &Value,
+) {
+    use crate::pages::editor_config_value::{
+        ConfigValueConfigure, open_config_value_editor, sync_config_value,
+    };
+    if let Some(state) = pending_state {
+        sync_config_value(window, &state);
+        app.composer_stage2.config_value_mode = ConfigValueMode::Generated;
+        app.editor_config_value = Some(state);
+        app.editor_config_value_target = Some((site.to_owned(), spec.key.clone()));
+        return;
+    }
+    let indonesian = window.get_indonesian();
+    let mut types = spec.allowed_types.clone();
+    if types.is_empty() {
+        types = vec![
+            if spec.default.is_object() {
+                "object"
+            } else {
+                "list"
+            }
+            .to_owned(),
+        ];
+    }
+    let example = gdl_composer::config_example_value(&spec.example).or_else(|| {
+        if spec.key == "extension-map" {
+            Some(serde_json::json!({"jpeg": "jpg"}))
+        } else {
+            None
+        }
+    });
+    let hint_owned;
+    let hint: &str = if spec.key == "previews" && site != "instagram" {
+        &spec.description
+    } else if let Some(help) = starter_option_help(&spec.key, indonesian) {
+        hint_owned = help;
+        &hint_owned
+    } else {
+        &spec.description
+    };
+    let mut state = open_config_value_editor(window, indonesian);
+    state.configure(ConfigValueConfigure {
+        allowed_types: types.clone(),
+        string_items: spec.string_items
+            || spec.key == "archive-pragma"
+            || spec.key == "extension-map",
+        item_choices: if spec.choices.is_empty() {
+            spec.suggestions.clone()
+        } else {
+            spec.choices.clone()
+        },
+        hint,
+        example,
+        name_hint: if spec.key == "extension-map" {
+            "jpeg"
+        } else {
+            ""
+        },
+        value_hint: if spec.key == "extension-map" {
+            "jpg"
+        } else if spec.key == "archive-pragma" {
+            "journal_mode=WAL"
+        } else {
+            ""
+        },
+        allow_default_key: spec.key == "directory" || spec.key == "filename",
+    });
+    let base = if current.is_null() {
+        if types == ["object"] {
+            serde_json::json!({})
+        } else {
+            serde_json::json!([])
+        }
+    } else {
+        current.clone()
+    };
+    state.set_value(&base);
+    sync_config_value(window, &state);
+    app.composer_stage2.config_value_mode = ConfigValueMode::Generated;
+    app.editor_config_value = Some(state);
+    app.editor_config_value_target = Some((site.to_owned(), spec.key.clone()));
+}
+
+/// Load one generated-form option into the detail editor (Python card
+/// control construction for the selected spec).
+pub fn select_generated_option(window: &AppWindow, app: &mut App, key: &str) {
+    let props = global(window);
+    let category = studio_site(window);
+    let indonesian = window.get_indonesian();
+    let vm = view_model_from_window(window, app);
+    let proposed = proposed_config(&vm);
+    let specs = site_form_specs(&category, &proposed, indonesian);
+    let Some(spec) = specs.into_iter().find(|spec| spec.key == key) else {
+        props.set_studio_selected_key(String::new().into());
+        props.set_studio_detail_control(4);
+        props.set_studio_detail_text(String::new().into());
+        props.set_studio_detail_remove_enabled(false);
+        return;
+    };
+    let (current, source, explicit) = current_config_value(&category, &spec, &proposed);
+    let pending = app
+        .composer_stage2
+        .generated_pending
+        .get(&(category.clone(), spec.key.clone()))
+        .cloned();
+    props.set_studio_selected_key(spec.key.clone().into());
+    props.set_studio_detail_title(
+        format!(
+            "{}  ·  {}",
+            friendly_option_name(&spec.key, indonesian),
+            source.state_label(indonesian)
+        )
+        .into(),
+    );
+    let beginner = props.get_studio_search_text().trim().is_empty() && !props.get_studio_show_all();
+    let help = if spec.key == "previews" && category != "instagram" {
+        spec.description.clone()
+    } else {
+        starter_option_help(&spec.key, indonesian).unwrap_or_else(|| spec.description.clone())
+    };
+    props.set_studio_detail_help(help.into());
+    let control = generated_control_kind(&spec, &current);
+    props.set_studio_detail_control(match control {
+        GeneratedControl::BoolCheck => 0,
+        GeneratedControl::ChoiceCombo => 1,
+        GeneratedControl::Checklist => 2,
+        GeneratedControl::Structured => 3,
+        GeneratedControl::Text => 4,
+    });
+    props.set_studio_detail_sensitive(spec.sensitive);
+    let mut ack_visible = spec.sensitive;
+    match control {
+        GeneratedControl::BoolCheck => {
+            let flag = match &pending {
+                Some(GeneratedPending {
+                    kind: PendingKind::Value(value),
+                    ..
+                }) => value_truthy(value),
+                _ => value_truthy(&current),
+            };
+            props.set_studio_detail_bool(flag);
+        }
+        GeneratedControl::ChoiceCombo => {
+            let effective = match &pending {
+                Some(GeneratedPending {
+                    kind: PendingKind::Value(value),
+                    ..
+                }) => value.clone(),
+                _ => current.clone(),
+            };
+            let mut values = spec.choices.clone();
+            if !values.contains(&effective) {
+                values.insert(0, effective.clone());
+            }
+            let labels: Vec<slint::SharedString> = values
+                .iter()
+                .map(|value| choice_label(value, beginner, indonesian).into())
+                .collect();
+            let index = values
+                .iter()
+                .position(|value| *value == effective)
+                .unwrap_or(0);
+            app.composer_stage2.generated_choices = values;
+            props
+                .set_studio_detail_choice_model(slint::ModelRc::new(slint::VecModel::from(labels)));
+            props.set_studio_detail_choice_index(index as i32);
+        }
+        GeneratedControl::Checklist => {
+            let choice_strings: Vec<String> = spec
+                .choices
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect();
+            let selected: Vec<String> = match &pending {
+                Some(GeneratedPending {
+                    kind: PendingKind::Value(Value::Array(items)),
+                    ..
+                }) => items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect(),
+                _ => match &current {
+                    Value::String(text) if text == "all" => choice_strings.clone(),
+                    Value::String(text) => text
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned)
+                        .collect(),
+                    Value::Array(items) => items
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect(),
+                    _ => Vec::new(),
+                },
+            };
+            let mut values = choice_strings.clone();
+            for value in &selected {
+                if !values.contains(value) {
+                    values.push(value.clone());
+                }
+            }
+            let labels: Vec<slint::SharedString> = values
+                .iter()
+                .map(|value| {
+                    let label = if category == "instagram" && spec.key == "include" {
+                        instagram_include_name(value, indonesian)
+                    } else {
+                        None
+                    }
+                    .unwrap_or_else(|| {
+                        let mut text = value.replace('-', " ");
+                        if let Some(first) = text.get_mut(0..1) {
+                            first.make_ascii_uppercase();
+                        }
+                        text
+                    });
+                    label.into()
+                })
+                .collect();
+            let checked: Vec<bool> = values
+                .iter()
+                .map(|value| selected.contains(value))
+                .collect();
+            app.composer_stage2.checklist_values = values;
+            app.composer_stage2.checklist_checked = checked.clone();
+            props.set_studio_detail_checklist_model(slint::ModelRc::new(slint::VecModel::from(
+                labels,
+            )));
+            props.set_studio_detail_checklist_checked(slint::ModelRc::new(slint::VecModel::from(
+                checked,
+            )));
+        }
+        GeneratedControl::Structured => {
+            let pending_state = match &pending {
+                Some(GeneratedPending {
+                    kind: PendingKind::Structured(state),
+                    ..
+                }) => Some((**state).clone()),
+                _ => None,
+            };
+            if pending_state.is_none() && gdl_config::contains_config_secrets(&current) {
+                ack_visible = true;
+            }
+            init_generated_structured(window, app, &category, &spec, pending_state, &current);
+        }
+        GeneratedControl::Text => {
+            let text = match &pending {
+                Some(GeneratedPending {
+                    kind: PendingKind::Raw(raw),
+                    ..
+                }) => raw.clone(),
+                Some(GeneratedPending {
+                    kind: PendingKind::Value(value),
+                    ..
+                }) => value_to_string(value),
+                _ => {
+                    if spec.sensitive {
+                        String::new()
+                    } else {
+                        value_to_string(&current)
+                    }
+                }
+            };
+            props.set_studio_detail_text(text.into());
+            props.set_studio_detail_placeholder(
+                if spec.sensitive {
+                    tr(
+                        indonesian,
+                        "Enter replacement (stored value hidden)",
+                        "Masukkan pengganti (nilai lama tersembunyi)",
+                    )
+                } else {
+                    tr(indonesian, "Enter a value", "Masukkan nilai")
+                }
+                .into(),
+            );
+            props.set_studio_detail_browse_visible(
+                spec.key == "base-directory" || spec.key == "archive",
+            );
+        }
+    }
+    props.set_studio_detail_ack_visible(ack_visible);
+    props.set_studio_detail_ack(pending.as_ref().is_some_and(|edit| edit.ack));
+    props.set_studio_detail_remove_enabled(explicit || pending.is_some());
+}
+
+/// Record one detail-control edit as pending (Python `mark_change`).
+fn store_generated_pending(window: &AppWindow, app: &mut App, kind: PendingKind) {
+    let props = global(window);
+    let key = props.get_studio_selected_key().to_string();
+    if key.is_empty() {
+        return;
+    }
+    let site = studio_site(window);
+    let ack = props.get_studio_detail_ack();
+    app.composer_stage2
+        .generated_pending
+        .insert((site, key), GeneratedPending { kind, ack });
+    sync_generated_status(window, app);
+}
+
+/// Apply pending generated edits for one site into the studio draft
+/// (Python `apply_generated_site_options` success path).
+pub fn apply_generated_for_site(
+    window: &AppWindow,
+    app: &mut App,
+    category: &str,
+) -> Result<(), String> {
+    let indonesian = window.get_indonesian();
+    if app
+        .composer_stage2
+        .generated_pending
+        .keys()
+        .all(|(site, _)| site != category)
+    {
+        return Ok(());
+    }
+    let proposed = Value::Object(proposed_map(window, app));
+    let specs = site_form_specs(category, &proposed, indonesian);
+    let pairs = parse_generated_pending(
+        &specs,
+        &app.composer_stage2.generated_pending,
+        category,
+        indonesian,
+    )?;
+    for (key, value) in pairs {
+        set_draft_value(app, category, &key, Some(value));
+    }
+    app.composer_stage2
+        .generated_pending
+        .retain(|(site, _), _| site != category);
+    sync_generated_status(window, app);
+    let selected = global(window).get_studio_selected_key().to_string();
+    if !selected.is_empty() {
+        select_generated_option(window, app, &selected);
+    }
+    refresh_preview(window, app);
+    Ok(())
+}
+
+/// Remove/use-default for the selected generated option.
+fn remove_generated_option(window: &AppWindow, app: &mut App) {
+    let props = global(window);
+    let key = props.get_studio_selected_key().to_string();
+    if key.is_empty() {
+        return;
+    }
+    let site = studio_site(window);
+    app.composer_stage2
+        .generated_pending
+        .remove(&(site.clone(), key.clone()));
+    set_draft_value(app, &site, &key, None);
+    sync_generated_status(window, app);
+    select_generated_option(window, app, &key);
+    refresh_preview(window, app);
+}
+
+// ---------------------------------------------------------------------------
+// Reference tab (Python reference page + pending drafts)
+// ---------------------------------------------------------------------------
+
+fn ref_site_name(window: &AppWindow, app: &App) -> String {
+    let index = bounded_index(
+        global(window).get_ref_site_index(),
+        app.composer_stage2.ref_sites.len(),
+    );
+    app.composer_stage2
+        .ref_sites
+        .get(index)
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn ref_selected_raw(window: &AppWindow, app: &App) -> String {
+    let index = bounded_index(
+        global(window).get_ref_selected_index(),
+        app.composer_stage2.ref_raw_paths.len(),
+    );
+    app.composer_stage2
+        .ref_raw_paths
+        .get(index)
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn valid_page_type_key(key: &str) -> bool {
+    let mut chars = key.chars();
+    match chars.next() {
+        Some(first) if first.is_ascii_lowercase() => {}
+        _ => return false,
+    }
+    chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_'))
+}
+
+/// Rebuild the page-type combo (Python `refresh_page_types`).
+fn rebuild_ref_page_types(window: &AppWindow, app: &mut App, site: &str) {
+    let indonesian = window.get_indonesian();
+    let mut choices: BTreeSet<String> =
+        gdl_config::installed_page_types(site).into_iter().collect();
+    if !site.is_empty() {
+        let option_keys: BTreeSet<String> = config_option_definitions(site)
+            .into_iter()
+            .map(|spec| spec.key)
+            .collect();
+        let proposed = proposed_map(window, app);
+        if let Some(block) = proposed
+            .get("extractor")
+            .and_then(|extractor| extractor.get(site))
+            .and_then(Value::as_object)
+        {
+            for (key, value) in block {
+                if value.is_object() && !option_keys.contains(key) && valid_page_type_key(key) {
+                    choices.insert(key.clone());
+                }
+            }
+        }
+    }
+    let mut values = vec![String::new()];
+    let mut labels: Vec<slint::SharedString> =
+        vec![tr(indonesian, "Whole website", "Seluruh situs").into()];
+    for key in choices {
+        let mut label = key.replace('-', " ");
+        if let Some(first) = label.get_mut(0..1) {
+            first.make_ascii_uppercase();
+        }
+        labels.push(label.into());
+        values.push(key);
+    }
+    app.composer_stage2.ref_page_type_values = values;
+    let props = global(window);
+    props.set_ref_page_type_model(slint::ModelRc::new(slint::VecModel::from(labels)));
+    props.set_ref_page_type_index(0);
+}
+
+/// Reload reference rows + editor (Python `reload_reference`).
+pub fn reload_reference(window: &AppWindow, app: &mut App, reset_selection: bool) {
+    let props = global(window);
+    let prefix =
+        REF_GROUP_PREFIXES[bounded_index(props.get_ref_group_index(), REF_GROUP_PREFIXES.len())];
+    let options = gdl_composer::documented_config_options();
+    let rows = filter_documented_options(
+        &options,
+        prefix,
+        &props.get_ref_search_text(),
+        window.get_indonesian(),
+    );
+    let labels: Vec<slint::SharedString> = rows
+        .iter()
+        .map(|(_, label, section)| format!("{label} · {section}").into())
+        .collect();
+    app.composer_stage2.ref_raw_paths = rows.iter().map(|(raw, _, _)| raw.clone()).collect();
+    let index = if reset_selection {
+        0
+    } else {
+        bounded_index(props.get_ref_selected_index(), rows.len())
+    };
+    props.set_ref_model(slint::ModelRc::new(slint::VecModel::from(labels)));
+    props.set_ref_selected_index(index as i32);
+    load_reference_editor(window, app);
+}
+
+/// Open the full postprocessor catalog at one action (Python
+/// `open_postprocessor_catalog`): reference tab filtered to
+/// `postprocessor.<name>.` for the site and action index.
+pub fn open_postprocessor_catalog(
+    window: &AppWindow,
+    app: &mut App,
+    site: &str,
+    name: &str,
+    row: i32,
+) {
+    let props = global(window);
+    let group = REF_GROUP_PREFIXES
+        .iter()
+        .position(|prefix| *prefix == "postprocessor.")
+        .unwrap_or(0);
+    props.set_ref_group_index(group as i32);
+    props.set_ref_search_text(postprocessor_catalog_search(name).into());
+    let site_index = app
+        .composer_stage2
+        .ref_sites
+        .iter()
+        .position(|candidate| candidate == site)
+        .unwrap_or(0);
+    props.set_ref_site_index(site_index as i32);
+    reload_reference(window, app, true);
+    let pp = find_value_index(&app.composer_stage2.ref_pp_values, row.max(0) as usize);
+    props.set_ref_pp_index(pp);
+    load_reference_editor(window, app);
+    // Per-event action summary for this target (Python studio status).
+    {
+        let proposed = proposed_map(window, app);
+        if let Ok((actions, _)) =
+            crate::pages::editor_postprocessor::postprocessor_actions(&proposed, site)
+            && !actions.is_empty()
+        {
+            let grouped = crate::pages::editor_postprocessor::actions_by_event(&actions, &proposed);
+            if !grouped.is_empty() {
+                let line = grouped
+                    .iter()
+                    .map(|(event, titles)| format!("{event}: {}", titles.join(", ")))
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                let current = props.get_ref_status_text().to_string();
+                props.set_ref_status_text(format!("{current} · {line}").into());
+            }
+        }
+    }
+    props.set_studio_tab_index(5);
+}
+
+fn ref_path_dotted(path: &gdl_config::ConfigPath) -> String {
+    path.iter()
+        .map(path_part_text)
+        .collect::<Vec<_>>()
+        .join(".")
+}
+
+/// Load the selected documented option into the reference editor
+/// (Python `load_reference_editor`).
+pub fn load_reference_editor(window: &AppWindow, app: &mut App) {
+    let props = global(window);
+    let indonesian = window.get_indonesian();
+    let raw = ref_selected_raw(window, app);
+    let options = gdl_composer::documented_config_options();
+    let entry = options
+        .iter()
+        .find(|item| item.get("path").and_then(Value::as_str) == Some(raw.as_str()))
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({}));
+    let proposed = proposed_map(window, app);
+    let site_name = ref_site_name(window, app);
+    let is_postprocessor = raw.starts_with("postprocessor.");
+    let choose_site =
+        is_postprocessor || raw.starts_with("extractor.*.") || raw.starts_with("extractor.[");
+    props.set_ref_site_visible(choose_site);
+    let page_controls = raw.starts_with("extractor.*.") && !site_name.is_empty();
+    props.set_ref_subcategory_visible(page_controls);
+    props.set_ref_page_visible(page_controls);
+    props.set_ref_downloader_visible(raw.starts_with("downloader.*."));
+    props.set_ref_pp_visible(is_postprocessor);
+    if is_postprocessor {
+        rebuild_ref_postprocessors(window, app, &proposed, &site_name, &raw);
+    }
+    props.set_ref_help_text(reference_help_text(&entry, indonesian).into());
+
+    let pp_index = app
+        .composer_stage2
+        .ref_pp_values
+        .get(bounded_index(
+            props.get_ref_pp_index(),
+            app.composer_stage2.ref_pp_values.len(),
+        ))
+        .copied()
+        .unwrap_or(0);
+    let downloader = ["", "http", "ytdl"][bounded_index(props.get_ref_downloader_index(), 3)];
+    let subcategory = props.get_ref_subcategory_text().to_string();
+    let resolved =
+        gdl_config::resolve_config_path(&raw, &site_name, &subcategory, downloader, pp_index);
+    let Ok(path) = resolved else {
+        app.composer_stage2.ref_current_path = None;
+        app.composer_stage2.ref_status_base = tr(
+            indonesian,
+            "Choose a compatible website above for a setting shared by a family of websites.",
+            "Pilih situs yang sesuai di atas untuk pengaturan keluarga situs.",
+        );
+        props.set_ref_status_text(app.composer_stage2.ref_status_base.clone().into());
+        props.set_ref_can_edit(false);
+        props.set_ref_value_text(String::new().into());
+        props.set_ref_ack_visible(false);
+        props.set_ref_choice_visible(false);
+        props.set_ref_remove_enabled(false);
+        return;
+    };
+    props.set_ref_can_edit(true);
+    let default_value = entry.get("default").cloned().unwrap_or(Value::Null);
+    let (mut node, mut explicit) = gdl_config::config_path_value(&proposed, &path, default_value);
+    if is_postprocessor && !explicit {
+        let parent: gdl_config::ConfigPath = path[..path.len() - 1].to_vec();
+        let (mut action, mut found) =
+            gdl_config::config_path_value(&proposed, &parent, Value::Null);
+        if !found && matches!(path[path.len() - 2], gdl_config::ConfigPathPart::Index(0)) {
+            let items_path: gdl_config::ConfigPath = path[..path.len() - 2].to_vec();
+            let (items, items_found) =
+                gdl_config::config_path_value(&proposed, &items_path, Value::Null);
+            if items_found {
+                action = items;
+                found = true;
+            }
+        }
+        if found && (action.is_object() || action.is_string()) {
+            let last = path_part_text(path.last().expect("path has a last part"));
+            if let Some(value) =
+                gdl_config::resolved_postprocessor_action(&proposed, &action, None).get(&last)
+            {
+                node = value.clone();
+            }
+        }
+        explicit = false;
+    }
+    let entry_type = entry
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or("text")
+        .to_owned();
+    let mut type_index = typed_kind_index(&entry_type);
+    let actual_type = match &node {
+        Value::Bool(_) => Some("boolean"),
+        Value::Number(number) if number.is_i64() || number.is_u64() => Some("integer"),
+        Value::Number(_) => Some("number"),
+        Value::Array(_) | Value::Object(_) => Some("json"),
+        Value::String(_) => Some("text"),
+        Value::Null => None,
+    };
+    if let Some(kind) = actual_type {
+        type_index = typed_kind_index(kind);
+    }
+    let last_name = path.last().map(path_part_text).unwrap_or_default();
+    let pending = app
+        .composer_stage2
+        .reference_pending
+        .get(&path_key(&path))
+        .cloned();
+
+    // Structured editor configuration (Python `reference_structured.configure`).
+    {
+        use crate::pages::editor_config_value::{
+            ConfigValueConfigure, open_config_value_editor, sync_config_value,
+        };
+        let mut allowed: Vec<String> = entry
+            .get("allowed_types")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if allowed.is_empty() {
+            allowed = vec!["list".to_owned(), "object".to_owned()];
+        }
+        let string_items = entry
+            .get("string_items")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+            || last_name == "extension-map";
+        let mut item_choices: Vec<Value> = entry
+            .get("choices")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if item_choices.is_empty() {
+            item_choices = entry
+                .get("suggestions")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+        }
+        let example_text = entry.get("example").and_then(Value::as_str).unwrap_or("");
+        let example = gdl_composer::config_example_value(example_text).or_else(|| {
+            if last_name == "extension-map" {
+                Some(serde_json::json!({"jpeg": "jpg"}))
+            } else {
+                None
+            }
+        });
+        let hint = if last_name == "previews" {
+            entry
+                .get("description")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned()
+        } else {
+            starter_option_help(&last_name, indonesian).unwrap_or_else(|| {
+                entry
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned()
+            })
+        };
+        let pending_state: Option<crate::pages::editor_config_value::ConfigValueState> = pending
+            .as_ref()
+            .and_then(|pending| pending.structured.clone())
+            .map(|state| *state);
+        let mut state = match pending_state {
+            Some(state) => state,
+            None => {
+                let mut fresh = open_config_value_editor(window, indonesian);
+                fresh.configure(ConfigValueConfigure {
+                    allowed_types: allowed.clone(),
+                    string_items,
+                    item_choices,
+                    hint: &hint,
+                    example,
+                    name_hint: if last_name == "extension-map" {
+                        "jpeg"
+                    } else {
+                        ""
+                    },
+                    value_hint: if last_name == "extension-map" {
+                        "jpg"
+                    } else if last_name == "archive-pragma" {
+                        "journal_mode=WAL"
+                    } else {
+                        ""
+                    },
+                    allow_default_key: last_name == "directory" || last_name == "filename",
+                });
+                let declared = entry
+                    .get("declared_type")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let structured_value = if node.is_null() {
+                    if declared.contains("object") {
+                        serde_json::json!({})
+                    } else {
+                        serde_json::json!([])
+                    }
+                } else {
+                    node.clone()
+                };
+                fresh.set_value(&structured_value);
+                fresh
+            }
+        };
+        state.indonesian = indonesian;
+        sync_config_value(window, &state);
+        app.composer_stage2.config_value_mode = ConfigValueMode::Reference;
+        app.editor_config_value = Some(state);
+        app.editor_config_value_target = Some((site_name.clone(), last_name.clone()));
+    }
+
+    let sensitive = gdl_core::is_sensitive_option_key(&last_name);
+    let mut ack_visible = sensitive || typed_kind(type_index) == "json";
+    if let Some(pending) = &pending {
+        type_index = typed_kind_index(&pending.type_kind);
+        if sensitive || pending.type_kind == "json" {
+            ack_visible = true;
+        }
+    }
+    props.set_ref_type_index(type_index);
+    props.set_ref_value_password(sensitive);
+    props.set_ref_ack_visible(ack_visible);
+    props.set_ref_ack(pending.as_ref().is_some_and(|pending| pending.ack));
+    props.set_ref_value_placeholder(
+        if sensitive {
+            tr(
+                indonesian,
+                "Existing secret hidden; enter a replacement",
+                "Rahasia lama tersembunyi; masukkan pengganti",
+            )
+        } else {
+            tr(
+                indonesian,
+                "Typed value for selected path",
+                "Nilai sesuai tipe untuk path terpilih",
+            )
+        }
+        .into(),
+    );
+    let value_text = match &pending {
+        Some(pending) => pending.raw.clone(),
+        None if sensitive => String::new(),
+        None => match &node {
+            Value::Null => String::new(),
+            Value::Bool(flag) => flag.to_string(),
+            Value::Array(_) | Value::Object(_) => node.to_string(),
+            other => value_to_string(other),
+        },
+    };
+    props.set_ref_value_text(value_text.into());
+
+    let mut choices: Vec<Value> = entry
+        .get("choices")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if entry_type == "boolean" && choices.is_empty() {
+        choices = vec![Value::Bool(true), Value::Bool(false)];
+    }
+    let mut labels: Vec<slint::SharedString> = vec![
+        tr(
+            indonesian,
+            "Enter a custom value below",
+            "Masukkan nilai khusus di bawah",
+        )
+        .into(),
+    ];
+    for choice in &choices {
+        labels.push(choice_label(choice, false, indonesian).into());
+    }
+    let matching = if pending.is_some() {
+        0
+    } else {
+        choices
+            .iter()
+            .position(|choice| *choice == node)
+            .map_or(0, |index| index + 1)
+    };
+    app.composer_stage2.ref_choices = choices.clone();
+    props.set_ref_choice_model(slint::ModelRc::new(slint::VecModel::from(labels)));
+    props.set_ref_choice_index(matching as i32);
+    props.set_ref_choice_visible(!choices.is_empty() && !sensitive);
+
+    let status_base = format!(
+        "{} · {}",
+        ref_path_dotted(&path),
+        tr(
+            indonesian,
+            if explicit {
+                "Set in config"
+            } else {
+                "Manual default"
+            },
+            if explicit {
+                "Diatur dalam config"
+            } else {
+                "Default manual"
+            }
+        )
+    );
+    app.composer_stage2.ref_status_base = status_base.clone();
+    let status = if pending.is_some() {
+        format!(
+            "{status_base} · {}",
+            tr(indonesian, "Unsaved draft", "Draft belum disimpan")
+        )
+    } else {
+        status_base
+    };
+    props.set_ref_status_text(status.into());
+    props.set_ref_remove_enabled(explicit || pending.is_some());
+    app.composer_stage2.ref_current_path = Some(path);
+}
+
+/// Rebuild the postprocessor action combo (Python
+/// `load_reference_editor` postprocessor branch).
+fn rebuild_ref_postprocessors(
+    window: &AppWindow,
+    app: &mut App,
+    proposed: &Map<String, Value>,
+    site_name: &str,
+    raw: &str,
+) {
+    let indonesian = window.get_indonesian();
+    let mut base: gdl_config::ConfigPath =
+        vec![gdl_config::ConfigPathPart::Key("extractor".to_owned())];
+    if !site_name.is_empty() {
+        base.push(gdl_config::ConfigPathPart::Key(site_name.to_owned()));
+    }
+    base.push(gdl_config::ConfigPathPart::Key("postprocessors".to_owned()));
+    let (items_value, _) = gdl_config::config_path_value(proposed, &base, Value::Null);
+    let items: Vec<Value> = match &items_value {
+        Value::Array(items) => items.clone(),
+        Value::Object(_) | Value::String(_) => vec![items_value.clone()],
+        _ => Vec::new(),
+    };
+    let kind = raw.split('.').nth(1).unwrap_or("");
+    let previous = app
+        .composer_stage2
+        .ref_pp_values
+        .get(bounded_index(
+            global(window).get_ref_pp_index(),
+            app.composer_stage2.ref_pp_values.len(),
+        ))
+        .copied();
+    let mut values: Vec<usize> = Vec::new();
+    let mut labels: Vec<slint::SharedString> = Vec::new();
+    for (index, item) in items.iter().enumerate() {
+        if (item.is_object() || item.is_string())
+            && gdl_config::resolved_postprocessor_action(proposed, item, None)
+                .get("name")
+                .and_then(Value::as_str)
+                == Some(kind)
+        {
+            labels.push(format!("{kind} #{}", index + 1).into());
+            values.push(index);
+        }
+    }
+    labels.push(
+        tr(
+            indonesian,
+            &format!("New {kind} action"),
+            &format!("Tindakan {kind} baru"),
+        )
+        .into(),
+    );
+    values.push(items.len());
+    let selected = previous.map_or(0, |wanted| find_value_index(&values, wanted));
+    app.composer_stage2.ref_pp_values = values;
+    let props = global(window);
+    props.set_ref_pp_model(slint::ModelRc::new(slint::VecModel::from(labels)));
+    props.set_ref_pp_index(selected);
+}
+
+fn ref_pending_suffix(window: &AppWindow, app: &App) -> String {
+    let indonesian = window.get_indonesian();
+    let count = app.composer_stage2.reference_pending.len();
+    format!(
+        " · {}",
+        tr(
+            indonesian,
+            &format!("{count} unsaved edit(s); Save config saves all"),
+            &format!("{count} edit belum disimpan; Simpan config menyimpan semua")
+        )
+    )
+}
+
+/// Snapshot current reference-editor contents into pending drafts
+/// (Python `mark_reference_dirty`).
+pub fn mark_reference_dirty(window: &AppWindow, app: &mut App) {
+    let props = global(window);
+    let Some(path) = app.composer_stage2.ref_current_path.clone() else {
+        return;
+    };
+    let type_kind = typed_kind(props.get_ref_type_index()).to_owned();
+    let structured = (type_kind == "json")
+        .then(|| app.editor_config_value.clone())
+        .flatten()
+        .map(Box::new);
+    let pending = RefPending {
+        path: path.clone(),
+        document: ref_selected_raw(window, app),
+        site: ref_site_name(window, app),
+        subcategory: props.get_ref_subcategory_text().to_string(),
+        downloader: ["", "http", "ytdl"][bounded_index(props.get_ref_downloader_index(), 3)]
+            .to_owned(),
+        pp_index: app
+            .composer_stage2
+            .ref_pp_values
+            .get(bounded_index(
+                props.get_ref_pp_index(),
+                app.composer_stage2.ref_pp_values.len(),
+            ))
+            .copied()
+            .unwrap_or(0),
+        type_kind,
+        raw: props.get_ref_value_text().to_string(),
+        structured,
+        ack: props.get_ref_ack(),
+    };
+    reserve_ref_postprocessor_name(window, app, &pending);
+    let key = path_key(&path);
+    app.composer_stage2.reference_pending.insert(key, pending);
+    let suffix = ref_pending_suffix(window, app);
+    props.set_ref_remove_enabled(true);
+    props.set_ref_status_text(format!("{}{suffix}", app.composer_stage2.ref_status_base).into());
+}
+
+/// Structured-editor variant of `mark_reference_dirty`.
+fn mark_reference_dirty_structured(
+    window: &AppWindow,
+    app: &mut App,
+    state: &crate::pages::editor_config_value::ConfigValueState,
+) {
+    let props = global(window);
+    let Some(path) = app.composer_stage2.ref_current_path.clone() else {
+        return;
+    };
+    let pending = RefPending {
+        path: path.clone(),
+        document: ref_selected_raw(window, app),
+        site: ref_site_name(window, app),
+        subcategory: props.get_ref_subcategory_text().to_string(),
+        downloader: ["", "http", "ytdl"][bounded_index(props.get_ref_downloader_index(), 3)]
+            .to_owned(),
+        pp_index: app
+            .composer_stage2
+            .ref_pp_values
+            .get(bounded_index(
+                props.get_ref_pp_index(),
+                app.composer_stage2.ref_pp_values.len(),
+            ))
+            .copied()
+            .unwrap_or(0),
+        type_kind: typed_kind(props.get_ref_type_index()).to_owned(),
+        raw: state.snapshot().raw,
+        structured: Some(Box::new(state.clone())),
+        ack: props.get_ref_ack(),
+    };
+    reserve_ref_postprocessor_name(window, app, &pending);
+    let last = path.last().map(path_part_text).unwrap_or_default();
+    let secret = gdl_core::is_sensitive_option_key(&last)
+        || state
+            .value()
+            .is_ok_and(|value| gdl_config::contains_config_secrets(&value));
+    if secret {
+        props.set_ref_ack_visible(true);
+    }
+    let key = path_key(&path);
+    app.composer_stage2.reference_pending.insert(key, pending);
+    let suffix = ref_pending_suffix(window, app);
+    props.set_ref_remove_enabled(true);
+    props.set_ref_status_text(format!("{}{suffix}", app.composer_stage2.ref_status_base).into());
+}
+
+/// Reserve a postprocessor action `name` immediately (Python dirty
+/// marking reserves the new action's name).
+fn reserve_ref_postprocessor_name(window: &AppWindow, app: &mut App, pending: &RefPending) {
+    if !pending.document.starts_with("postprocessor.") {
+        return;
+    }
+    let kind = pending.document.split('.').nth(1).unwrap_or("");
+    let proposed = Value::Object(proposed_map(window, app));
+    for (path, value) in ref_action_name_additions(&proposed, &pending.path, kind) {
+        upsert_path_override(&mut app.composer_stage2.path_overrides, path, value);
+    }
+}
+
+fn parse_ref_pending_value(pending: &RefPending) -> Result<Value, String> {
+    if pending.type_kind == "json" {
+        match &pending.structured {
+            Some(state) => state.value(),
+            None => gdl_composer::parse_typed_config_value(&pending.raw, "json"),
+        }
+    } else {
+        gdl_composer::parse_typed_config_value(&pending.raw, &pending.type_kind)
+    }
+}
+
+/// Apply all pending reference edits (Python
+/// `apply_pending_reference_options`).
+pub fn apply_pending_reference(window: &AppWindow, app: &mut App) -> Result<(), String> {
+    if app.composer_stage2.reference_pending.is_empty() {
+        return Ok(());
+    }
+    let indonesian = window.get_indonesian();
+    let pendings: Vec<RefPending> = app
+        .composer_stage2
+        .reference_pending
+        .values()
+        .cloned()
+        .collect();
+    let mut root = proposed_map(window, app);
+    let mut additions: Vec<(gdl_config::ConfigPath, Value)> = Vec::new();
+    for pending in &pendings {
+        let dotted = ref_path_dotted(&pending.path);
+        let fail = |app: &mut App, error: String| -> String {
+            // Reposition the editor on the failing draft (Python).
+            global(window).set_ref_group_index(0);
+            global(window).set_ref_search_text(pending.document.clone().into());
+            if let Some(index) = app
+                .composer_stage2
+                .ref_sites
+                .iter()
+                .position(|site| site == &pending.site)
+            {
+                global(window).set_ref_site_index(index as i32);
+            }
+            global(window).set_ref_subcategory_text(pending.subcategory.clone().into());
+            global(window).set_ref_downloader_index(match pending.downloader.as_str() {
+                "http" => 1,
+                "ytdl" => 2,
+                _ => 0,
+            });
+            let pp = find_value_index(&app.composer_stage2.ref_pp_values, pending.pp_index);
+            global(window).set_ref_pp_index(pp);
+            global(window).set_studio_tab_index(5);
+            reload_reference(window, app, true);
+            format!("{dotted}: {error}")
+        };
+        let value = match parse_ref_pending_value(pending) {
+            Ok(value) => value,
+            Err(error) => return Err(fail(app, error)),
+        };
+        let last = pending.path.last().map(path_part_text).unwrap_or_default();
+        if (gdl_core::is_sensitive_option_key(&last) || gdl_config::contains_config_secrets(&value))
+            && !pending.ack
+        {
+            let error = tr(
+                indonesian,
+                "Confirm plain-text storage first.",
+                "Konfirmasikan penyimpanan teks biasa.",
+            );
+            return Err(fail(app, error));
+        }
+        let mut pending_additions = vec![(pending.path.clone(), value)];
+        if pending.document.starts_with("postprocessor.") {
+            let kind = pending.document.split('.').nth(1).unwrap_or("");
+            pending_additions.extend(ref_action_name_additions(
+                &Value::Object(root.clone()),
+                &pending.path,
+                kind,
+            ));
+        }
+        for (path, add_value) in &pending_additions {
+            match gdl_config::edit_config_path(&root, path, Some(add_value), false) {
+                Ok(next) => root = next,
+                Err(error) => return Err(fail(app, error)),
+            }
+            additions.push((path.clone(), add_value.clone()));
+        }
+    }
+    for (path, value) in additions {
+        upsert_path_override(&mut app.composer_stage2.path_overrides, path.clone(), value);
+        app.composer_stage2
+            .path_removals
+            .retain(|existing| existing != &path);
+    }
+    app.composer_stage2.reference_pending.clear();
+    load_reference_editor(window, app);
+    refresh_preview(window, app);
+    Ok(())
+}
+
+/// Apply the currently loaded reference value (Python
+/// `set_reference_option`).
+pub fn apply_reference_option(window: &AppWindow, app: &mut App) -> bool {
+    let props = global(window);
+    let indonesian = window.get_indonesian();
+    let Some(path) = app.composer_stage2.ref_current_path.clone() else {
+        return false;
+    };
+    let type_kind = typed_kind(props.get_ref_type_index());
+    let value = if type_kind == "json" {
+        match app.editor_config_value.clone() {
+            Some(state) => state.value(),
+            None => gdl_composer::parse_typed_config_value(&props.get_ref_value_text(), "json"),
+        }
+    } else {
+        gdl_composer::parse_typed_config_value(&props.get_ref_value_text(), type_kind)
+    };
+    let value = match value {
+        Ok(value) => value,
+        Err(error) => {
+            show_message_at(
+                window,
+                app,
+                &tr(indonesian, "Config path", "Path config"),
+                &error,
+            );
+            return false;
+        }
+    };
+    let last = path.last().map(path_part_text).unwrap_or_default();
+    if (gdl_core::is_sensitive_option_key(&last) || gdl_config::contains_config_secrets(&value))
+        && !props.get_ref_ack()
+    {
+        show_message_at(
+            window,
+            app,
+            &tr(indonesian, "Config path", "Path config"),
+            &tr(
+                indonesian,
+                "Confirm plain-text storage first.",
+                "Konfirmasikan penyimpanan teks biasa.",
+            ),
+        );
+        return false;
+    }
+    let mut additions = vec![(path.clone(), value)];
+    let raw = ref_selected_raw(window, app);
+    if raw.starts_with("postprocessor.") {
+        let kind = raw.split('.').nth(1).unwrap_or("");
+        let proposed = Value::Object(proposed_map(window, app));
+        additions.extend(ref_action_name_additions(&proposed, &path, kind));
+    }
+    // Validate against the proposed config first (Python discards the
+    // trial application but surfaces path errors).
+    let root = proposed_map(window, app);
+    let mut trial = root;
+    for (add_path, add_value) in &additions {
+        match gdl_config::edit_config_path(&trial, add_path, Some(add_value), false) {
+            Ok(next) => trial = next,
+            Err(error) => {
+                show_message_at(
+                    window,
+                    app,
+                    &tr(indonesian, "Config path", "Path config"),
+                    &error,
+                );
+                return false;
+            }
+        }
+    }
+    for (add_path, add_value) in additions {
+        upsert_path_override(
+            &mut app.composer_stage2.path_overrides,
+            add_path.clone(),
+            add_value,
+        );
+        app.composer_stage2
+            .path_removals
+            .retain(|existing| existing != &add_path);
+    }
+    app.composer_stage2
+        .reference_pending
+        .remove(&path_key(&path));
+    refresh_preview(window, app);
+    load_reference_editor(window, app);
+    true
+}
+
+/// Remove/use-default the loaded reference option.
+pub fn remove_reference_option(window: &AppWindow, app: &mut App) {
+    let Some(path) = app.composer_stage2.ref_current_path.clone() else {
+        return;
+    };
+    remove_path_override(&mut app.composer_stage2.path_overrides, &path);
+    app.composer_stage2
+        .reference_pending
+        .remove(&path_key(&path));
+    if !app.composer_stage2.path_removals.contains(&path) {
+        app.composer_stage2.path_removals.push(path);
+    }
+    refresh_preview(window, app);
+    load_reference_editor(window, app);
+}
+
+/// Apply generated + reference pendings (Python
+/// `apply_pending_site_options`).
+pub fn apply_all_pending(window: &AppWindow, app: &mut App) -> Result<(), String> {
+    apply_pending_reference(window, app)?;
+    let categories: Vec<String> = app
+        .composer_stage2
+        .generated_pending
+        .keys()
+        .map(|(site, _)| site.clone())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    for category in categories {
+        apply_generated_for_site(window, app, &category)?;
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Archive / advanced / review studio tabs
+// ---------------------------------------------------------------------------
+
+/// Load per-site archive fields (Python `load_archive`).
+pub fn sync_archive_fields(window: &AppWindow, app: &App) {
+    let props = global(window);
+    let site = props.get_arch_site_value().to_string();
+    let proposed = proposed_map(window, app);
+    let block = proposed
+        .get("extractor")
+        .and_then(|extractor| extractor.get(&site))
+        .and_then(Value::as_object);
+    let path_text = block
+        .and_then(|block| block.get("archive"))
+        .map(value_to_string)
+        .unwrap_or_default();
+    let format_text = block
+        .and_then(|block| block.get("archive-format"))
+        .map(value_to_string)
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(|| "{service}{user}{id}_{num}".to_owned());
+    let duplicates = block
+        .and_then(|block| block.get("duplicates"))
+        .is_some_and(value_truthy);
+    props.set_arch_path_text(path_text.into());
+    props.set_arch_format_text(format_text.into());
+    props.set_arch_duplicates(duplicates);
+}
+
+/// Apply per-site archive settings into the draft (Python
+/// `apply_archive`).
+pub fn apply_archive_settings(window: &AppWindow, app: &mut App) {
+    let props = global(window);
+    let indonesian = window.get_indonesian();
+    let site = props.get_arch_site_value().to_string();
+    if site.is_empty() || !site_catalog().contains(&site) {
+        show_message_at(
+            window,
+            app,
+            &tr(indonesian, "Archive settings", "Pengaturan archive"),
+            &tr(
+                indonesian,
+                "Choose an installed gallery-dl extractor from the list.",
+                "Pilih extractor gallery-dl terpasang dari daftar.",
+            ),
+        );
+        return;
+    }
+    match archive_draft_pairs(
+        &props.get_arch_path_text(),
+        props.get_arch_duplicates(),
+        &props.get_arch_format_text(),
+    ) {
+        Ok(pairs) => {
+            for (key, value) in pairs {
+                set_draft_value(app, &site, &key, Some(value));
+            }
+            refresh_preview(window, app);
+        }
+        Err(error) => show_message_at(
+            window,
+            app,
+            &tr(indonesian, "Archive settings", "Pengaturan archive"),
+            &error,
+        ),
+    }
+}
+
+/// Advanced-tab sensitive visibility (Python
+/// `update_advanced_visibility`).
+pub fn sync_advanced_visibility(window: &AppWindow) {
+    let props = global(window);
+    let key = props.get_adv_key_text().to_string();
+    props.set_adv_sensitive_visible(gdl_core::is_sensitive_option_key(&key));
+}
+
+/// Apply one typed advanced option (Python `apply_advanced`).
+pub fn apply_advanced_option(window: &AppWindow, app: &mut App) {
+    let props = global(window);
+    let indonesian = window.get_indonesian();
+    let title = tr(indonesian, "Advanced option", "Opsi lanjutan");
+    let site = props.get_adv_site_value().to_string().trim().to_lowercase();
+    if site.is_empty() || !site_catalog().contains(&site) {
+        show_message_at(
+            window,
+            app,
+            &title,
+            &tr(
+                indonesian,
+                "Choose an installed gallery-dl extractor from the list.",
+                "Pilih extractor gallery-dl terpasang dari daftar.",
+            ),
+        );
+        return;
+    }
+    let key = props.get_adv_key_text().to_string();
+    let key = key.trim();
+    if !valid_advanced_key(key) {
+        show_message_at(
+            window,
+            app,
+            &title,
+            &tr(
+                indonesian,
+                "Enter a valid option key.",
+                "Masukkan nama opsi yang valid.",
+            ),
+        );
+        return;
+    }
+    if gdl_core::is_sensitive_option_key(key) && !props.get_adv_ack() {
+        show_message_at(
+            window,
+            app,
+            &title,
+            &tr(
+                indonesian,
+                "Confirm plain-text storage for this sensitive option.",
+                "Konfirmasikan penyimpanan teks biasa untuk opsi sensitif ini.",
+            ),
+        );
+        return;
+    }
+    match gdl_composer::parse_typed_config_value(
+        &props.get_adv_value_text(),
+        typed_kind(props.get_adv_type_index()),
+    ) {
+        Ok(value) => {
+            set_draft_value(app, &site, key, Some(value));
+            props.set_adv_value_text(String::new().into());
+            refresh_preview(window, app);
+        }
+        Err(error) => show_message_at(window, app, &title, &error),
+    }
+}
+
+/// Review tab texts (Python `update_studio_preview`).
+pub fn sync_studio_review(window: &AppWindow, app: &App) {
+    let props = global(window);
+    let indonesian = window.get_indonesian();
+    let vm = view_model_from_window(window, app);
+    let proposed = proposed_config(&vm);
+    let safe = redact_auth_config(&proposed, &[]);
+    props.set_studio_review_text(
+        serde_json::to_string_pretty(&safe)
+            .unwrap_or_else(|_| "{}".to_owned())
+            .into(),
+    );
+    props.set_studio_summary_text(describe_changes(&vm.existing, &proposed, indonesian).into());
+}
+
+/// Discard every studio draft change (Python `discard_draft`).
+pub fn discard_studio_draft(window: &AppWindow, app: &mut App) {
+    app.composer_studio_config = serde_json::json!({});
+    app.composer_studio_removals = Vec::new();
+    app.composer_stage2.generated_pending.clear();
+    app.composer_stage2.reference_pending.clear();
+    app.composer_stage2.path_overrides = Vec::new();
+    app.composer_stage2.path_removals = Vec::new();
+    init_all_studio_editors(window, app);
+    sync_generated_status(window, app);
+    let first = first_visible_generated_key(window, app);
+    if !first.is_empty() {
+        select_generated_option(window, app, &first);
+    }
+    reload_reference(window, app, false);
+    sync_archive_fields(window, app);
+    sync_studio_review(window, app);
+    refresh_preview(window, app);
+}
+
+// ---------------------------------------------------------------------------
+// OAuth process (Python `oauth_process`): start/stop/send on a real
+// child process; output readers and the exit waiter run on worker
+// threads and only post text to the event loop.  No shell is used:
+// the argv built by `oauth_argv` runs via `Command::new(..).args(..)`.
+// ---------------------------------------------------------------------------
+
+fn oauth_selected_site(window: &AppWindow) -> &'static str {
+    OAUTH_SITE_CHOICES[bounded_index(
+        global(window).get_oauth_site_index(),
+        OAUTH_SITE_CHOICES.len(),
+    )]
+}
+
+/// Guidance/placeholder/send-button sync (Python
+/// `sync_auth_site_from_oauth`).
+fn sync_oauth_props(window: &AppWindow, app: &App) {
+    let props = global(window);
+    let indonesian = window.get_indonesian();
+    let site = oauth_selected_site(window);
+    props.set_oauth_running(app.composer_stage2.oauth.is_some());
+    if let Ok(guidance) = gdl_logic::oauth_flow_guidance(site) {
+        props.set_oauth_guidance_text(guidance.into());
+    }
+    let pixiv = site == "pixiv";
+    props.set_oauth_send_text(
+        tr(
+            indonesian,
+            if pixiv {
+                "Send Pixiv code"
+            } else {
+                "Send callback URL"
+            },
+            if pixiv {
+                "Kirim code Pixiv"
+            } else {
+                "Kirim URL callback"
+            },
+        )
+        .into(),
+    );
+    props.set_oauth_response_placeholder(
+        tr(
+            indonesian,
+            if pixiv {
+                "Pixiv code or callback URL"
+            } else {
+                "Full HTTPS redirect or localhost:6414 URL"
+            },
+            if pixiv {
+                "Code Pixiv atau URL callback"
+            } else {
+                "URL redirect HTTPS atau localhost:6414 lengkap"
+            },
+        )
+        .into(),
+    );
+}
+
+fn append_oauth_status(window: &AppWindow, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    let props = global(window);
+    let current = props.get_oauth_status_text().to_string();
+    props.set_oauth_status_text(format!("{current}{text}").into());
+}
+
+/// Stop the OAuth child if running (Python `stop_oauth`/`cleanup_oauth`;
+/// std `Child::kill` replaces terminate-then-kill).
+fn stop_oauth_process(app: &mut App) {
+    if let Some(oauth) = app.composer_stage2.oauth.take()
+        && let Ok(mut child) = oauth.process.lock()
+    {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+/// Spawn one output-reader thread posting redacted chunks to the UI.
+fn spawn_oauth_reader<R>(mut reader: R, weak: slint::Weak<AppWindow>)
+where
+    R: Read + Send + 'static,
+{
+    std::thread::spawn(move || {
+        let mut redactor = gdl_core::OAuthOutputRedactor::new();
+        let mut buffer = [0u8; 4096];
+        loop {
+            match reader.read(&mut buffer) {
+                Ok(0) | Err(_) => break,
+                Ok(read) => {
+                    let text = String::from_utf8_lossy(&buffer[..read]).into_owned();
+                    let shown = redactor.feed(&text);
+                    if !shown.is_empty()
+                        && let Some(window) = weak.upgrade()
+                    {
+                        append_oauth_status(&window, &shown);
+                    }
+                }
+            }
+        }
+        let tail = redactor.finish();
+        if !tail.is_empty()
+            && let Some(window) = weak.upgrade()
+        {
+            append_oauth_status(&window, &tail);
+        }
+    });
+}
+
+/// Start the OAuth helper (Python `start_oauth`).
+pub fn start_oauth(window: &AppWindow, app_arc: &Arc<Mutex<App>>) {
+    let Ok(mut app) = app_arc.lock() else {
+        return;
+    };
+    if app.composer_stage2.oauth.is_some() {
+        return;
+    }
+    let indonesian = window.get_indonesian();
+    let props = global(window);
+    let site = oauth_selected_site(window);
+    let instance = props.get_oauth_instance_text().to_string();
+    let argv = match oauth_argv(
+        &app.controller.gdl_cmd,
+        app.controller.config_path.as_deref(),
+        site,
+        &instance,
+    ) {
+        Ok(argv) => argv,
+        Err(error) => {
+            app.controller.append_log(&format!("[OAuth] {error}"));
+            show_message_at(window, &mut app, "OAuth", &error);
+            return;
+        }
+    };
+    let guidance = match gdl_logic::oauth_flow_guidance(site) {
+        Ok(guidance) => guidance,
+        Err(error) => {
+            show_message_at(window, &mut app, "OAuth", &error);
+            return;
+        }
+    };
+    let Some((program, args)) = argv.split_first() else {
+        show_message_at(window, &mut app, "OAuth", "Empty OAuth command.");
+        return;
+    };
+    let spawned = Command::new(program)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn();
+    let mut child = match spawned {
+        Ok(child) => child,
+        Err(error) => {
+            let message = gdl_core::redact_sensitive_text(&error.to_string());
+            props.set_oauth_status_text(
+                format!(
+                    "{}{message}",
+                    tr(
+                        indonesian,
+                        "Could not start OAuth: ",
+                        "Tidak dapat memulai OAuth: "
+                    )
+                )
+                .into(),
+            );
+            return;
+        }
+    };
+    let stdin = child.stdin.take();
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let process = Arc::new(Mutex::new(child));
+    app.composer_stage2.oauth = Some(OAuthChild {
+        process: Arc::clone(&process),
+        stdin: Arc::new(Mutex::new(stdin)),
+        site: site.to_owned(),
+    });
+    props.set_oauth_status_text(
+        format!(
+            "{}{guidance}\n",
+            tr(
+                indonesian,
+                "Starting official gallery-dl OAuth flow...\nYour browser should open. Complete authorization there and return here.\n\n",
+                "Memulai alur OAuth resmi gallery-dl...\nBrowser akan terbuka. Selesaikan otorisasi di sana lalu kembali ke sini.\n\n"
+            )
+        )
+        .into(),
+    );
+    sync_oauth_props(window, &app);
+    let weak = window.as_weak();
+    if let Some(reader) = stdout {
+        spawn_oauth_reader(reader, weak.clone());
+    }
+    if let Some(reader) = stderr {
+        spawn_oauth_reader(reader, weak.clone());
+    }
+    // Exit waiter: polls `try_wait` off the GUI thread, then posts the
+    // finished line and re-enables the controls (Python
+    // `oauth_finished`).
+    let waited = Arc::clone(&process);
+    let done_app = Arc::clone(app_arc);
+    let waited_site = site.to_owned();
+    std::thread::spawn(move || {
+        let code = loop {
+            let status = {
+                let Ok(mut child) = waited.lock() else {
+                    break -1;
+                };
+                child.try_wait()
+            };
+            match status {
+                Ok(Some(status)) => break status.code().unwrap_or(-1),
+                Ok(None) => std::thread::sleep(std::time::Duration::from_millis(120)),
+                Err(_) => break -1,
+            }
+        };
+        let _post = slint::invoke_from_event_loop(move || {
+            if let Some(window) = weak.upgrade() {
+                let indonesian = window.get_indonesian();
+                append_oauth_status(
+                    &window,
+                    &format!(
+                        "\n{}",
+                        tr(
+                            indonesian,
+                            &format!(
+                                "OAuth process finished with exit code {code}. If authorization succeeded, test the site with Simulate only."
+                            ),
+                            &format!(
+                                "Proses OAuth selesai dengan kode {code}. Jika otorisasi berhasil, uji situs memakai Hanya simulasi."
+                            ),
+                        )
+                    ),
+                );
+                if let Ok(mut app) = done_app.lock() {
+                    let ours = app
+                        .composer_stage2
+                        .oauth
+                        .as_ref()
+                        .is_some_and(|oauth| oauth.site == waited_site);
+                    if ours {
+                        app.composer_stage2.oauth = None;
+                    }
+                    sync_oauth_props(&window, &app);
+                }
+            }
+        });
+    });
+    refresh_preview(window, &mut app);
+}
+
+/// Send the authorization response (Python `send_oauth_response`).
+pub fn send_oauth_response(window: &AppWindow, app_arc: &Arc<Mutex<App>>) {
+    let indonesian = window.get_indonesian();
+    let props = global(window);
+    let response = props.get_oauth_response_text().to_string();
+    if response.trim().is_empty() {
+        return;
+    }
+    let (site, stdin_handle) = {
+        let Ok(app) = app_arc.lock() else {
+            return;
+        };
+        match &app.composer_stage2.oauth {
+            Some(oauth) => (oauth.site.clone(), Arc::clone(&oauth.stdin)),
+            None => return,
+        }
+    };
+    match oauth_send_plan(&site, &response, indonesian) {
+        Ok(OAuthSend::PixivCode(code)) => {
+            let written = match stdin_handle.lock() {
+                Ok(mut stdin) => match stdin.as_mut() {
+                    Some(writer) => writer
+                        .write_all(format!("{code}\n").as_bytes())
+                        .and_then(|()| writer.flush())
+                        .map_err(|error| gdl_core::redact_sensitive_text(&error.to_string())),
+                    None => Err("OAuth stdin unavailable".to_owned()),
+                },
+                Err(_) => Err("OAuth stdin unavailable".to_owned()),
+            };
+            match written {
+                Ok(()) => {
+                    props.set_oauth_response_text(String::new().into());
+                    append_oauth_status(
+                        window,
+                        &format!(
+                            "{}\n",
+                            tr(
+                                indonesian,
+                                "Pixiv code sent to gallery-dl.",
+                                "Code Pixiv dikirim ke gallery-dl."
+                            )
+                        ),
+                    );
+                }
+                Err(error) => append_oauth_status(window, &format!("{error}\n")),
+            }
+        }
+        Ok(OAuthSend::Callback(url)) => {
+            props.set_oauth_response_text(String::new().into());
+            spawn_and_post(
+                window,
+                app_arc,
+                move || perform_local_callback_get(&url),
+                |window, _app, result| {
+                    let indonesian = window.get_indonesian();
+                    let line = match result {
+                        Ok(()) => tr(
+                            indonesian,
+                            "Local callback delivered to gallery-dl.",
+                            "Callback lokal dikirim ke gallery-dl.",
+                        ),
+                        Err(_) => tr(
+                            indonesian,
+                            "Local callback failed; check that OAuth is still waiting.",
+                            "Callback lokal gagal; periksa apakah OAuth masih menunggu.",
+                        ),
+                    };
+                    append_oauth_status(window, &format!("{line}\n"));
+                },
+            );
+        }
+        Err(error) => append_oauth_status(window, &format!("{error}\n")),
+    }
+}
+
+/// Copy the OAuth command (Python `copy_oauth_command`).
+pub fn copy_oauth_command(window: &AppWindow, app_arc: &Arc<Mutex<App>>) {
+    let Ok(mut app) = app_arc.lock() else {
+        return;
+    };
+    let indonesian = window.get_indonesian();
+    let site = oauth_selected_site(window);
+    let instance = global(window).get_oauth_instance_text().to_string();
+    match oauth_argv(
+        &app.controller.gdl_cmd,
+        app.controller.config_path.as_deref(),
+        site,
+        &instance,
+    ) {
+        Ok(argv) => {
+            let command = argv
+                .iter()
+                .map(|part| gdl_core::quote_arg_for_preview(part))
+                .collect::<Vec<_>>()
+                .join(" ");
+            match copy_to_clipboard(&command) {
+                Ok(()) => show_message_at(
+                    window,
+                    &mut app,
+                    "OAuth",
+                    &tr(
+                        indonesian,
+                        "OAuth command copied.",
+                        "Command OAuth disalin.",
+                    ),
+                ),
+                Err(error) => show_message_at(
+                    window,
+                    &mut app,
+                    "OAuth",
+                    &format!(
+                        "{}\n\n{command}",
+                        tr(
+                            indonesian,
+                            &format!("Clipboard unavailable ({error}). Command:"),
+                            &format!("Clipboard tidak tersedia ({error}). Command:")
+                        )
+                    ),
+                ),
+            }
+        }
+        Err(error) => show_message_at(window, &mut app, "OAuth", &error),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Guided Link Builder embed (Python `LinkBuilder` in the job card).
+// Shares `App::link_builder` with the standalone dialog; drafts are
+// kept per (site, mode) by `pages::link_builder`.
+// ---------------------------------------------------------------------------
+
+/// Pull embedded-builder props into the shared state (storing the
+/// previous draft first, like the standalone pull).
+fn pull_embedded_link_builder(window: &AppWindow, app: &mut App) {
+    crate::pages::link_builder::store_draft(&mut app.link_builder);
+    let props = global(window);
+    let indonesian = window.get_indonesian();
+    let sites = crate::pages::link_builder::site_options(indonesian);
+    let site_index = bounded_index(props.get_lb_site_index(), sites.len());
+    app.link_builder.site_key = sites
+        .get(site_index)
+        .map_or_else(String::new, |(key, _)| key.clone());
+    let modes = crate::pages::link_builder::mode_options(&app.link_builder.site_key, indonesian);
+    let mode_index = bounded_index(props.get_lb_mode_index(), modes.len());
+    app.link_builder.mode_key = modes
+        .get(mode_index)
+        .map_or_else(|| "url".to_owned(), |(key, _)| key.clone());
+    app.link_builder.fields = [
+        props.get_lb_field1_text().to_string(),
+        props.get_lb_field2_text().to_string(),
+        props.get_lb_field3_text().to_string(),
+    ];
+    app.link_builder.batch = props.get_lb_batch();
+    app.link_builder.batch_text = props.get_lb_batch_text().to_string();
+    crate::pages::link_builder::store_draft(&mut app.link_builder);
+}
+
+/// Push shared state into the embedded-builder props (syncing the
+/// recipe preview first).
+fn push_embedded_link_builder(window: &AppWindow, app: &mut App) {
+    let indonesian = window.get_indonesian();
+    crate::pages::link_builder::sync_state(&mut app.link_builder, indonesian);
+    let props = global(window);
+    let sites = crate::pages::link_builder::site_options(indonesian);
+    let site_labels: Vec<slint::SharedString> = sites
+        .iter()
+        .map(|(_, label)| label.clone().into())
+        .collect();
+    let site_index = sites
+        .iter()
+        .position(|(key, _)| key == &app.link_builder.site_key)
+        .unwrap_or(0);
+    props.set_lb_site_model(slint::ModelRc::new(slint::VecModel::from(site_labels)));
+    props.set_lb_site_index(site_index as i32);
+    let modes = crate::pages::link_builder::mode_options(&app.link_builder.site_key, indonesian);
+    let mode_labels: Vec<slint::SharedString> = modes
+        .iter()
+        .map(|(_, label)| label.clone().into())
+        .collect();
+    let mode_index = modes
+        .iter()
+        .position(|(key, _)| key == &app.link_builder.mode_key)
+        .unwrap_or(0);
+    props.set_lb_mode_model(slint::ModelRc::new(slint::VecModel::from(mode_labels)));
+    props.set_lb_mode_index(mode_index as i32);
+    let specs = crate::pages::link_builder::field_specs(
+        &app.link_builder.site_key,
+        &app.link_builder.mode_key,
+        indonesian,
+    );
+    let set_field = |which: usize, props: &ComposerProps<'_>, app: &App| {
+        let label: slint::SharedString = specs
+            .get(which)
+            .map(|spec| spec.0.clone().into())
+            .unwrap_or_default();
+        let placeholder: slint::SharedString = specs
+            .get(which)
+            .map(|spec| spec.1.clone().into())
+            .unwrap_or_default();
+        let visible = specs.len() > which;
+        let text: slint::SharedString = app.link_builder.fields[which].clone().into();
+        match which {
+            0 => {
+                props.set_lb_field1_label(label);
+                props.set_lb_field1_placeholder(placeholder);
+                props.set_lb_field1_text(text);
+            }
+            1 => {
+                props.set_lb_field2_label(label);
+                props.set_lb_field2_placeholder(placeholder);
+                props.set_lb_field2_visible(visible);
+                props.set_lb_field2_text(text);
+            }
+            _ => {
+                props.set_lb_field3_label(label);
+                props.set_lb_field3_placeholder(placeholder);
+                props.set_lb_field3_visible(visible);
+                props.set_lb_field3_text(text);
+            }
+        }
+    };
+    set_field(0, &props, app);
+    set_field(1, &props, app);
+    set_field(2, &props, app);
+    props.set_lb_batch(app.link_builder.batch);
+    props.set_lb_batch_text(app.link_builder.batch_text.clone().into());
+    props.set_lb_preview_text(app.link_builder.preview.clone().into());
+    props.set_lb_note_text(app.link_builder.note.clone().into());
+    props.set_lb_help_text(
+        crate::pages::link_builder::help_text(
+            &app.link_builder.site_key,
+            &app.link_builder.mode_key,
+            indonesian,
+        )
+        .into(),
+    );
+    let has_links = !app.link_builder.preview.trim().is_empty()
+        && !app.link_builder.note.contains("Fill")
+        && !app.link_builder.note.contains("Isi kolom")
+        && !app.link_builder.note.contains("Line ")
+        && !app.link_builder.note.contains("Baris ");
+    props.set_lb_can_add(has_links);
+}
+
+/// Generated guided links from the shared state (Python
+/// `generated_links`); empty when no guided input is active.
+fn guided_links_for_queue(window: &AppWindow, app: &mut App) -> Result<Vec<String>, String> {
+    pull_embedded_link_builder(window, app);
+    if !guided_links_active(&app.link_builder) {
+        return Ok(Vec::new());
+    }
+    let state = &app.link_builder;
+    crate::pages::link_builder::build_links(
+        &state.site_key,
+        &state.mode_key,
+        &state.fields,
+        &state.batch_text,
+        state.batch,
+        window.get_indonesian(),
+    )
+}
+
+/// Prepared URLs merged with guided links (Python `ensure_urls`
+/// guided branch).  Rewrites the prepared-links text like Python.
+fn prepared_urls_with_guided(
+    window: &AppWindow,
+    app: &mut App,
+    config_only: bool,
+    indonesian: bool,
+) -> Result<Vec<String>, String> {
+    let text = global(window).get_urls_text().to_string();
+    if !config_only {
+        let guided = guided_links_for_queue(window, app)?;
+        if !guided.is_empty() || guided_links_active(&app.link_builder) {
+            let merged = collect_prepared_urls(&text, &guided, indonesian)?;
+            global(window).set_urls_text(merged.join("\n").into());
+            return Ok(merged);
+        }
+    }
+    let urls = ensure_urls(&text, indonesian)?;
+    global(window).set_urls_text(urls.join("\n").into());
+    Ok(urls)
 }
 
 // --- ConfigValue editor events ---------------------------------------------
@@ -1486,6 +4582,34 @@ pub fn on_config_value_event(
         ConfigValueEvent::FillExampleClicked => state.fill_example(),
     }
     sync_config_value(window, &state);
+    match app.composer_stage2.config_value_mode {
+        ConfigValueMode::Generated => {
+            // Pending until Apply (Python `mark_change` snapshot).
+            let ack = global(window).get_studio_detail_ack();
+            app.composer_stage2.generated_pending.insert(
+                (site.clone(), key.clone()),
+                GeneratedPending {
+                    kind: PendingKind::Structured(Box::new(state.clone())),
+                    ack,
+                },
+            );
+            let secret = state
+                .value()
+                .is_ok_and(|value| gdl_config::contains_config_secrets(&value));
+            if secret {
+                global(window).set_studio_detail_ack_visible(true);
+            }
+            app.editor_config_value = Some(state);
+            sync_generated_status(window, &app);
+            return;
+        }
+        ConfigValueMode::Reference => {
+            app.editor_config_value = Some(state.clone());
+            mark_reference_dirty_structured(window, &mut app, &state);
+            return;
+        }
+        ConfigValueMode::Draft => {}
+    }
     if let Ok(value) = state.value() {
         set_draft_value(&mut app, &site, &key, Some(value));
     }
@@ -1705,7 +4829,7 @@ fn apply_postprocessor_changes(
     state_config: &Value,
 ) {
     use crate::pages::editor_postprocessor::{
-        PostprocessorChange, actions_by_event, apply_change, postprocessor_actions,
+        PostprocessorChange, apply_change, postprocessor_actions,
     };
     let path_for = |site: &str| {
         let mut path = vec!["extractor".to_owned()];
@@ -1740,8 +4864,9 @@ fn apply_postprocessor_changes(
             }
             PostprocessorChange::Advanced { site, name, row } => {
                 // Field edits typed before "More options" were committed
-                // into the editor config; mirror them into the draft.
-                let mut grouped_line = String::new();
+                // into the editor config; mirror them into the draft,
+                // then open the full postprocessor catalog (Python
+                // `open_postprocessor_catalog` via the reference tab).
                 if let Some(config_map) = state_config.as_object()
                     && let Ok((actions, _)) = postprocessor_actions(config_map, site)
                 {
@@ -1749,14 +4874,6 @@ fn apply_postprocessor_changes(
                     if actions.is_empty() {
                         record_removal(app, path);
                     } else {
-                        let grouped = actions_by_event(&actions, config_map);
-                        if !grouped.is_empty() {
-                            grouped_line = grouped
-                                .iter()
-                                .map(|(event, titles)| format!("{event}: {}", titles.join(", ")))
-                                .collect::<Vec<_>>()
-                                .join("; ");
-                        }
                         clear_removal(app, &path);
                         apply_change(
                             &mut app.composer_studio_config,
@@ -1767,24 +4884,7 @@ fn apply_postprocessor_changes(
                         );
                     }
                 }
-                let indonesian = window.get_indonesian();
-                let mut message = format!(
-                    "{}\n{site} / {name} / row {row}",
-                    tr(
-                        indonesian,
-                        "The full action catalog editor is not part of this port yet; the common actions above are available.",
-                        "Editor katalog tindakan lengkap belum ada di port ini; tindakan umum di atas tersedia."
-                    ),
-                );
-                if !grouped_line.is_empty() {
-                    message.push_str(&format!("\n{grouped_line}"));
-                }
-                show_message_at(
-                    window,
-                    app,
-                    &tr(indonesian, "After downloading", "Setelah Mengunduh"),
-                    &message,
-                );
+                open_postprocessor_catalog(window, app, site, name, *row);
             }
         }
     }
@@ -2560,6 +5660,8 @@ pub fn view_model_from_window(window: &AppWindow, app: &App) -> ComposerViewMode
         gui_browser: window.get_cookies_value().to_string(),
         studio_config: app.composer_studio_config.clone(),
         studio_removals: app.composer_studio_removals.clone(),
+        path_overrides: app.composer_stage2.path_overrides.clone(),
+        path_removals: app.composer_stage2.path_removals.clone(),
     }
 }
 
@@ -2717,6 +5819,8 @@ pub fn refresh_preview(window: &AppWindow, app: &mut App) {
     );
     props.set_auth_help_text(auth_method_help(&vm.auth_method, indonesian).into());
     sync_site_rows(window, app);
+    sync_oauth_props(window, app);
+    push_embedded_link_builder(window, app);
 }
 
 /// Open the composer (Python `open_download_composer` entry, stage 1).
@@ -2744,6 +5848,8 @@ pub fn open_composer(window: &AppWindow, app_arc: &Arc<Mutex<App>>, config_only:
     props.set_extra_secret_index(0);
     props.set_credential_ack(false);
     props.set_studio_open(false);
+    props.set_studio_tab_index(0);
+    props.set_studio_goal_index(0);
     props.set_studio_show_all(false);
     props.set_studio_search_text(String::new().into());
     props.set_oauth_status_text(String::new().into());
@@ -2782,6 +5888,10 @@ pub fn open_composer(window: &AppWindow, app_arc: &Arc<Mutex<App>>, config_only:
     app.editor_path_rules = None;
     app.editor_path_snapshots = std::collections::BTreeMap::new();
     app.editor_postprocessor = None;
+    // Fresh stage-2 state per dialog open (Python builds fresh widgets
+    // and a fresh OAuth process object per open).
+    stop_oauth_process(&mut app);
+    app.composer_stage2 = Stage2State::default();
     let output_dir = window.get_output_dir_text().to_string();
     let rail_retries = i64::from(window.get_retries_value());
     let app_dir = app.app_dir.clone();
@@ -2800,6 +5910,8 @@ pub fn open_composer(window: &AppWindow, app_arc: &Arc<Mutex<App>>, config_only:
         gui_browser: window.get_cookies_value().to_string(),
         studio_config: serde_json::json!({}),
         studio_removals: Vec::new(),
+        path_overrides: Vec::new(),
+        path_removals: Vec::new(),
     };
     apply_to_window(window, &vm);
     sync_example_picker(window);
@@ -2842,60 +5954,91 @@ pub fn on_site_toggled(window: &AppWindow, app_arc: &Arc<Mutex<App>>, key: &str,
     }
 }
 
-fn studio_rows_for(window: &AppWindow, category: &str) -> Vec<crate::app::ComposerStudioRow> {
-    let props = global(window);
-    let search = props.get_studio_search_text().to_string();
-    let show_all = props.get_studio_show_all();
-    let specs = config_option_definitions(category);
-    filter_studio_specs(&specs, &search, show_all)
-        .into_iter()
-        .map(|spec| crate::app::ComposerStudioRow {
-            key: spec.key.clone().into(),
-            group: spec.group.clone().into(),
-            value_type: spec.value_type.clone().into(),
-            default_text: value_to_string(&spec.default).into(),
-            description: spec.description.clone().into(),
-            sensitive: spec.sensitive,
-            scope: spec.scope.clone().into(),
-        })
-        .collect()
+fn open_studio(window: &AppWindow, app: &mut App) {
+    open_studio_for(window, app, None);
 }
 
-fn open_studio(window: &AppWindow, app: &mut App) {
+/// Open the studio (Python `open_site_config_studio`): generated form,
+/// editor tabs, reference, archive, advanced, and review all sync
+/// against the shared draft.
+fn open_studio_for(window: &AppWindow, app: &mut App, preferred_site: Option<&str>) {
     let props = global(window);
     let catalog = site_catalog();
-    let preferred = preferred_studio_site(&app.composer_selected_sites, &catalog);
+    let preferred = preferred_site
+        .filter(|site| catalog.iter().any(|name| name == site))
+        .map(str::to_owned)
+        .unwrap_or_else(|| preferred_studio_site(&app.composer_selected_sites, &catalog));
     let shared: Vec<slint::SharedString> = catalog.iter().map(|site| site.clone().into()).collect();
-    props.set_studio_site_model(slint::ModelRc::new(slint::VecModel::from(shared)));
+    props.set_studio_site_model(slint::ModelRc::new(slint::VecModel::from(shared.clone())));
     props.set_studio_site_value(preferred.clone().into());
-    let rows = studio_rows_for(window, &preferred);
-    let shown = rows.len();
-    props.set_studio_model(slint::ModelRc::new(slint::VecModel::from(rows)));
+    props.set_arch_site_model(slint::ModelRc::new(slint::VecModel::from(shared.clone())));
+    props.set_arch_site_value(
+        if catalog.iter().any(|site| site == "kemono") {
+            "kemono"
+        } else {
+            preferred.as_str()
+        }
+        .to_owned()
+        .into(),
+    );
+    props.set_adv_site_model(slint::ModelRc::new(slint::VecModel::from(shared)));
+    props.set_adv_site_value(
+        if catalog.iter().any(|site| site == "pixiv") {
+            "pixiv"
+        } else {
+            preferred.as_str()
+        }
+        .to_owned()
+        .into(),
+    );
+    // Reference site combo: shared (all websites) first, then catalog.
     let indonesian = window.get_indonesian();
-    let mut status = format!(
-        "{preferred}: {shown} {}",
+    let mut ref_sites = vec![String::new()];
+    ref_sites.extend(catalog.iter().cloned());
+    app.composer_stage2.ref_sites = ref_sites;
+    let mut ref_labels: Vec<slint::SharedString> = vec![
         tr(
             indonesian,
-            "setting(s) shown. Use the editor tabs to change this website's settings; edited values land in the draft and appear under Preview > Config.",
-            "pengaturan ditampilkan. Pakai tab editor untuk mengubah pengaturan situs ini; nilai yang diubah masuk draft dan tampil di Pratinjau > Config."
+            "All websites (shared setting)",
+            "Semua situs (pengaturan bersama)",
         )
-    );
-    let merged = merged_studio_config(app);
-    if let Some(config_map) = merged.as_object() {
-        let with_actions = crate::pages::editor_postprocessor::sites_with_actions(config_map);
-        if !with_actions.is_empty() {
-            status.push_str(&format!(
-                " {}",
-                tr(
-                    indonesian,
-                    &format!("Saved postprocessors: {}.", with_actions.join(", ")),
-                    &format!("Postprocessor tersimpan: {}.", with_actions.join(", ")),
-                )
-            ));
+        .into(),
+    ];
+    ref_labels.extend(catalog.iter().map(|site| site.clone().into()));
+    props.set_ref_site_model(slint::ModelRc::new(slint::VecModel::from(ref_labels)));
+    props.set_ref_site_index(0);
+    props.set_studio_tab_index(0);
+    init_all_studio_editors(window, app);
+    sync_generated_status(window, app);
+    // Saved-action summary (stage-1 studio status behaviour).
+    {
+        let merged = merged_studio_config(app);
+        if let Some(config_map) = merged.as_object() {
+            let with_actions = crate::pages::editor_postprocessor::sites_with_actions(config_map);
+            if !with_actions.is_empty() {
+                let current = props.get_studio_status_text().to_string();
+                props.set_studio_status_text(
+                    format!(
+                        "{current} {}",
+                        tr(
+                            indonesian,
+                            &format!("Saved postprocessors: {}.", with_actions.join(", ")),
+                            &format!("Postprocessor tersimpan: {}.", with_actions.join(", ")),
+                        )
+                    )
+                    .into(),
+                );
+            }
         }
     }
-    props.set_studio_status_text(status.into());
-    init_all_studio_editors(window, app);
+    let first = first_visible_generated_key(window, app);
+    if !first.is_empty() {
+        select_generated_option(window, app, &first);
+    }
+    reload_reference(window, app, true);
+    sync_archive_fields(window, app);
+    sync_advanced_visibility(window);
+    sync_studio_review(window, app);
     props.set_studio_open(true);
 }
 
@@ -2903,33 +6046,17 @@ fn open_studio(window: &AppWindow, app: &mut App) {
 pub fn on_studio_changed(window: &AppWindow, app_arc: &Arc<Mutex<App>>, site: &str) {
     let props = global(window);
     props.set_studio_site_value(site.to_owned().into());
-    let rows = studio_rows_for(window, site);
-    let indonesian = window.get_indonesian();
-    props.set_studio_status_text(
-        format!(
-            "{site}: {}",
-            tr(
-                indonesian,
-                &format!(
-                    "{} setting(s) shown. Use the editor tabs to change this website's settings.",
-                    rows.len()
-                ),
-                &format!(
-                    "{} pengaturan ditampilkan. Pakai tab editor untuk mengubah pengaturan situs ini.",
-                    rows.len()
-                ),
-            )
-        )
-        .into(),
-    );
-    props.set_studio_model(slint::ModelRc::new(slint::VecModel::from(rows)));
-    // A new website reloads every editor (Python `reload` on site
-    // change); search typing keeps in-progress edits untouched.
-    if let Ok(mut app) = app_arc.lock()
-        && app.composer_studio_site != site
-    {
+    let Ok(mut app) = app_arc.lock() else {
+        return;
+    };
+    let site_changed = app.composer_studio_site != site;
+    if site_changed {
+        // A new website reloads every editor (Python `reload`); search
+        // typing keeps in-progress edits untouched.
         init_all_studio_editors(window, &mut app);
     }
+    sync_generated_status(window, &app);
+    reselect_generated_visible(window, &mut app);
 }
 
 fn config_target_for(app: &App) -> PathBuf {
@@ -2994,8 +6121,12 @@ pub fn handle_composer_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
             }
             let indonesian = window.get_indonesian();
             let props = global(window);
-            let text = props.get_urls_text().to_string();
-            let urls = match ensure_urls(&text, indonesian) {
+            let urls = match prepared_urls_with_guided(
+                window,
+                &mut app,
+                props.get_config_only(),
+                indonesian,
+            ) {
                 Ok(urls) => urls,
                 Err(error) => {
                     show_message_at(
@@ -3007,7 +6138,6 @@ pub fn handle_composer_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
                     return true;
                 }
             };
-            props.set_urls_text(urls.join("\n").into());
             let mut vm = view_model_from_window(window, &app);
             vm.state.urls = urls;
             if !vm.state.cookies_file.is_empty() {
@@ -3108,6 +6238,9 @@ pub fn handle_composer_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
                     &format!("{} job ditambahkan ke input antrean.", lines.len()),
                 ),
             );
+            // Accepting the dialog cleans up the OAuth child (Python
+            // `dlg.finished` -> `cleanup_oauth`).
+            stop_oauth_process(&mut app);
             window.set_show_composer(false);
             refresh_preview(window, &mut app);
         }
@@ -3116,9 +6249,9 @@ pub fn handle_composer_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
                 return true;
             };
             let indonesian = window.get_indonesian();
-            let vm = view_model_from_window(window, &app);
-            match ensure_urls(&global(window).get_urls_text(), indonesian) {
-                Ok(_) => {}
+            let config_only = global(window).get_config_only();
+            let urls = match prepared_urls_with_guided(window, &mut app, config_only, indonesian) {
+                Ok(urls) => urls,
                 Err(error) => {
                     show_message_at(
                         window,
@@ -3128,21 +6261,38 @@ pub fn handle_composer_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
                     );
                     return true;
                 }
-            }
+            };
+            let mut vm = view_model_from_window(window, &app);
+            vm.state.urls = urls;
+            // Python `copy_commands` copies the unredacted command
+            // lines (argv never carries secret values by construction).
             let text =
-                command_lines(&vm.state, app.controller.config_path.as_deref(), true).join("\n");
-            app.controller.append_log(
-                "[composer] command copied (shown; clipboard unavailable in Slint port)",
-            );
-            show_message_at(
-                window,
-                &mut app,
-                &tr(indonesian, "Download Composer", "Perancang Download"),
-                &format!(
-                    "{}\n\n{text}",
-                    tr(indonesian, "Command copied.", "Command disalin.")
+                command_lines(&vm.state, app.controller.config_path.as_deref(), false).join("\n");
+            match copy_to_clipboard(&text) {
+                Ok(()) => {
+                    app.controller
+                        .append_log("[composer] command copied to clipboard");
+                    show_message_at(
+                        window,
+                        &mut app,
+                        &tr(indonesian, "Download Composer", "Perancang Download"),
+                        &tr(indonesian, "Command copied.", "Command disalin."),
+                    );
+                }
+                Err(error) => show_message_at(
+                    window,
+                    &mut app,
+                    &tr(indonesian, "Download Composer", "Perancang Download"),
+                    &format!(
+                        "{}\n\n{text}",
+                        tr(
+                            indonesian,
+                            &format!("Clipboard unavailable ({error}). Command:"),
+                            &format!("Clipboard tidak tersedia ({error}). Command:")
+                        )
+                    ),
                 ),
-            );
+            }
         }
         "composer-save" => {
             let Ok(mut app) = app_arc.lock() else {
@@ -3641,17 +6791,717 @@ pub fn handle_composer_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
                 open_studio(window, &mut app);
             }
         }
+        "composer-close" => {
+            // Dialog Close button (Python `dlg.finished` cleanup).
+            if let Ok(mut app) = app_arc.lock() {
+                stop_oauth_process(&mut app);
+            }
+        }
         "composer-close-studio" => {
             global(window).set_studio_open(false);
         }
         "composer-studio-apply" => {
-            // Editor edits already landed in the studio draft; closing
-            // refreshes the main preview (Python `finish_site_studio`).
-            global(window).set_studio_open(false);
+            // Footer "Keep draft & return" (Python `finish_site_studio`):
+            // pending generated/reference edits apply first.
+            let Ok(mut app) = app_arc.lock() else {
+                return true;
+            };
+            match apply_all_pending(window, &mut app) {
+                Ok(()) => {
+                    global(window).set_studio_open(false);
+                    app.controller
+                        .append_log("[studio] site settings applied to draft");
+                    refresh_preview(window, &mut app);
+                }
+                Err(error) => {
+                    let indonesian = window.get_indonesian();
+                    show_message_at(
+                        window,
+                        &mut app,
+                        &tr(indonesian, "Check this setting", "Periksa pengaturan ini"),
+                        &error,
+                    );
+                }
+            }
+        }
+        "composer-studio-save-config" => {
+            let pending_result = {
+                let Ok(mut app) = app_arc.lock() else {
+                    return true;
+                };
+                apply_all_pending(window, &mut app)
+            };
+            match pending_result {
+                Ok(()) => {
+                    global(window).set_studio_open(false);
+                    return handle_composer_action(window, app_arc, "composer-save");
+                }
+                Err(error) => {
+                    let Ok(mut app) = app_arc.lock() else {
+                        return true;
+                    };
+                    let indonesian = window.get_indonesian();
+                    show_message_at(
+                        window,
+                        &mut app,
+                        &tr(indonesian, "Check this setting", "Periksa pengaturan ini"),
+                        &error,
+                    );
+                }
+            }
+        }
+        "composer-studio-apply-generated" => {
+            let Ok(mut app) = app_arc.lock() else {
+                return true;
+            };
+            let site = studio_site(window);
+            if let Err(error) = apply_generated_for_site(window, &mut app, &site) {
+                let indonesian = window.get_indonesian();
+                show_message_at(
+                    window,
+                    &mut app,
+                    &tr(indonesian, "Check this setting", "Periksa pengaturan ini"),
+                    &error,
+                );
+            }
+        }
+        "composer-studio-discard" => {
             if let Ok(mut app) = app_arc.lock() {
-                refresh_preview(window, &mut app);
-                app.controller
-                    .append_log("[studio] site settings applied to draft");
+                discard_studio_draft(window, &mut app);
+            }
+        }
+        "composer-studio-tab-review" => {
+            let Ok(mut app) = app_arc.lock() else {
+                return true;
+            };
+            match apply_all_pending(window, &mut app) {
+                Ok(()) => {
+                    sync_studio_review(window, &app);
+                    refresh_preview(window, &mut app);
+                }
+                Err(error) => {
+                    global(window).set_studio_tab_index(0);
+                    let indonesian = window.get_indonesian();
+                    show_message_at(
+                        window,
+                        &mut app,
+                        &tr(indonesian, "Check this setting", "Periksa pengaturan ini"),
+                        &error,
+                    );
+                }
+            }
+        }
+        "composer-studio-goal" => {
+            let Ok(mut app) = app_arc.lock() else {
+                return true;
+            };
+            if global(window).get_studio_goal_index() == 5 {
+                global(window).set_studio_tab_index(1);
+                init_postprocessor_editor(window, &mut app);
+            } else {
+                sync_generated_status(window, &app);
+                reselect_generated_visible(window, &mut app);
+            }
+        }
+        "composer-studio-option-selected" => {
+            let Ok(mut app) = app_arc.lock() else {
+                return true;
+            };
+            let key = global(window).get_studio_selected_key().to_string();
+            if !key.is_empty() {
+                select_generated_option(window, &mut app, &key);
+            }
+        }
+        "composer-studio-detail-bool" => {
+            if let Ok(mut app) = app_arc.lock() {
+                let flag = global(window).get_studio_detail_bool();
+                store_generated_pending(window, &mut app, PendingKind::Value(Value::Bool(flag)));
+            }
+        }
+        "composer-studio-detail-choice" => {
+            if let Ok(mut app) = app_arc.lock() {
+                let index = bounded_index(
+                    global(window).get_studio_detail_choice_index(),
+                    app.composer_stage2.generated_choices.len(),
+                );
+                if let Some(value) = app.composer_stage2.generated_choices.get(index).cloned() {
+                    store_generated_pending(window, &mut app, PendingKind::Value(value));
+                }
+            }
+        }
+        "composer-studio-checklist-toggle" => {
+            if let Ok(mut app) = app_arc.lock() {
+                let props = global(window);
+                let index = props.get_studio_checklist_toggle_index().max(0) as usize;
+                let checked = props.get_studio_checklist_toggle_value();
+                if let Some(slot) = app.composer_stage2.checklist_checked.get_mut(index) {
+                    *slot = checked;
+                }
+                let selected: Vec<Value> = app
+                    .composer_stage2
+                    .checklist_values
+                    .iter()
+                    .zip(app.composer_stage2.checklist_checked.iter())
+                    .filter(|(_, on)| **on)
+                    .map(|(value, _)| Value::String(value.clone()))
+                    .collect();
+                store_generated_pending(
+                    window,
+                    &mut app,
+                    PendingKind::Value(Value::Array(selected)),
+                );
+            }
+        }
+        "composer-studio-detail-text" => {
+            if let Ok(mut app) = app_arc.lock() {
+                let text = global(window).get_studio_detail_text().to_string();
+                store_generated_pending(window, &mut app, PendingKind::Raw(text));
+            }
+        }
+        "composer-studio-detail-ack" => {
+            if let Ok(mut app) = app_arc.lock() {
+                let props = global(window);
+                let key = props.get_studio_selected_key().to_string();
+                let site = studio_site(window);
+                if let Some(edit) = app.composer_stage2.generated_pending.get_mut(&(site, key)) {
+                    edit.ack = props.get_studio_detail_ack();
+                }
+            }
+        }
+        "composer-studio-detail-remove" => {
+            if let Ok(mut app) = app_arc.lock() {
+                remove_generated_option(window, &mut app);
+            }
+        }
+        "composer-studio-detail-browse" => {
+            let props = global(window);
+            let key = props.get_studio_selected_key().to_string();
+            let is_archive = key == "archive";
+            let start = props.get_studio_detail_text().to_string();
+            spawn_and_post(
+                window,
+                app_arc,
+                move || {
+                    if is_archive {
+                        rfd::FileDialog::new()
+                            .set_title("Choose download history file")
+                            .set_file_name(if start.trim().is_empty() {
+                                "archive.sqlite3"
+                            } else {
+                                &start
+                            })
+                            .add_filter("SQLite", &["sqlite3", "sqlite", "db"])
+                            .save_file()
+                    } else {
+                        rfd::FileDialog::new()
+                            .set_title("Choose download folder")
+                            .set_directory(if start.trim().is_empty() { "." } else { &start })
+                            .pick_folder()
+                    }
+                },
+                |window, app, picked| {
+                    if let Some(path) = picked {
+                        let text = path.to_string_lossy().into_owned();
+                        global(window).set_studio_detail_text(text.clone().into());
+                        store_generated_pending(window, app, PendingKind::Raw(text));
+                    }
+                },
+            );
+        }
+        "composer-ref-reload" => {
+            let Ok(mut app) = app_arc.lock() else {
+                return true;
+            };
+            reload_reference(window, &mut app, true);
+        }
+        "composer-ref-row" => {
+            let Ok(mut app) = app_arc.lock() else {
+                return true;
+            };
+            load_reference_editor(window, &mut app);
+        }
+        "composer-ref-site" => {
+            let Ok(mut app) = app_arc.lock() else {
+                return true;
+            };
+            global(window).set_ref_subcategory_text(String::new().into());
+            let site = ref_site_name(window, &app);
+            rebuild_ref_page_types(window, &mut app, &site);
+            load_reference_editor(window, &mut app);
+        }
+        "composer-ref-pagetype" => {
+            // Python: page-type selection copies into the subcategory
+            // field, then the editor reloads for the new path.
+            let Ok(mut app) = app_arc.lock() else {
+                return true;
+            };
+            let props = global(window);
+            let index = bounded_index(
+                props.get_ref_page_type_index(),
+                app.composer_stage2.ref_page_type_values.len(),
+            );
+            let value = app
+                .composer_stage2
+                .ref_page_type_values
+                .get(index)
+                .cloned()
+                .unwrap_or_default();
+            props.set_ref_subcategory_text(value.into());
+            load_reference_editor(window, &mut app);
+        }
+        "composer-ref-target" => {
+            let Ok(mut app) = app_arc.lock() else {
+                return true;
+            };
+            load_reference_editor(window, &mut app);
+        }
+        "composer-ref-type" | "composer-ref-value" | "composer-ref-ack" => {
+            let Ok(mut app) = app_arc.lock() else {
+                return true;
+            };
+            mark_reference_dirty(window, &mut app);
+        }
+        "composer-ref-choice" => {
+            let Ok(mut app) = app_arc.lock() else {
+                return true;
+            };
+            let props = global(window);
+            let index = props.get_ref_choice_index();
+            if index > 0
+                && let Some(value) = app
+                    .composer_stage2
+                    .ref_choices
+                    .get((index - 1) as usize)
+                    .cloned()
+            {
+                let kind = match &value {
+                    Value::Bool(_) => "boolean",
+                    Value::Number(number) if number.is_i64() || number.is_u64() => "integer",
+                    Value::Number(_) => "number",
+                    Value::Null => "null",
+                    _ => "text",
+                };
+                props.set_ref_type_index(typed_kind_index(kind));
+                props.set_ref_value_text(
+                    match &value {
+                        Value::String(text) => text.clone(),
+                        other => other.to_string(),
+                    }
+                    .into(),
+                );
+            }
+            mark_reference_dirty(window, &mut app);
+        }
+        "composer-ref-apply" => {
+            let Ok(mut app) = app_arc.lock() else {
+                return true;
+            };
+            apply_reference_option(window, &mut app);
+        }
+        "composer-ref-remove" => {
+            let Ok(mut app) = app_arc.lock() else {
+                return true;
+            };
+            remove_reference_option(window, &mut app);
+        }
+        "composer-ref-docs" => {
+            spawn_and_post(
+                window,
+                app_arc,
+                || {
+                    let _ =
+                        gdl_core::open_path("https://gdl-org.github.io/docs/configuration.html");
+                },
+                |_window, _app, _result| {},
+            );
+        }
+        "composer-arch-load" => {
+            if let Ok(app) = app_arc.lock() {
+                sync_archive_fields(window, &app);
+            }
+        }
+        "composer-arch-browse" => {
+            let start = global(window).get_arch_path_text().to_string();
+            spawn_and_post(
+                window,
+                app_arc,
+                move || {
+                    rfd::FileDialog::new()
+                        .set_title("Choose site archive database")
+                        .set_file_name(if start.trim().is_empty() {
+                            "archive.sqlite3"
+                        } else {
+                            &start
+                        })
+                        .add_filter("SQLite", &["sqlite3", "sqlite", "db"])
+                        .save_file()
+                },
+                |window, _app, picked| {
+                    if let Some(path) = picked {
+                        global(window)
+                            .set_arch_path_text(path.to_string_lossy().into_owned().into());
+                    }
+                },
+            );
+        }
+        "composer-arch-apply" => {
+            let Ok(mut app) = app_arc.lock() else {
+                return true;
+            };
+            apply_archive_settings(window, &mut app);
+        }
+        "composer-adv-visibility" => {
+            sync_advanced_visibility(window);
+        }
+        "composer-adv-apply" => {
+            let Ok(mut app) = app_arc.lock() else {
+                return true;
+            };
+            apply_advanced_option(window, &mut app);
+        }
+        "composer-lb-changed" => {
+            let Ok(mut app) = app_arc.lock() else {
+                return true;
+            };
+            pull_embedded_link_builder(window, &mut app);
+            refresh_preview(window, &mut app);
+        }
+        "composer-lb-site" => {
+            let Ok(mut app) = app_arc.lock() else {
+                return true;
+            };
+            pull_embedded_link_builder(window, &mut app);
+            app.link_builder.mode_key.clear();
+            app.link_builder.fields = Default::default();
+            app.link_builder.batch = false;
+            app.link_builder.batch_text.clear();
+            crate::pages::link_builder::store_draft(&mut app.link_builder);
+            refresh_preview(window, &mut app);
+        }
+        "composer-lb-mode" => {
+            let Ok(mut app) = app_arc.lock() else {
+                return true;
+            };
+            pull_embedded_link_builder(window, &mut app);
+            refresh_preview(window, &mut app);
+        }
+        "composer-lb-example" => {
+            let Ok(mut app) = app_arc.lock() else {
+                return true;
+            };
+            pull_embedded_link_builder(window, &mut app);
+            let indonesian = window.get_indonesian();
+            let specs = crate::pages::link_builder::field_specs(
+                &app.link_builder.site_key,
+                &app.link_builder.mode_key,
+                indonesian,
+            );
+            for (slot, spec) in app.link_builder.fields.iter_mut().zip(specs.iter()) {
+                *slot = spec.2.clone();
+            }
+            if app.link_builder.batch && !specs.is_empty() {
+                app.link_builder.batch_text = specs
+                    .iter()
+                    .map(|spec| spec.2.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+            }
+            crate::pages::link_builder::store_draft(&mut app.link_builder);
+            refresh_preview(window, &mut app);
+        }
+        "composer-lb-clear" => {
+            let Ok(mut app) = app_arc.lock() else {
+                return true;
+            };
+            app.link_builder.fields = Default::default();
+            app.link_builder.batch = false;
+            app.link_builder.batch_text.clear();
+            crate::pages::link_builder::store_draft(&mut app.link_builder);
+            refresh_preview(window, &mut app);
+        }
+        "composer-lb-paste" => {
+            let Ok(mut app) = app_arc.lock() else {
+                return true;
+            };
+            let indonesian = window.get_indonesian();
+            match read_clipboard_text() {
+                Ok(text) if !text.trim().is_empty() => {
+                    let lines: Vec<&str> = text
+                        .lines()
+                        .filter(|line| !line.trim().is_empty())
+                        .collect();
+                    app.link_builder.site_key.clear();
+                    app.link_builder.mode_key = "url".to_owned();
+                    if lines.len() > 1 {
+                        app.link_builder.batch = true;
+                        app.link_builder.batch_text = text.trim().to_owned();
+                    } else {
+                        app.link_builder.batch = false;
+                        app.link_builder.fields[0] = text.trim().to_owned();
+                    }
+                    crate::pages::link_builder::store_draft(&mut app.link_builder);
+                }
+                _ => {
+                    app.link_builder.note = tr(
+                        indonesian,
+                        "Copy a complete website URL first, then paste here.",
+                        "Salin tautan situs lengkap terlebih dahulu, lalu tempel di sini.",
+                    );
+                }
+            }
+            refresh_preview(window, &mut app);
+        }
+        "composer-lb-import" => {
+            spawn_and_post(
+                window,
+                app_arc,
+                move || {
+                    let path = rfd::FileDialog::new()
+                        .set_title("Import complete links")
+                        .add_filter("Text", &["txt"])
+                        .pick_file()?;
+                    let text = match std::fs::read_to_string(&path) {
+                        Ok(text) => text,
+                        Err(error) => {
+                            return Some(Err(gdl_core::redact_sensitive_text(&error.to_string())));
+                        }
+                    };
+                    let rows: Vec<(usize, String)> = text
+                        .lines()
+                        .enumerate()
+                        .filter_map(|(index, line)| {
+                            let value = line.trim();
+                            (!value.is_empty()).then(|| (index + 1, value.to_owned()))
+                        })
+                        .collect();
+                    if rows.is_empty() {
+                        return Some(Err("empty".to_owned()));
+                    }
+                    if rows.len() > 200 {
+                        return Some(Err("too-many".to_owned()));
+                    }
+                    let mut links = Vec::new();
+                    for (index, value) in &rows {
+                        match gdl_links::validate_url_shape(value) {
+                            Ok(url) => {
+                                if !links.contains(&url) {
+                                    links.push(url);
+                                }
+                            }
+                            Err(error) => {
+                                return Some(Err(format!("row:{index}:{error}")));
+                            }
+                        }
+                    }
+                    Some(Ok(links))
+                },
+                |window, app, result| {
+                    let Some(result) = result else {
+                        return;
+                    };
+                    let indonesian = window.get_indonesian();
+                    match result {
+                        Ok(links) => {
+                            app.link_builder.site_key.clear();
+                            app.link_builder.mode_key = "url".to_owned();
+                            app.link_builder.batch = links.len() > 1;
+                            app.link_builder.batch_text = links.join("\n");
+                            app.link_builder.fields[0] = if links.len() == 1 {
+                                links[0].clone()
+                            } else {
+                                String::new()
+                            };
+                            crate::pages::link_builder::store_draft(&mut app.link_builder);
+                        }
+                        Err(error) => {
+                            let detail = if error == "empty" {
+                                tr(
+                                    indonesian,
+                                    "The file contains no links.",
+                                    "File tidak berisi tautan.",
+                                )
+                            } else if error == "too-many" {
+                                tr(
+                                    indonesian,
+                                    "Use at most 200 targets per batch",
+                                    "Gunakan paling banyak 200 target per batch",
+                                )
+                            } else if let Some(rest) = error.strip_prefix("row:") {
+                                let mut parts = rest.splitn(2, ':');
+                                let row = parts.next().unwrap_or("");
+                                let message = parts.next().unwrap_or("");
+                                format!(
+                                    "{}{row}: {message}",
+                                    if indonesian { "Baris " } else { "Line " }
+                                )
+                            } else {
+                                error
+                            };
+                            app.link_builder.note = format!(
+                                "{}{detail}",
+                                tr(
+                                    indonesian,
+                                    "Could not import links: ",
+                                    "Tidak dapat mengimpor tautan: "
+                                )
+                            );
+                        }
+                    }
+                    refresh_preview(window, app);
+                },
+            );
+        }
+        "composer-lb-export" => {
+            let Ok(mut app) = app_arc.lock() else {
+                return true;
+            };
+            pull_embedded_link_builder(window, &mut app);
+            let indonesian = window.get_indonesian();
+            let state = &app.link_builder;
+            let built = crate::pages::link_builder::build_links(
+                &state.site_key,
+                &state.mode_key,
+                &state.fields,
+                &state.batch_text,
+                state.batch,
+                indonesian,
+            );
+            match built {
+                Err(error) => {
+                    app.link_builder.note = error;
+                    refresh_preview(window, &mut app);
+                }
+                Ok(links) => {
+                    drop(app);
+                    spawn_and_post(
+                        window,
+                        app_arc,
+                        move || {
+                            let path = rfd::FileDialog::new()
+                                .set_title("Export complete links")
+                                .set_file_name("links.txt")
+                                .add_filter("Text", &["txt"])
+                                .save_file()?;
+                            let content = links.join("\n") + "\n";
+                            let count = links.len();
+                            match gdl_core::atomic_write_text(&path, &content) {
+                                Ok(()) => Some(Ok(count)),
+                                Err(error) => Some(Err(error)),
+                            }
+                        },
+                        |window, app, result| {
+                            let Some(result) = result else {
+                                return;
+                            };
+                            let indonesian = window.get_indonesian();
+                            app.link_builder.note = match result {
+                                Ok(count) => tr(
+                                    indonesian,
+                                    &format!("Exported {count} unique link(s)."),
+                                    &format!("{count} tautan unik berhasil diekspor."),
+                                ),
+                                Err(error) => format!(
+                                    "{}{}",
+                                    tr(
+                                        indonesian,
+                                        "Could not export links: ",
+                                        "Tidak dapat mengekspor tautan: "
+                                    ),
+                                    gdl_core::redact_sensitive_text(&error.to_string())
+                                ),
+                            };
+                            refresh_preview(window, app);
+                        },
+                    );
+                }
+            }
+        }
+        "composer-lb-copy" => {
+            let Ok(mut app) = app_arc.lock() else {
+                return true;
+            };
+            pull_embedded_link_builder(window, &mut app);
+            let indonesian = window.get_indonesian();
+            let state = &app.link_builder;
+            match crate::pages::link_builder::build_links(
+                &state.site_key,
+                &state.mode_key,
+                &state.fields,
+                &state.batch_text,
+                state.batch,
+                indonesian,
+            ) {
+                Ok(links) => {
+                    app.link_builder.note = match copy_to_clipboard(&links.join("\n")) {
+                        Ok(()) => tr(
+                            indonesian,
+                            "Links copied to the clipboard.",
+                            "Tautan disalin ke clipboard.",
+                        ),
+                        Err(error) => error,
+                    };
+                }
+                Err(error) => app.link_builder.note = error,
+            }
+            refresh_preview(window, &mut app);
+        }
+        "composer-lb-add" => {
+            let Ok(mut app) = app_arc.lock() else {
+                return true;
+            };
+            pull_embedded_link_builder(window, &mut app);
+            let indonesian = window.get_indonesian();
+            let state = &app.link_builder;
+            match crate::pages::link_builder::build_links(
+                &state.site_key,
+                &state.mode_key,
+                &state.fields,
+                &state.batch_text,
+                state.batch,
+                indonesian,
+            ) {
+                Ok(links) => {
+                    let props = global(window);
+                    let existing: Vec<String> = props
+                        .get_urls_text()
+                        .lines()
+                        .map(str::trim)
+                        .filter(|line| !line.is_empty())
+                        .map(str::to_owned)
+                        .collect();
+                    let additions: Vec<String> = links
+                        .iter()
+                        .filter(|url| !existing.contains(url))
+                        .cloned()
+                        .collect();
+                    let count = additions.len();
+                    let mut merged = existing;
+                    merged.extend(additions);
+                    props.set_urls_text(merged.join("\n").into());
+                    app.link_builder.note = tr(
+                        indonesian,
+                        &format!(
+                            "Added {count} new link(s) to the download list. Existing links were skipped. Choose your download settings, then add the jobs to the queue."
+                        ),
+                        &format!(
+                            "{count} tautan baru ditambahkan ke daftar unduhan. Tautan yang sudah ada dilewati. Atur unduhan, lalu tambahkan job ke antrean."
+                        ),
+                    );
+                }
+                Err(error) => app.link_builder.note = error,
+            }
+            refresh_preview(window, &mut app);
+        }
+        "composer-lb-configure" => {
+            let Ok(mut app) = app_arc.lock() else {
+                return true;
+            };
+            pull_embedded_link_builder(window, &mut app);
+            let indonesian = window.get_indonesian();
+            crate::pages::link_builder::sync_state(&mut app.link_builder, indonesian);
+            let site = app.link_builder.detected_site.clone();
+            if !site.is_empty() {
+                open_studio_for(window, &mut app, Some(&site));
             }
         }
         "composer-studio-tab-postprocessor" => {
@@ -3684,101 +7534,31 @@ pub fn handle_composer_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
                 init_content_filter_editor(window, &mut app);
             }
         }
+        "composer-studio-tab-reference" => {
+            let Ok(mut app) = app_arc.lock() else {
+                return true;
+            };
+            reload_reference(window, &mut app, false);
+        }
         "composer-studio-tab-value" | "composer-studio-value-key" => {
             if let Ok(mut app) = app_arc.lock() {
                 init_config_value_editor(window, &mut app);
             }
         }
         "composer-start-oauth" => {
-            let Ok(mut app) = app_arc.lock() else {
-                return true;
-            };
-            let indonesian = window.get_indonesian();
-            let props = global(window);
-            let site = OAUTH_SITE_CHOICES
-                [bounded_index(props.get_oauth_site_index(), OAUTH_SITE_CHOICES.len())];
-            let instance = props.get_oauth_instance_text().to_string();
-            match oauth_argv(
-                &app.controller.gdl_cmd,
-                app.controller.config_path.as_deref(),
-                site,
-                &instance,
-            ) {
-                Ok(argv) => {
-                    let redacted = gdl_core::redact_sensitive_argv(&argv)
-                        .iter()
-                        .map(|part| gdl_core::quote_arg_for_preview(part))
-                        .collect::<Vec<_>>()
-                        .join(" ");
-                    let stage_note = tr(
-                        indonesian,
-                        "Process execution lands in stage 2.",
-                        "Eksekusi proses tahap 2.",
-                    );
-                    props.set_oauth_status_text(
-                        format!(
-                            "{}\n\n{}\n\n{redacted}\n{stage_note}",
-                            tr(indonesian, "Starting official gallery-dl OAuth flow...", "Memulai alur OAuth resmi gallery-dl..."),
-                            tr(indonesian, "Your browser should open. Complete authorization there and return here.", "Browser akan terbuka. Selesaikan otorisasi di sana lalu kembali ke sini."),
-                        )
-                        .into(),
-                    );
-                    refresh_preview(window, &mut app);
-                }
-                Err(error) => {
-                    app.controller.append_log(&format!("[OAuth] {error}"));
-                    show_message_at(window, &mut app, "OAuth", &error);
-                }
+            start_oauth(window, app_arc);
+        }
+        "composer-stop-oauth" => {
+            if let Ok(mut app) = app_arc.lock() {
+                stop_oauth_process(&mut app);
+                sync_oauth_props(window, &app);
             }
         }
-        "composer-stop-oauth" | "composer-send-oauth" => {
-            let indonesian = window.get_indonesian();
-            let props = global(window);
-            let note = tr(
-                indonesian,
-                "OAuth process control lands in stage 2.",
-                "Kontrol proses OAuth tahap 2.",
-            );
-            let current = props.get_oauth_status_text().to_string();
-            props.set_oauth_status_text(format!("{current}\n{note}").into());
+        "composer-send-oauth" => {
+            send_oauth_response(window, app_arc);
         }
         "composer-copy-oauth" => {
-            let Ok(mut app) = app_arc.lock() else {
-                return true;
-            };
-            let indonesian = window.get_indonesian();
-            let props = global(window);
-            let site = OAUTH_SITE_CHOICES
-                [bounded_index(props.get_oauth_site_index(), OAUTH_SITE_CHOICES.len())];
-            let instance = props.get_oauth_instance_text().to_string();
-            match oauth_argv(
-                &app.controller.gdl_cmd,
-                app.controller.config_path.as_deref(),
-                site,
-                &instance,
-            ) {
-                Ok(argv) => {
-                    let redacted = gdl_core::redact_sensitive_argv(&argv)
-                        .iter()
-                        .map(|part| gdl_core::quote_arg_for_preview(part))
-                        .collect::<Vec<_>>()
-                        .join(" ");
-                    show_message_at(
-                        window,
-                        &mut app,
-                        "OAuth",
-                        &format!(
-                            "{}\n\n{redacted}",
-                            tr(
-                                indonesian,
-                                "OAuth command copied.",
-                                "Command OAuth disalin."
-                            )
-                        ),
-                    );
-                }
-                Err(error) => show_message_at(window, &mut app, "OAuth", &error),
-            }
+            copy_oauth_command(window, app_arc);
         }
         "composer-recipe" => {
             let Ok(mut app) = app_arc.lock() else {
@@ -3827,7 +7607,7 @@ pub const STAGE1_COVERAGE: &[(&str, &str)] = &[
     ),
     (
         "guided LinkBuilder embed",
-        "stage 2 (button opens standalone Link Builder dialog)",
+        "implemented in the job card (shared LinkBuilderState; add/copy/export/import/configure; guided links merged by ensure_urls path)",
     ),
     ("FILES & STORAGE card", "implemented"),
     (
@@ -3841,7 +7621,7 @@ pub const STAGE1_COVERAGE: &[(&str, &str)] = &[
     ),
     (
         "Login & Cookies: OAuth panel",
-        "frame + argv preview; process stage 2",
+        "implemented: real child process (start/stop/send), streamed redacted output, pixiv stdin code, gdl_logic localhost callback GET off the GUI thread",
     ),
     ("prepare_safe_test", "implemented"),
     ("remove_saved_auth_data", "implemented (confirm dialog)"),
@@ -3864,7 +7644,7 @@ pub const STAGE1_COVERAGE: &[(&str, &str)] = &[
     ),
     (
         "Site Config Studio",
-        "stage 2: read-only option list + editor tabs (postprocessors, path rules, content filter, structured values) writing the studio draft merged by proposed_config; generated per-option forms and the full reference/advanced tabs remain stage 2",
+        "implemented: generated per-option forms for every catalog key (goal filtering + pending apply), editor tabs (postprocessors, path rules, content filter, structured values), full reference tab (documented paths, targets, pending drafts), per-site archive tab, typed advanced tab, review/discard tab; postprocessor More options opens the full postprocessor catalog in the reference tab",
     ),
     (
         "add_to_queue (+ save-defaults-first prompt)",
@@ -3872,7 +7652,7 @@ pub const STAGE1_COVERAGE: &[(&str, &str)] = &[
     ),
     (
         "copy_commands",
-        "shown in message dialog (no Slint clipboard); stage 2",
+        "implemented via arboard OS clipboard (message dialog only confirms, Python parity)",
     ),
     (
         "write_config / save_active / save_as (backup + confirm)",
@@ -3911,6 +7691,8 @@ mod tests {
             gui_browser: "none".to_owned(),
             studio_config: json!({}),
             studio_removals: Vec::new(),
+            path_overrides: Vec::new(),
+            path_removals: Vec::new(),
         }
     }
 
@@ -4325,7 +8107,317 @@ mod tests {
         assert!(
             STAGE1_COVERAGE
                 .iter()
-                .any(|(_, status)| status.contains("stage 2"))
+                .any(|(_, status)| status.contains("implemented"))
         );
+    }
+
+    fn test_spec(key: &str, value_type: &str, scope: &str) -> ConfigOptionSpec {
+        ConfigOptionSpec {
+            key: key.to_owned(),
+            value_type: value_type.to_owned(),
+            default: Value::Null,
+            group: "Test".to_owned(),
+            description: format!("{key} description"),
+            choices: Vec::new(),
+            sensitive: false,
+            scope: scope.to_owned(),
+            allowed_types: Vec::new(),
+            string_items: false,
+            example: String::new(),
+            choice_help: BTreeMap::new(),
+            suggestions: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn goal_filter_covers_paths_history_network_and_search() {
+        let specs = vec![
+            test_spec("base-directory", "text", "general"),
+            test_spec("directory", "json", "general"),
+            test_spec("filename", "json", "general"),
+            test_spec("archive", "text", "general"),
+            test_spec("retries", "integer", "general"),
+            test_spec("ugoira", "boolean", "site"),
+            test_spec("comments", "boolean", "site"),
+        ];
+        let (paths, hidden) = goal_visible_specs(&specs, 2, "", false, false);
+        assert_eq!(
+            paths
+                .iter()
+                .map(|spec| spec.key.as_str())
+                .collect::<Vec<_>>(),
+            ["base-directory"]
+        );
+        assert!(hidden >= 2);
+        let (history, _) = goal_visible_specs(&specs, 3, "", false, false);
+        assert_eq!(history[0].key, "archive");
+        let (network, _) = goal_visible_specs(&specs, 4, "", false, false);
+        assert_eq!(network[0].key, "retries");
+        let (searched, _) = goal_visible_specs(&specs, 0, "ugoira", false, false);
+        assert_eq!(searched.len(), 1);
+        assert_eq!(searched[0].key, "ugoira");
+        let (all, _) = goal_visible_specs(&specs, 2, "", true, false);
+        assert_eq!(all.len(), specs.len());
+        let (starter, _) = goal_visible_specs(&specs, 0, "", false, false);
+        assert!(starter.iter().any(|spec| spec.key == "ugoira"));
+        assert!(starter.iter().any(|spec| spec.key == "base-directory"));
+    }
+
+    #[test]
+    fn site_form_specs_merge_existing_keys_and_current_sources() {
+        let proposed = json!({
+            "extractor": {
+                "quality": "high",
+                "pixiv": {"ugoira": false, "my-opt": 1, "Bad Key": 2}
+            }
+        });
+        let specs = site_form_specs("pixiv", &proposed, false);
+        let custom = specs
+            .iter()
+            .find(|spec| spec.key == "my-opt")
+            .expect("custom key kept");
+        assert_eq!(custom.group, "From your config");
+        assert!(!specs.iter().any(|spec| spec.key == "Bad Key"));
+        let ugoira = specs
+            .iter()
+            .find(|spec| spec.key == "ugoira")
+            .expect("ugoira spec");
+        let (value, source, explicit) = current_config_value("pixiv", ugoira, &proposed);
+        assert_eq!(value, json!(false));
+        assert_eq!(source, ConfigValueSource::SiteOverride);
+        assert!(explicit);
+        let quality = test_spec("quality", "text", "general");
+        let (_, source, _) = current_config_value("pixiv", &quality, &proposed);
+        assert_eq!(source, ConfigValueSource::InheritedGeneral);
+        let (_, source, explicit) = current_config_value("", &quality, &proposed);
+        assert_eq!(source, ConfigValueSource::General);
+        assert!(explicit);
+        let missing = test_spec("no-such-option", "text", "site");
+        let (_, source, explicit) = current_config_value("pixiv", &missing, &proposed);
+        assert_eq!(source, ConfigValueSource::BuiltInDefault);
+        assert!(!explicit);
+    }
+
+    #[test]
+    fn generated_control_kind_follows_python_card_branches() {
+        let bool_spec = test_spec("ugoira", "boolean", "site");
+        assert_eq!(
+            generated_control_kind(&bool_spec, &json!(true)),
+            GeneratedControl::BoolCheck
+        );
+        let mut choice_spec = test_spec("quality", "text", "site");
+        choice_spec.choices = vec![json!("high"), json!("low")];
+        assert_eq!(
+            generated_control_kind(&choice_spec, &json!("high")),
+            GeneratedControl::ChoiceCombo
+        );
+        let mut checklist_spec = test_spec("include", "json", "site");
+        checklist_spec.default = json!([]);
+        checklist_spec.choices = vec![json!("posts"), json!("reels")];
+        assert_eq!(
+            generated_control_kind(&checklist_spec, &json!([])),
+            GeneratedControl::Checklist
+        );
+        let json_spec = test_spec("headers", "json", "general");
+        assert_eq!(
+            generated_control_kind(&json_spec, &json!({})),
+            GeneratedControl::Structured
+        );
+        let mut sensitive_spec = test_spec("password", "text", "site");
+        sensitive_spec.sensitive = true;
+        assert_eq!(
+            generated_control_kind(&sensitive_spec, &json!("x")),
+            GeneratedControl::Text
+        );
+        let text_spec = test_spec("proxy", "text", "general");
+        assert_eq!(
+            generated_control_kind(&text_spec, &json!("p")),
+            GeneratedControl::Text
+        );
+    }
+
+    #[test]
+    fn parse_generated_pending_validates_sensitive_and_typed_values() {
+        let mut password = test_spec("password", "text", "site");
+        password.sensitive = true;
+        let retries = test_spec("retries", "integer", "general");
+        let specs = vec![password, retries];
+        let mut pending: BTreeMap<(String, String), GeneratedPending> = BTreeMap::new();
+        pending.insert(
+            ("pixiv".to_owned(), "password".to_owned()),
+            GeneratedPending {
+                kind: PendingKind::Raw("secret".to_owned()),
+                ack: false,
+            },
+        );
+        let error =
+            parse_generated_pending(&specs, &pending, "pixiv", false).expect_err("ack required");
+        assert!(error.contains("Enter Password"), "{error}");
+        pending
+            .get_mut(&("pixiv".to_owned(), "password".to_owned()))
+            .expect("pending")
+            .ack = true;
+        let pairs =
+            parse_generated_pending(&specs, &pending, "pixiv", false).expect("acked secret parses");
+        assert_eq!(pairs, vec![("password".to_owned(), json!("secret"))]);
+        pending.insert(
+            ("pixiv".to_owned(), "retries".to_owned()),
+            GeneratedPending {
+                kind: PendingKind::Raw("abc".to_owned()),
+                ack: false,
+            },
+        );
+        let error = parse_generated_pending(&specs, &pending, "pixiv", false)
+            .expect_err("integer parse fails");
+        assert!(error.starts_with("Retry failed downloads:"), "{error}");
+    }
+
+    #[test]
+    fn collect_prepared_urls_merges_guided_links_and_activity_gate() {
+        let merged = collect_prepared_urls(
+            "https://example.com/a\n",
+            &[
+                "https://example.com/a".to_owned(),
+                "https://example.com/b".to_owned(),
+            ],
+            false,
+        )
+        .expect("merged urls");
+        assert_eq!(merged, ["https://example.com/a", "https://example.com/b"]);
+        let guided_only = collect_prepared_urls("", &["https://example.com/b".to_owned()], false)
+            .expect("guided-only urls");
+        assert_eq!(guided_only, ["https://example.com/b"]);
+        assert!(collect_prepared_urls("", &[], false).is_err());
+        let mut state = crate::pages::link_builder::LinkBuilderState::default();
+        assert!(!guided_links_active(&state));
+        state.fields[0] = "https://example.com/a".to_owned();
+        assert!(guided_links_active(&state));
+        state.batch = true;
+        state.batch_text.clear();
+        assert!(!guided_links_active(&state));
+        state.batch_text = "123".to_owned();
+        assert!(guided_links_active(&state));
+    }
+
+    #[test]
+    fn reference_filter_help_and_postprocessor_catalog_search() {
+        let options = gdl_composer::documented_config_options();
+        assert!(options.len() > 100);
+        let zip_rows = filter_documented_options(&options, "postprocessor.", "zip", false);
+        assert!(!zip_rows.is_empty());
+        assert!(
+            zip_rows
+                .iter()
+                .all(|(raw, _, _)| raw.starts_with("postprocessor."))
+        );
+        let filename = options
+            .iter()
+            .find(|entry| entry.get("path").and_then(Value::as_str) == Some("extractor.*.filename"))
+            .expect("filename entry");
+        let help = reference_help_text(filename, false);
+        assert!(help.contains("Default:"), "{help}");
+        assert!(help.contains("Example:"), "{help}");
+        assert_eq!(postprocessor_catalog_search("zip"), "postprocessor.zip.");
+        assert_eq!(postprocessor_catalog_search(""), "postprocessor.");
+        assert_eq!(typed_kind_index("json"), 4);
+        assert_eq!(typed_kind(0), "text");
+    }
+
+    #[test]
+    fn path_overrides_apply_in_proposed_config() {
+        fn key_part(text: &str) -> gdl_config::ConfigPathPart {
+            gdl_config::ConfigPathPart::Key(text.to_owned())
+        }
+        let mut vm = sample_vm();
+        let path = vec![
+            key_part("extractor"),
+            key_part("pixiv"),
+            key_part("quality"),
+        ];
+        vm.path_overrides = vec![(path.clone(), json!("high"))];
+        let proposed = proposed_config(&vm);
+        assert_eq!(proposed["extractor"]["pixiv"]["quality"], json!("high"));
+        let mut overrides: Vec<(gdl_config::ConfigPath, Value)> = Vec::new();
+        upsert_path_override(&mut overrides, path.clone(), json!("low"));
+        upsert_path_override(&mut overrides, path.clone(), json!("high"));
+        assert_eq!(overrides.len(), 1);
+        remove_path_override(&mut overrides, &path);
+        assert!(overrides.is_empty());
+        assert!(requires_saved_config(&vm));
+    }
+
+    #[test]
+    fn ref_action_name_additions_match_existing_action() {
+        fn key_part(text: &str) -> gdl_config::ConfigPathPart {
+            gdl_config::ConfigPathPart::Key(text.to_owned())
+        }
+        let proposed = json!({
+            "extractor": {"pixiv": {"postprocessors": [{"name": "zip", "keep-files": true}]}}
+        });
+        let path = vec![
+            key_part("extractor"),
+            key_part("pixiv"),
+            key_part("postprocessors"),
+            gdl_config::ConfigPathPart::Index(0),
+            key_part("compression"),
+        ];
+        assert!(ref_action_name_additions(&proposed, &path, "zip").is_empty());
+        let additions = ref_action_name_additions(&proposed, &path, "exec");
+        assert_eq!(additions.len(), 1);
+        assert_eq!(additions[0].1, json!("exec"));
+        assert_eq!(path_part_text(additions[0].0.last().expect("last")), "name");
+    }
+
+    #[test]
+    fn oauth_send_plan_and_local_http_helpers() {
+        assert_eq!(
+            oauth_send_plan("pixiv", " code123 ", false),
+            Ok(OAuthSend::PixivCode("code123".to_owned()))
+        );
+        assert_eq!(
+            oauth_send_plan(
+                "reddit",
+                "https://mikf.github.io/gallery-dl/oauth-redirect.html?state=abc&code=xyz",
+                false
+            ),
+            Ok(OAuthSend::Callback(
+                "http://localhost:6414/?state=abc&code=xyz".to_owned()
+            ))
+        );
+        assert!(oauth_send_plan("reddit", "https://evil.example/?state=a&code=b", false).is_err());
+        assert!(oauth_send_plan("reddit", "  ", false).is_err());
+        let request = build_local_http_request("http://localhost:6414/?state=abc&code=xyz")
+            .expect("request text");
+        assert!(
+            request.starts_with("GET /?state=abc&code=xyz HTTP/1.1"),
+            "{request}"
+        );
+        assert!(parse_http_status_line("HTTP/1.1 200 OK").is_ok());
+        assert!(parse_http_status_line("HTTP/1.1 500 Server Error").is_err());
+        assert!(parse_http_status_line("garbage").is_err());
+        assert!(
+            gdl_logic::oauth_flow_guidance("reddit")
+                .expect("guidance")
+                .contains("localhost:6414")
+        );
+        assert!(
+            gdl_logic::oauth_flow_guidance("pixiv")
+                .expect("pixiv guidance")
+                .contains("30 seconds")
+        );
+    }
+
+    #[test]
+    fn advanced_key_validation_and_archive_pairs() {
+        assert!(valid_advanced_key("my-opt_1.x"));
+        assert!(!valid_advanced_key("1bad"));
+        assert!(!valid_advanced_key("bad key"));
+        assert!(!valid_advanced_key(""));
+        let pairs =
+            archive_draft_pairs("D:/a.sqlite3", false, "{service}\\_x").expect("archive block");
+        assert!(pairs.contains(&("archive".to_owned(), json!("D:/a.sqlite3"))));
+        assert!(pairs.contains(&("duplicates".to_owned(), json!(false))));
+        assert!(pairs.contains(&("archive-format".to_owned(), json!("{service}_x"))));
+        assert!(archive_draft_pairs("", false, "").is_err());
     }
 }

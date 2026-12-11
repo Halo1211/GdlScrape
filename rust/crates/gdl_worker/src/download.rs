@@ -36,6 +36,12 @@ use crate::process::{
 /// jobs pointing at one destination must never convert/archive at once.
 static POSTPROCESS_LOCK: Mutex<()> = Mutex::new(());
 
+const SUBPROCESS_OUTPUT_BUFFER_LINES: usize = 128;
+
+fn subprocess_output_channel() -> (mpsc::SyncSender<RawLogLine>, mpsc::Receiver<RawLogLine>) {
+    mpsc::sync_channel(SUBPROCESS_OUTPUT_BUFFER_LINES)
+}
+
 /// Shared per-service semaphore set handed to every worker of a run.
 pub(crate) type ServiceSemaphores = Arc<BTreeMap<String, Arc<BoundedSemaphore>>>;
 
@@ -397,7 +403,11 @@ impl WorkerInner {
         self.flags.stop_requested() || idx.is_some_and(|index| self.is_cancelled(index))
     }
 
-    fn spawn_reader(&self, holder: &Arc<ChildHolder>, sender: mpsc::Sender<RawLogLine>) -> bool {
+    fn spawn_reader(
+        &self,
+        holder: &Arc<ChildHolder>,
+        sender: mpsc::SyncSender<RawLogLine>,
+    ) -> bool {
         let Some(stdout) = holder.take_stdout() else {
             return false;
         };
@@ -586,7 +596,7 @@ impl WorkerInner {
                 let holder = Arc::new(ChildHolder::new(child));
                 self.set_current_child(Some(Arc::clone(&holder)));
 
-                let (line_sender, line_receiver) = mpsc::channel::<RawLogLine>();
+                let (line_sender, line_receiver) = subprocess_output_channel();
                 if !self.spawn_reader(&holder, line_sender) {
                     let (classified, classified_message) = self.classify_exception(
                         idx,
@@ -1136,6 +1146,28 @@ mod tests {
     use super::*;
     use crate::tests::fake_child_command;
     use gdl_core::parse_line;
+
+    #[test]
+    fn subprocess_output_queue_applies_backpressure_at_its_bound() {
+        let (sender, _receiver) = subprocess_output_channel();
+        for _ in 0..SUBPROCESS_OUTPUT_BUFFER_LINES {
+            assert!(
+                sender
+                    .try_send(RawLogLine {
+                        text: String::new(),
+                        truncated: false,
+                    })
+                    .is_ok()
+            );
+        }
+        assert!(matches!(
+            sender.try_send(RawLogLine {
+                text: String::new(),
+                truncated: false,
+            }),
+            Err(mpsc::TrySendError::Full(_))
+        ));
+    }
 
     fn job(raw: &str) -> DownloadJob {
         parse_line(raw, "", "").expect("job")

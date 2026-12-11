@@ -9,12 +9,15 @@
 
 /// Report whether `text` parses as a single Python expression.
 pub(crate) fn is_valid_expression(text: &str) -> bool {
-    if text.contains('\0') {
+    if text.contains('\0') || text.len() > 16 * 1024 {
         return false;
     }
     let Ok(tokens) = tokenize(text) else {
         return false;
     };
+    if tokens.len() > 512 {
+        return false;
+    }
     Parser { tokens, pos: 0 }.parse_eval().is_ok()
 }
 
@@ -1418,6 +1421,12 @@ mod tests {
         ] {
             assert!(!is_valid_expression(text), "{text:?} should be invalid");
         }
+    }
+
+    #[test]
+    fn deeply_nested_filter_is_rejected_without_recursing_unboundedly() {
+        let text = format!("{}1{}", "(".repeat(20_000), ")".repeat(20_000));
+        assert!(!is_valid_expression(&text));
     }
 
     #[test]

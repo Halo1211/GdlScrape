@@ -355,6 +355,9 @@ pub(crate) struct App {
     /// snapshot flow).
     pub editor_path_snapshots: std::collections::BTreeMap<(String, String), serde_json::Value>,
     pub editor_postprocessor: Option<pages::editor_postprocessor::PostprocessorState>,
+    /// Stage-2 composer state (generated-form/reference pendings, path
+    /// overrides, OAuth process; see `pages::composer::Stage2State`).
+    pub composer_stage2: pages::composer::Stage2State,
 }
 
 impl App {
@@ -383,11 +386,7 @@ impl App {
         controller.gdl_cmd = gdl_core::find_gallery_dl().unwrap_or_default();
         controller.config_path = gdl_core::detect_config_path();
         controller.output_dir = "./downloads".to_owned();
-        controller.autosave_path = Some(
-            app_dir
-                .join(".gallery_dl_gui_dashboard")
-                .join("autosave.json"),
-        );
+        controller.autosave_path = QueueController::default_autosave_path();
         // Replay the Python `AppWindow.__init__` order: env probe, then
         // counts.  (`_load_autosave_silently` runs on a worker thread from
         // `run_gui` and posts the editor text back to the GUI thread.)
@@ -426,6 +425,7 @@ impl App {
             editor_path_rules: None,
             editor_path_snapshots: std::collections::BTreeMap::new(),
             editor_postprocessor: None,
+            composer_stage2: pages::composer::Stage2State::default(),
         }
     }
 

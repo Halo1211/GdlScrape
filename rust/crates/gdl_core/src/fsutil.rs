@@ -116,7 +116,7 @@ pub fn human_size(num: f64) -> String {
     for unit in ["B", "KB", "MB", "GB", "TB"] {
         if value < 1024.0 || unit == "TB" {
             return if unit == "B" {
-                format!("{:.0} B", value)
+                format!("{} B", value.trunc() as i64)
             } else {
                 format!("{value:.1} {unit}")
             };
@@ -320,26 +320,19 @@ pub fn process_is_running(pid: u32) -> bool {
 
 #[cfg(windows)]
 fn windows_process_is_running(pid: u32) -> bool {
-    use std::process::Command;
-    let filter = format!("PID eq {pid}");
-    match Command::new("tasklist")
-        .args(["/FI", &filter, "/NH", "/FO", "CSV"])
-        .output()
-    {
-        Ok(output) => {
-            let text = String::from_utf8_lossy(&output.stdout);
-            let expected = pid.to_string();
-            text.lines().any(|line| {
-                let mut fields = line.split(',');
-                let _image = fields.next();
-                fields
-                    .next()
-                    .map(|field| field.trim().trim_matches('"') == expected)
-                    .unwrap_or(false)
-            })
-        }
-        Err(_) => true,
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError};
+    use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject};
+    // SAFETY: OpenProcess returns an owned handle; it is closed on every success path.
+    let handle = unsafe { OpenProcess(0x0010_0000, 0, pid) };
+    if handle.is_null() {
+        // Preserve the Python conservative rule for access denied/unknown errors.
+        return !matches!(unsafe { GetLastError() }, 87 | 1168);
     }
+    // SAFETY: handle is valid and owned by this function.
+    let result = unsafe { WaitForSingleObject(handle, 0) };
+    // SAFETY: handle was returned by OpenProcess and has not yet been closed.
+    unsafe { CloseHandle(handle) };
+    result != 0
 }
 
 #[cfg(unix)]
@@ -740,6 +733,7 @@ mod tests {
     #[test]
     fn formats_human_sizes() {
         assert_eq!(human_size(1.0), "1 B");
+        assert_eq!(human_size(1.9), "1 B");
         assert_eq!(human_size(1536.0), "1.5 KB");
     }
 

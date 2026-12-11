@@ -21,6 +21,8 @@ gdl_manage = { path = "../gdl_manage" }
 gdl_links = { path = "../gdl_links" }
 gdl_composer = { path = "../gdl_composer" }
 gdl_tools = { path = "../gdl_tools" }
+gdl_logic = { path = "../gdl_logic" }
+arboard = "3"
 serde_json = "1"
 rfd = "0.18"
 

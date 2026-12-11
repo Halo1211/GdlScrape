@@ -148,6 +148,41 @@ pub fn validate_xlsx_archive(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Calamine exposes worksheet names in order but does not expose the OOXML
+/// workbookView `activeTab` value, so read that index directly from workbook.xml.
+fn xlsx_active_sheet_index(path: &Path) -> usize {
+    use std::io::Read;
+    let Ok(file) = File::open(path) else {
+        return 0;
+    };
+    let Ok(mut archive) = zip::ZipArchive::new(file) else {
+        return 0;
+    };
+    let Ok(mut workbook) = archive.by_name("xl/workbook.xml") else {
+        return 0;
+    };
+    let mut xml = String::new();
+    if workbook.read_to_string(&mut xml).is_err() {
+        return 0;
+    }
+    let Some(view) = xml
+        .split("<workbookView")
+        .nth(1)
+        .and_then(|tail| tail.split('>').next())
+    else {
+        return 0;
+    };
+    let Some(value) = view.split("activeTab=").nth(1) else {
+        return 0;
+    };
+    let digits: String = value
+        .chars()
+        .skip_while(|c| *c == '\'' || *c == '"')
+        .take_while(char::is_ascii_digit)
+        .collect();
+    digits.parse::<usize>().unwrap_or(0)
+}
+
 // ---------------------------------------------------------------------------
 // csv.Sniffer port
 // ---------------------------------------------------------------------------
@@ -745,7 +780,7 @@ fn row_first_command(values: &[Data]) -> String {
 }
 
 /// `QueueControllerMixin.read_xlsx_as_commands(path)` with calamine in
-/// place of openpyxl. The active (first) worksheet is read from `A1` to
+/// place of openpyxl. The active worksheet is read from `A1` to
 /// the last used cell, mirroring openpyxl's `iter_rows(values_only=True)`
 /// padding.
 pub fn read_xlsx_as_commands(path: &Path) -> Result<String, String> {
@@ -762,7 +797,11 @@ pub fn read_xlsx_as_commands(path: &Path) -> Result<String, String> {
         open_workbook::<Xlsx<std::io::BufReader<File>>, _>(path)
             .map_err(|error| error.to_string())?;
     let sheet_names = workbook.sheet_names();
-    let Some(sheet_name) = sheet_names.first() else {
+    let active_index = xlsx_active_sheet_index(path);
+    let Some(sheet_name) = sheet_names
+        .get(active_index)
+        .or_else(|| sheet_names.first())
+    else {
         return Err("XLSX workbook has no active worksheet".to_owned());
     };
     let range = workbook
@@ -1277,6 +1316,34 @@ mod tests {
             jobs.iter().map(|job| job.dest.clone()).collect::<Vec<_>>(),
             ["D:/Creator  Name", "D:/Creator  Name"]
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn xlsx_reads_the_active_worksheet() {
+        let dir = temp_dir("xlsxactive");
+        let path = dir.join("active.xlsx");
+        let mut workbook = rust_xlsxwriter::Workbook::new();
+        workbook
+            .add_worksheet()
+            .set_name("README")
+            .expect("name")
+            .write_string(0, 0, "not a command")
+            .expect("cell");
+        workbook
+            .add_worksheet()
+            .set_name("Data")
+            .expect("name")
+            .write_string(0, 0, "https://example.com/active")
+            .expect("cell");
+        workbook
+            .worksheet_from_name("Data")
+            .expect("active sheet")
+            .set_active(true);
+        workbook.save(&path).expect("save");
+        let jobs = jobs_of(&read_xlsx_as_commands(&path).expect("read active sheet"));
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].url, "https://example.com/active");
         let _ = std::fs::remove_dir_all(dir);
     }
 
