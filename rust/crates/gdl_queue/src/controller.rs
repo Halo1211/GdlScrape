@@ -431,6 +431,9 @@ pub struct QueueController {
     pub gdl_cmd: String,
     pub config_path: Option<String>,
     pub audit_mode: bool,
+    pub dark_theme_enabled: bool,
+    pub compact_mode: bool,
+    pub active_account_profile_id: Option<i64>,
     pub retry_strategy: BTreeMap<String, bool>,
     pub service_policy: BTreeMap<String, ServicePolicy>,
     pub worker_count_setting: usize,
@@ -441,7 +444,6 @@ pub struct QueueController {
     pub archive_format: String,
     pub compress_enabled: bool,
     pub convert_webp: bool,
-    pub active_account_profile_id: Option<i64>,
     pub delayed_start_at: Option<Instant>,
     pub scheduled_queue_restore: Option<String>,
     pub scheduled_queue_state: Option<QueueSnapshot>,
@@ -508,6 +510,9 @@ impl QueueController {
             gdl_cmd: String::new(),
             config_path: None,
             audit_mode: false,
+            dark_theme_enabled: false,
+            compact_mode: false,
+            active_account_profile_id: None,
             retry_strategy: default_retry_strategy(),
             service_policy: BTreeMap::new(),
             worker_count_setting: 3,
@@ -518,7 +523,6 @@ impl QueueController {
             archive_format: "zip".to_owned(),
             compress_enabled: false,
             convert_webp: false,
-            active_account_profile_id: None,
             delayed_start_at: None,
             scheduled_queue_restore: None,
             scheduled_queue_state: None,
@@ -1540,10 +1544,7 @@ impl QueueController {
 
     // -- autosave / recovery ------------------------------------------------------
 
-    /// Queue portion of the Python autosave file (`session_data` schema 4
-    /// `commands`, redacted like `redact_sensitive_database_text`).
-    /// Writing the full GUI session is the system-tools port's job; this
-    /// crate owns the queue text that the controller autosaves from.
+    /// Minimal queue-only compatible autosave payload.
     pub fn autosave_session_json(editor_text: &str) -> String {
         serde_json::json!({
             "schema": 4,
@@ -1570,8 +1571,28 @@ impl QueueController {
             .scheduled_queue_restore
             .as_deref()
             .unwrap_or(&self.editor_text);
-        atomic_write_text(path, &Self::autosave_session_json(source))
-            .map_err(|error| error.to_string())
+        let session = serde_json::json!({
+            "schema": 4,
+            "commands": redact_sensitive_database_text(source),
+            "output_dir": self.output_dir,
+            "gdl_cmd": self.gdl_cmd,
+            "config_path": self.config_path,
+            "workers": self.worker_count_setting,
+            "cookies": self.cookies_browser,
+            "retries": self.retries_setting,
+            "delay_minutes": self.delay_minutes,
+            "compress": self.compress_enabled,
+            "archive_format": self.archive_format,
+            "convert_webp": self.convert_webp,
+            "audit_mode": self.audit_mode,
+            "theme": self.dark_theme_enabled,
+            "compact_mode": self.compact_mode,
+            "active_account_profile_id": self.active_account_profile_id,
+            "help_language": self.help_language,
+            "service_policy": self.service_policy,
+            "retry_strategy": self.retry_strategy,
+        });
+        atomic_write_text(path, &session.to_string()).map_err(|error| error.to_string())
     }
 
     /// `autosave_session`: silently swallow failures, like Python.
@@ -2257,9 +2278,22 @@ pub(crate) mod tests {
         let mut c = controller();
         c.autosave_path = Some(path.clone());
         c.editor_text = "https://example.com/a?token=topsecret".to_owned();
+        c.dark_theme_enabled = true;
+        c.compact_mode = true;
+        c.active_account_profile_id = Some(42);
+        c.output_dir = "downloads".to_owned();
+        c.worker_count_setting = 7;
+        c.audit_mode = true;
         c.try_autosave_session().expect("autosave");
         let raw = std::fs::read_to_string(&path).expect("read autosave");
         assert!(!raw.contains("topsecret"), "autosave must redact: {raw}");
+        let saved: serde_json::Value = serde_json::from_str(&raw).expect("session JSON");
+        assert_eq!(saved["theme"], true);
+        assert_eq!(saved["compact_mode"], true);
+        assert_eq!(saved["active_account_profile_id"], 42);
+        assert_eq!(saved["output_dir"], "downloads");
+        assert_eq!(saved["workers"], 7);
+        assert_eq!(saved["audit_mode"], true);
         let mut restored = controller();
         assert!(restored.restore_autosave(&path));
         assert_eq!(restored.jobs.len(), 1);

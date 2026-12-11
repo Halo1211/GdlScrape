@@ -39,19 +39,50 @@ pub(crate) fn sort_jobs_by_tag(jobs: &mut [DownloadJob]) {
 /// commands (Tools -> Output by Tag).
 pub(crate) fn output_by_tag_text(jobs: &[DownloadJob], output_dir: &str) -> String {
     let base = output_dir.trim_end_matches(['/', '\\']);
-    let mut lines = Vec::with_capacity(jobs.len());
-    for job in jobs {
-        if !job.is_command && !job.tag.trim().is_empty() && job.raw == job.url {
-            lines.push(format!(
-                "gallery-dl -d \"{base}/{}\" {}",
-                job.tag.trim(),
-                job.url
-            ));
-        } else {
-            lines.push(job.raw.clone());
-        }
-    }
+    let mut job_index = 0usize;
+    let lines = gdl_core::jobs_to_database_text(jobs)
+        .lines()
+        .map(|line| {
+            if line.trim().is_empty() || line.trim_start().starts_with('#') {
+                return line.to_owned();
+            }
+            let Some(job) = jobs.get(job_index) else {
+                return line.to_owned();
+            };
+            job_index += 1;
+            if !job.is_command
+                && !job.tag.trim().is_empty()
+                && job.raw == job.url
+                && (job.dest.is_empty() || job.dest == "-")
+            {
+                let folder = format!("{base}/{}", job.tag.trim()).replace('\\', "/");
+                format!(
+                    "gallery-dl -d \"{}\" {}",
+                    folder.replace('"', "\\\""),
+                    job.url
+                )
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>();
     lines.join("\n")
+}
+
+pub(crate) fn validate_dry_run_job(
+    job: &DownloadJob,
+    command: &str,
+    config: Option<&str>,
+    output: &str,
+    cookies: &str,
+    retries: i64,
+    policy: &BTreeMap<String, gdl_core::ServicePolicy>,
+) -> Result<(), String> {
+    if !job.is_command && job.url.trim().is_empty() {
+        return Err("URL is empty".to_owned());
+    }
+    gdl_worker::build_command(command, config, output, cookies, retries, "", job, policy)
+        .map(|_| ())
 }
 
 /// Archive path snippet shown by the Archive Path Assistant.
@@ -80,14 +111,19 @@ pub(crate) fn tools_controller_action(
         "resume-unfinished" => {
             if app.controller.active_workers == 0 {
                 app.controller.rebuild_from_text();
-                let indices = app.controller.current_run_indices();
+                let indices: Vec<usize> = app
+                    .controller
+                    .current_run_indices()
+                    .into_iter()
+                    .filter(|index| !app.controller.done_indices.contains(index))
+                    .collect();
                 if indices.is_empty() {
                     app.controller
                         .append_log("[queue] no unfinished rows to resume.");
                 } else {
                     let _ =
                         app.controller
-                            .start_indices(&indices, true, "manual-resume", None, false);
+                            .start_indices(&indices, false, "manual-resume", None, false);
                 }
             }
         }
@@ -95,12 +131,25 @@ pub(crate) fn tools_controller_action(
             app.controller.rebuild_from_text();
             let mut lines = Vec::new();
             for (index, job) in app.controller.jobs.iter().enumerate() {
-                let ok = !job.url.trim().is_empty() || job.is_command;
+                let validation = validate_dry_run_job(
+                    job,
+                    &app.controller.gdl_cmd,
+                    app.controller.config_path.as_deref(),
+                    &app.controller.output_dir,
+                    &app.controller.cookies_browser,
+                    app.controller.retries_setting,
+                    &app.controller.service_policy,
+                );
+                let ok = validation.is_ok();
                 lines.push(format!(
-                    "{} #{}. {}",
+                    "{} #{}. {}{}",
                     if ok { "OK" } else { "FAIL" },
                     index + 1,
-                    gdl_core::redact_sensitive_text(&job.raw)
+                    gdl_core::redact_sensitive_text(&job.raw),
+                    validation
+                        .err()
+                        .map(|error| format!(" — {error}"))
+                        .unwrap_or_default()
                 ));
             }
             if lines.is_empty() {
@@ -286,6 +335,68 @@ pub(crate) fn handle_tools_action(
                 refresh(window, &mut app, false);
             }
         }
+        "output-by-tag" => {
+            let jobs = {
+                let Ok(mut app) = app_arc.lock() else {
+                    return true;
+                };
+                if app.controller.active_workers > 0 {
+                    drop(app);
+                    window.set_message_title("Output by Tag".into());
+                    window.set_message_text(
+                        "Stop the current download before changing the queue.".into(),
+                    );
+                    window.set_show_message(true);
+                    return true;
+                }
+                app.controller.editor_text = snapshot.editor_text.clone();
+                app.controller.rebuild_from_text();
+                app.controller.jobs.clone()
+            };
+            let start_dir = app_dir.clone();
+            spawn_and_post(
+                window,
+                app_arc,
+                move || {
+                    rfd::FileDialog::new()
+                        .set_directory(&start_dir)
+                        .pick_folder()
+                        .map(|folder| {
+                            let text = output_by_tag_text(&jobs, &folder.display().to_string());
+                            let count = jobs
+                                .iter()
+                                .filter(|job| {
+                                    !job.is_command
+                                        && !job.tag.trim().is_empty()
+                                        && job.raw == job.url
+                                        && (job.dest.is_empty() || job.dest == "-")
+                                })
+                                .count();
+                            (text, count)
+                        })
+                },
+                |window, app, candidate| {
+                    let Some((text, count)) = candidate else {
+                        return;
+                    };
+                    if count == 0 {
+                        window.set_message_title("Output by Tag".into());
+                        window.set_message_text(
+                            "No tagged URL rows without an explicit destination were found.".into(),
+                        );
+                        window.set_show_message(true);
+                        return;
+                    }
+                    app.pending_output_by_tag = Some(text);
+                    app.pending_resume = Some("apply-output-by-tag".to_owned());
+                    window.set_confirm_title("Output by Tag".into());
+                    window.set_confirm_prompt(
+                        format!("Apply tag-based destination to {count} row(s)?").into(),
+                    );
+                    window.set_show_confirm(true);
+                },
+            );
+        }
         "export-error-csv" => {
             let target = exports_dir(&app_dir).join("error-summary.csv");
             let jobs = snapshot.jobs.clone();
@@ -353,6 +464,10 @@ pub(crate) fn handle_tools_action(
             let config_path = snapshot.config_path.clone();
             let cookies = snapshot.cookies.clone();
             let retries = snapshot.retries;
+            let workers = snapshot.workers;
+            let audit_mode = snapshot.audit_mode;
+            let compact_mode = snapshot.compact_mode;
+            let output_dir = snapshot.output_dir.clone();
             let indonesian = snapshot.indonesian;
             spawn_and_post(
                 window,
@@ -360,7 +475,7 @@ pub(crate) fn handle_tools_action(
                 move || {
                     let (messages, mut on_log, mut on_message) = collect_messages();
                     let input = gdl_reports::DiagnosticInput {
-                        output_text: "",
+                        output_text: &output_dir,
                         config_path: config_path.as_deref(),
                         gallery_dl_command: Some(&gdl_cmd),
                         jobs: jobs.len(),
@@ -368,11 +483,11 @@ pub(crate) fn handle_tools_action(
                         failed: results.values().filter(|r| r.status == "failed").count(),
                         stopped: results.values().filter(|r| r.status == "stopped").count(),
                         cancelled: results.values().filter(|r| r.status == "cancelled").count(),
-                        workers: 0,
+                        workers: workers.min(32) as i64,
                         cookies_browser: &cookies,
                         retries,
-                        audit_mode: false,
-                        compact_mode: false,
+                        audit_mode,
+                        compact_mode,
                         log_lines: &log_lines,
                     };
                     let data = gdl_reports::diagnostic_data(&input);
@@ -587,5 +702,40 @@ mod tests {
         let text = output_by_tag_text(&jobs, "C:/out");
         assert!(text.contains("gallery-dl -d \"C:/out/art\" https://example.com/a"));
         assert!(text.contains("gallery-dl https://example.com/b"));
+    }
+
+    #[test]
+    fn output_by_tag_keeps_headers_and_explicit_destinations() {
+        let mut first = job("site", "set one", "https://example.com/a");
+        first.notes = "keep this note".to_owned();
+        let mut second = job("site", "set one", "https://example.com/b");
+        second.dest = "D:/chosen".to_owned();
+        let text = output_by_tag_text(&[first, second], "D:/base");
+        assert!(text.contains("# set one\n#@notes keep this note\ngallery-dl -d \"D:/base/set one\" https://example.com/a"));
+        assert!(text.ends_with("https://example.com/b"));
+        assert!(!text.contains("D:/base/set one\" https://example.com/b"));
+    }
+
+    #[test]
+    fn dry_run_uses_the_command_builder_and_reports_empty_urls() {
+        let valid = job("site", "", "https://example.com/a");
+        assert!(
+            validate_dry_run_job(
+                &valid,
+                "gallery-dl",
+                None,
+                "./downloads",
+                "none",
+                0,
+                &BTreeMap::new()
+            )
+            .is_ok()
+        );
+        let empty = job("", "", "");
+        assert_eq!(
+            validate_dry_run_job(&empty, "gallery-dl", None, "", "none", 0, &BTreeMap::new()),
+            Err("URL is empty".to_owned())
+        );
+        assert!(validate_dry_run_job(&valid, "", None, "", "none", 0, &BTreeMap::new()).is_err());
     }
 }

@@ -527,7 +527,12 @@ mod tests {
     #[test]
     fn windows_credential_round_trip_and_cleanup() {
         let reference = format!("gdl-test-{}", uuid_hex());
-        win_set(&reference, "test secret").expect("credential write");
+        if let Err(error) = win_set(&reference, "test secret") {
+            if error.contains("1312") || error.contains("logon session does not exist") {
+                return;
+            }
+            panic!("credential write: {error}");
+        }
         assert_eq!(
             win_get(&reference).expect("credential read").as_deref(),
             Some("test secret")
@@ -541,8 +546,19 @@ mod tests {
     fn windows_compound_credentials_preserve_accounts() {
         let a = format!("gdl-test-a-{}", uuid_hex());
         let b = format!("gdl-test-b-{}", uuid_hex());
-        win_set(&a, "secret A").expect("set A");
-        win_set(&b, "secret B").expect("set B");
+        if let Err(error) = win_set(&a, "secret A") {
+            if error.contains("1312") || error.contains("logon session does not exist") {
+                return;
+            }
+            panic!("set A: {error}");
+        }
+        if let Err(error) = win_set(&b, "secret B") {
+            if error.contains("1312") || error.contains("logon session does not exist") {
+                let _ = win_delete(&a);
+                return;
+            }
+            panic!("set B: {error}");
+        }
         assert_eq!(win_get(&a).expect("get A").as_deref(), Some("secret A"));
         assert_eq!(win_get(&b).expect("get B").as_deref(), Some("secret B"));
         win_delete(&a).expect("delete A");

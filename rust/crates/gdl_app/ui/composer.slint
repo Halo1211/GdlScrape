@@ -809,6 +809,7 @@ export component ComposerDialog inherits Rectangle {
     property <[string]> tab-labels: root.config-only ? (root.indonesian ? ["Mulai di sini", "Default", "Opsi", "Login & Cookies", "Situs", "Pratinjau"] : ["Start here", "Defaults", "Options", "Login & Cookies", "Sites", "Preview"]) : (root.indonesian ? ["Cara Pakai", "1. Tautan dan tujuan", "2. Opsi untuk job ini", "Login untuk job ini", "Situs", "Pratinjau"] : ["How to use", "1. Links and destination", "2. Options for these jobs", "Login for these jobs", "Sites", "Preview"]);
     property <[string]> preview-labels: root.indonesian ? ["Command final", "Penjelasan perubahan", "Config gabungan", "Bantuan config"] : ["Final command", "Changes explained", "Merged config", "Config helper"];
     background: #00000099;
+    TouchArea { width: parent.width; height: parent.height; clicked => { } }
     Rectangle {
         width: min(root.width - 40px, root.config-only ? 900px : 980px);
         height: min(root.height - 40px, root.config-only ? 620px : 740px);

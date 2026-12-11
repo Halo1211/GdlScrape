@@ -127,13 +127,14 @@ impl ManageState {
 }
 
 /// Account and schedule table headings, kept in the same order as Python.
-pub fn management_tabs(indonesian: bool) -> [&'static str; 5] {
+pub fn management_tabs(indonesian: bool) -> [&'static str; 6] {
     if indonesian {
         [
             "Aplikasi dan File",
             "Library",
             "Jadwal",
             "URL Clipboard",
+            "Riwayat",
             "Akun / Login",
         ]
     } else {
@@ -142,6 +143,7 @@ pub fn management_tabs(indonesian: bool) -> [&'static str; 5] {
             "Library",
             "Schedules",
             "Clipboard URLs",
+            "History",
             "Accounts / Login",
         ]
     }
@@ -254,11 +256,15 @@ pub fn pull_account_form(state: &mut ManageState, values: &AccountFormValues<'_>
     state.account_form.cache_file = values.cache_path.to_owned();
 }
 
-pub fn save_account(state: &mut ManageState, store: &FeatureStore, vault: &gdl_store::SecretVault) {
+pub fn save_account(
+    state: &mut ManageState,
+    store: &FeatureStore,
+    vault: &gdl_store::SecretVault,
+    confirm: &mut dyn FnMut(&str, &str) -> bool,
+) {
     let catalog = account_site_model();
     let cache_dir = gdl_manage::paths::account_cache_dir()
         .unwrap_or_else(|_| std::env::temp_dir().join("gdl_accounts"));
-    let mut confirm = |_title: &str, _msg: &str| true;
     match accounts::save_profile(
         store,
         vault,
@@ -266,7 +272,7 @@ pub fn save_account(state: &mut ManageState, store: &FeatureStore, vault: &gdl_s
         &mut state.account_form,
         &catalog,
         &cache_dir,
-        &mut confirm,
+        confirm,
     ) {
         SaveProfileOutcome::Saved {
             account_id,
@@ -323,14 +329,14 @@ pub fn forget_account_secret(
     state: &mut ManageState,
     store: &FeatureStore,
     vault: &gdl_store::SecretVault,
+    confirm: &mut dyn FnMut(&str, &str) -> bool,
 ) {
-    let mut confirm = |_title: &str, _msg: &str| true;
     match accounts::forget_secret(
         store,
         vault,
         &mut state.account_editor,
         &mut state.account_form,
-        &mut confirm,
+        confirm,
     ) {
         ForgetSecretOutcome::Removed => {
             state.account_status = "Stored password/token was removed.".to_owned()
@@ -347,8 +353,8 @@ pub fn delete_account(
     store: &FeatureStore,
     vault: &gdl_store::SecretVault,
     active_id: &mut Option<i64>,
+    confirm: &mut dyn FnMut(&str, &str) -> bool,
 ) {
-    let mut confirm = |_title: &str, _msg: &str| true;
     let cache_dir = gdl_manage::paths::account_cache_dir()
         .unwrap_or_else(|_| std::env::temp_dir().join("gdl_accounts"));
     match accounts::delete_profile(
@@ -358,7 +364,7 @@ pub fn delete_account(
         &mut state.account_form,
         active_id,
         &cache_dir,
-        &mut confirm,
+        confirm,
     ) {
         DeleteProfileOutcome::Deleted { warnings, .. } => {
             state.account_status = "Profile deleted.".to_owned();
@@ -670,11 +676,24 @@ pub fn add_library_from_queue(
     state: &mut ManageState,
     store: &FeatureStore,
     jobs: &[gdl_core::DownloadJob],
+    account_profile_id: Option<i64>,
 ) {
-    let import = gdl_manage::library_entries_from_jobs(jobs, None);
+    let import = gdl_manage::library_entries_from_jobs(jobs, account_profile_id);
+    let redacted_count = import.redacted_count;
     match store.add_library_entries(&import.entries) {
         Ok(ids) => {
-            state.library_status = format!("Added {} library entr(y/ies).", ids.len());
+            state.library_status = format!(
+                "Added {} library entr(y/ies).{}",
+                ids.len(),
+                if redacted_count > 0 {
+                    format!(
+                        " {}",
+                        gdl_manage::library_credentials_warning(redacted_count)
+                    )
+                } else {
+                    String::new()
+                }
+            );
             refresh_library(state, store);
         }
         Err(err) => {
@@ -690,6 +709,11 @@ pub fn queue_selected_library(
     state: &mut ManageState,
     controller: &mut gdl_queue::QueueController,
 ) -> usize {
+    if controller.active_workers > 0 {
+        state.library_status =
+            "Wait for the current download to finish before queueing a library item.".to_owned();
+        return 0;
+    }
     let Some(row) = state.library.get(state.selected_library as usize) else {
         state.library_status = "No library row selected.".to_owned();
         return 0;
@@ -699,18 +723,9 @@ pub fn queue_selected_library(
         state.library_status = "Selected row has no URL.".to_owned();
         return 0;
     }
-    let before = controller.jobs.len();
-    controller.editor_text.push_str(
-        if controller.editor_text.ends_with('\n') || controller.editor_text.is_empty() {
-            ""
-        } else {
-            "\n"
-        },
-    );
-    controller.editor_text.push_str(url);
-    controller.editor_text.push('\n');
+    controller.editor_text = format!("{url}\n");
     controller.rebuild_from_text();
-    let added = controller.jobs.len().saturating_sub(before);
+    let added = controller.jobs.len();
     state.library_status = format!("Queued {added} item(s) from library.");
     added
 }
@@ -744,7 +759,11 @@ pub fn history_rows(state: &ManageState) -> Vec<String> {
         .history
         .iter()
         .map(|row| {
-            let time = row.get("time").and_then(Value::as_str).unwrap_or("");
+            let time = row
+                .get("occurred_at")
+                .or_else(|| row.get("time"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
             let status = row.get("status").and_then(Value::as_str).unwrap_or("");
             let service = row.get("service").and_then(Value::as_str).unwrap_or("");
             let url = row.get("url").and_then(Value::as_str).unwrap_or("");
@@ -776,7 +795,13 @@ mod tests {
     fn tab_labels_keep_python_order() {
         assert_eq!(
             management_tabs(false)[1..],
-            ["Library", "Schedules", "Clipboard URLs", "Accounts / Login"]
+            [
+                "Library",
+                "Schedules",
+                "Clipboard URLs",
+                "History",
+                "Accounts / Login"
+            ]
         );
         assert_eq!(management_tabs(true)[1], "Library");
     }
@@ -798,5 +823,20 @@ mod tests {
         assert_eq!(state.schedule_mode, "interval");
         assert_eq!(state.schedule_interval, 60);
         assert!(state.schedule_enabled);
+    }
+
+    #[test]
+    fn history_view_model_reads_sql_timestamp_column() {
+        let mut state = ManageState::default();
+        state.history.push(serde_json::json!({
+            "occurred_at": "2025-01-02 03:04:05",
+            "status": "done",
+            "service": "pixiv",
+            "url": "https://example.com/a"
+        }));
+        assert_eq!(
+            history_rows(&state),
+            ["2025-01-02 03:04:05  [done]  pixiv  https://example.com/a"]
+        );
     }
 }

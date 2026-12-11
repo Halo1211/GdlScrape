@@ -139,15 +139,18 @@ pub(crate) fn handle_dashboard_action(
         }
         "paste" => {
             if let Ok(mut app) = app_arc.lock() {
-                let message = if app.controller.ui_is_indonesian() {
-                    "Clipboard tidak tersedia di port Slint ini; tempel dengan Ctrl+V langsung ke editor Tautan / Perintah."
-                } else {
-                    "Clipboard access is not available in this Slint port; paste directly into the Links / Commands editor with Ctrl+V."
-                };
-                app.controller.append_log(&format!("[paste] {message}"));
-                window.set_message_title("Paste".into());
-                window.set_message_text(message.into());
-                window.set_show_message(true);
+                match crate::pages::composer::read_clipboard_text() {
+                    Ok(text) if app.controller.paste_clipboard_text(&text) => {
+                        window.set_commands_text(app.controller.editor_text.clone().into());
+                        app.models_dirty = true;
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        window.set_message_title("Paste".into());
+                        window.set_message_text(error.into());
+                        window.set_show_message(true);
+                    }
+                }
                 refresh(window, &mut app, false);
             }
         }
@@ -216,15 +219,17 @@ pub(crate) fn handle_dashboard_action(
         }
         "help-copy" => {
             if let Ok(mut app) = app_arc.lock() {
-                let message = if app.controller.ui_is_indonesian() {
-                    "Clipboard tidak tersedia di port Slint ini; gunakan Export TXT untuk menyimpan panduan."
-                } else {
-                    "Clipboard access is not available in this Slint port; use Export TXT to save the guide."
-                };
-                app.controller.append_log(&format!("[help] {message}"));
-                window.set_message_title("Copy Guide".into());
-                window.set_message_text(message.into());
-                window.set_show_message(true);
+                match crate::pages::composer::copy_to_clipboard(&gdl_reports::sample_txt_database())
+                {
+                    Ok(()) => app
+                        .controller
+                        .append_log("[help] guide copied to clipboard"),
+                    Err(error) => {
+                        window.set_message_title("Copy Guide".into());
+                        window.set_message_text(error.into());
+                        window.set_show_message(true);
+                    }
+                }
                 refresh(window, &mut app, false);
             }
         }

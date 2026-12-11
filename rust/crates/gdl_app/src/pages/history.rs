@@ -62,6 +62,26 @@ pub(crate) fn handle_history_action(
             }
         }
         "history-clear" => {
+            let confirmation = app_arc
+                .lock()
+                .ok()
+                .map(|app| Arc::clone(&app.confirm_state));
+            if let Some(confirmation) = confirmation
+                && !crate::app::lock(&confirmation).request(
+                    if window.get_indonesian() {
+                        "Hapus riwayat"
+                    } else {
+                        "Clear history"
+                    },
+                    if window.get_indonesian() {
+                        "Hapus seluruh riwayat pekerjaan tersimpan?"
+                    } else {
+                        "Delete all saved job history?"
+                    },
+                )
+            {
+                return true;
+            }
             if let Some(store) = store {
                 spawn_and_post(
                     window,

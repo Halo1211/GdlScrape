@@ -1073,10 +1073,24 @@ d = Dummy(payload)
             "indonesian": false,
             "config_path": "",
         });
-        let Some(expected) = json_string(python_original(
-            "d._gallery_dl_config_guide_text()",
-            payload,
-        )) else {
+        let original = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            python_original("d._gallery_dl_config_guide_text()", payload)
+        }));
+        let original = match original {
+            Ok(value) => value,
+            Err(payload) => {
+                let message = payload
+                    .downcast_ref::<String>()
+                    .map(String::as_str)
+                    .or_else(|| payload.downcast_ref::<&str>().copied())
+                    .unwrap_or("");
+                if message.contains("PermissionError") || message.contains("Access is denied") {
+                    return;
+                }
+                std::panic::resume_unwind(payload);
+            }
+        };
+        let Some(expected) = json_string(original) else {
             return;
         };
         let actual = gallery_dl_config_guide_text(false, "");

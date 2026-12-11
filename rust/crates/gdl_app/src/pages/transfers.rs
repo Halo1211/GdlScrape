@@ -3,7 +3,6 @@
 
 use std::sync::{Arc, Mutex};
 
-use gdl_core::DownloadJob;
 use slint::{ModelRc, VecModel};
 
 use crate::app::AppWindow;
@@ -23,8 +22,9 @@ pub(crate) fn canonical_queue_filter(value: &str) -> String {
 }
 
 /// Numbered, redacted preview of the final commands (Command Preview).
+#[cfg(test)]
 pub(crate) fn build_preview_text(
-    jobs: &[DownloadJob],
+    jobs: &[gdl_core::DownloadJob],
     output_dir: &str,
     indonesian: bool,
 ) -> String {
@@ -60,6 +60,54 @@ pub(crate) fn build_preview_text(
     lines.join("\n")
 }
 
+pub(crate) fn build_final_preview_text(app: &App, indonesian: bool) -> String {
+    if app.controller.jobs.is_empty() {
+        return if indonesian {
+            "Tidak ada URL atau command yang dimuat."
+        } else {
+            "No URL or command loaded."
+        }
+        .to_owned();
+    }
+    let mut lines = vec![format!(
+        "{} ({}):",
+        if indonesian {
+            "Pratinjau command final"
+        } else {
+            "Final command preview"
+        },
+        app.controller.jobs.len()
+    )];
+    for (index, job) in app.controller.jobs.iter().take(50).enumerate() {
+        let result = gdl_worker::build_command(
+            &app.controller.gdl_cmd,
+            app.controller.config_path.as_deref(),
+            &app.controller.output_dir,
+            &app.controller.cookies_browser,
+            app.controller.retries_setting,
+            "",
+            job,
+            &app.controller.service_policy,
+        );
+        match result {
+            Ok(argv) => lines.push(format!(
+                "{}. {}",
+                index + 1,
+                gdl_core::redact_sensitive_text(&gdl_tools::system_tools::command_preview(&argv))
+            )),
+            Err(error) => lines.push(format!(
+                "{}. ERROR: {}",
+                index + 1,
+                gdl_core::redact_sensitive_text(&error)
+            )),
+        }
+    }
+    if app.controller.jobs.len() > 50 {
+        lines.push(format!("… {} more row(s)", app.controller.jobs.len() - 50));
+    }
+    lines.join("\n")
+}
+
 /// Build the visible queue-row model (the `refresh` block for TRANSFERS).
 pub(crate) fn build_queue_model(window: &AppWindow, app: &mut App) {
     let controller = &app.controller;
@@ -83,6 +131,15 @@ pub(crate) fn build_queue_model(window: &AppWindow, app: &mut App) {
             service_color: service_color(&job.service),
         });
     }
+    let selected_row = controller
+        .selection
+        .iter()
+        .next()
+        .and_then(|selected| app.visible_map.iter().position(|index| index == selected));
+    if selected_row.is_none() && !controller.selection.is_empty() {
+        app.controller.selection.clear();
+    }
+    window.set_selected_row(selected_row.map_or(-1, |position| position as i32));
     window.set_queue_model(ModelRc::new(VecModel::from(queue_rows)));
 }
 
@@ -124,11 +181,10 @@ pub(crate) fn preview_controller_action(
     app: &mut App,
     snapshot: &ActionSnapshot,
 ) {
-    let text = build_preview_text(
-        &app.controller.jobs.clone(),
-        &snapshot.output_dir,
-        snapshot.indonesian,
-    );
+    if app.controller.active_workers == 0 {
+        app.controller.rebuild_from_text();
+    }
+    let text = build_final_preview_text(app, snapshot.indonesian);
     app.controller.append_log("[preview] final commands shown");
     window.set_message_title("Preview".into());
     window.set_message_text(text.into());
@@ -148,6 +204,7 @@ pub(crate) fn dedupe_controller_action(window: &AppWindow, app: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gdl_core::DownloadJob;
 
     #[test]
     fn preview_redacts_secrets_and_numbers_rows() {

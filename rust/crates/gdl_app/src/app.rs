@@ -2,7 +2,7 @@
 //! the modal confirmation state machine, and dispatch of every UI action
 //! to its page module (`crate::pages::*`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
@@ -46,26 +46,13 @@ pub(crate) fn service_color(service: &str) -> Color {
 
 /// UTC `YYYY-MM-DD HH:MM:SS` from epoch seconds (history `occurred_at`).
 pub(crate) fn format_utc_timestamp(epoch_seconds: f64) -> String {
-    let total = epoch_seconds.max(0.0) as i64;
-    let days = total.div_euclid(86_400);
-    let secs = total.rem_euclid(86_400);
-    // Civil-from-days algorithm (Howard Hinnant, public domain formula).
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let mut year = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    year += i64::from(month <= 2);
-    format!(
-        "{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02}",
-        secs / 3600,
-        (secs % 3600) / 60,
-        secs % 60
-    )
+    chrono::DateTime::<chrono::Utc>::from_timestamp(epoch_seconds.max(0.0) as i64, 0)
+        .map(|time| {
+            time.with_timezone(&chrono::Local)
+                .format("%Y-%m-%d %H:%M:%S")
+                .to_string()
+        })
+        .unwrap_or_default()
 }
 
 /// Keyboard shortcuts from `ui_shell._install_shortcuts`, as
@@ -110,6 +97,7 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub(crate) struct PendingConfirm {
     pub title: String,
     pub prompt: String,
+    pub resume_action: Option<String>,
 }
 
 /// One-shot approval token plus at most one queued request.
@@ -125,7 +113,7 @@ pub(crate) struct PendingConfirm {
 /// the request, so the action never runs.
 #[derive(Debug, Default)]
 pub(crate) struct ConfirmState {
-    pending: Option<PendingConfirm>,
+    pending: VecDeque<PendingConfirm>,
     approved: bool,
 }
 
@@ -142,28 +130,25 @@ impl ConfirmState {
             self.approved = false;
             return true;
         }
-        if self.pending.is_none() {
-            self.pending = Some(PendingConfirm {
-                title: title.to_owned(),
-                prompt: prompt.to_owned(),
-            });
-        }
+        self.pending.push_back(PendingConfirm {
+            title: title.to_owned(),
+            prompt: prompt.to_owned(),
+            resume_action: None,
+        });
         false
     }
 
     pub(crate) fn take_pending(&mut self) -> Option<PendingConfirm> {
-        self.pending.take()
+        self.pending.pop_front()
     }
 
     /// Popup Confirm: arm exactly one approval for the resumed action.
     pub(crate) fn approve(&mut self) {
-        self.pending = None;
         self.approved = true;
     }
 
     /// Popup Cancel: drop the request and any approval; no action runs.
     pub(crate) fn cancel(&mut self) {
-        self.pending = None;
         self.approved = false;
     }
 
@@ -324,6 +309,8 @@ pub(crate) struct App {
     pub confirm_state: Arc<Mutex<ConfirmState>>,
     /// UI action to re-run when the confirmation popup is confirmed.
     pub pending_resume: Option<String>,
+    pub pending_output_by_tag: Option<String>,
+    pub clipboard_inbox: gdl_manage::ClipboardInbox,
     /// Visible queue row -> real job index (after filtering).
     pub visible_map: Vec<usize>,
     pub models_dirty: bool,
@@ -400,6 +387,8 @@ impl App {
             app_dir,
             confirm_state,
             pending_resume: None,
+            pending_output_by_tag: None,
+            clipboard_inbox: gdl_manage::ClipboardInbox::new(),
             visible_map: Vec::new(),
             models_dirty: true,
             link_builder: pages::link_builder::LinkBuilderState::default(),
@@ -577,6 +566,28 @@ pub(crate) fn poll(window: &AppWindow, app_arc: &Arc<Mutex<App>>) {
         let delayed = app.controller.poll_delayed_start();
         let drained = app.controller.drain_worker_events();
         let rebuild = debounced.is_some() || delayed.is_some() || drained > 0;
+        if window.get_show_manage()
+            && app.controller.active_workers == 0
+            && app.clipboard_inbox.enabled
+            && let Ok(text) = pages::composer::read_clipboard_text()
+        {
+            match app.clipboard_inbox.poll(&text, &window.get_commands_text()) {
+                gdl_manage::ClipboardInboxOutcome::Added { combined, count } => {
+                    app.controller.editor_text = combined.clone();
+                    window.set_commands_text(combined.into());
+                    app.controller
+                        .append_log(&gdl_manage::ClipboardInbox::added_log(count));
+                    app.models_dirty = true;
+                }
+                gdl_manage::ClipboardInboxOutcome::QueueUnparsable(error) => app
+                    .controller
+                    .append_log(&gdl_manage::ClipboardInbox::unparsable_queue_log(&error)),
+                gdl_manage::ClipboardInboxOutcome::AdditionsRejected(error) => app
+                    .controller
+                    .append_log(&gdl_manage::ClipboardInbox::rejected_additions_log(&error)),
+                gdl_manage::ClipboardInboxOutcome::Ignored => {}
+            }
+        }
         if drained > 0 {
             app.models_dirty = true;
         }
@@ -604,20 +615,31 @@ pub(crate) fn present_pending_confirm(
     app_arc: &Arc<Mutex<App>>,
     resume_action: &str,
 ) {
-    if window.get_show_confirm() {
-        return;
-    }
     let pending = {
         let Ok(app) = app_arc.lock() else {
             return;
         };
-        lock(&app.confirm_state).take_pending()
+        let mut state = lock(&app.confirm_state);
+        if let Some(next) = state.pending.front_mut()
+            && next.resume_action.is_none()
+        {
+            next.resume_action = Some(resume_action.to_owned());
+        }
+        if window.get_show_confirm() {
+            None
+        } else {
+            state.take_pending()
+        }
     };
     let Some(pending) = pending else {
         return;
     };
     if let Ok(mut app) = app_arc.lock() {
-        app.pending_resume = Some(resume_action.to_owned());
+        app.pending_resume = Some(
+            pending
+                .resume_action
+                .unwrap_or_else(|| resume_action.to_owned()),
+        );
     }
     window.set_confirm_title(pending.title.into());
     window.set_confirm_prompt(pending.prompt.into());
@@ -662,6 +684,7 @@ pub(crate) fn handle_confirm_cancelled(window: &AppWindow, app_arc: &Arc<Mutex<A
         lock(&app.confirm_state).cancel();
     }
     window.set_show_confirm(false);
+    present_pending_confirm(window, app_arc, DELAYED_START_RESUME_ACTION);
 }
 
 // ---------------------------------------------------------------------------
@@ -740,6 +763,8 @@ pub(crate) fn show_report_messages(
 
 pub(crate) fn sync_settings_from_window(window: &AppWindow, app: &mut App) {
     let controller = &mut app.controller;
+    controller.dark_theme_enabled = window.global::<Theme>().get_dark();
+    controller.compact_mode = window.get_compact_mode();
     controller.worker_count_setting = (window.get_workers_value()).clamp(1, 32) as usize;
     controller.retries_setting = i64::from(window.get_retries_value());
     controller.delay_minutes = i64::from(window.get_delay_value());
@@ -802,7 +827,12 @@ fn push_link_builder(window: &AppWindow, app: &mut App) {
         .iter()
         .find(|(k, _)| k == &app.link_builder.site_key)
         .map(|(_, l)| l.clone())
-        .unwrap_or_else(|| "Detect website from URL".to_owned());
+        .unwrap_or_else(|| {
+            pages::link_builder::site_options(indonesian)
+                .first()
+                .map(|(_, label)| label.clone())
+                .unwrap_or_default()
+        });
     let modes = pages::link_builder::mode_options(&app.link_builder.site_key, indonesian);
     let mode_labels: Vec<slint::SharedString> =
         modes.iter().map(|(_, l)| l.clone().into()).collect();
@@ -915,7 +945,7 @@ fn push_manage(window: &AppWindow, app: &mut App) {
         pages::manage::auth_kind_to_label(&app.manage.account_form.auth_kind).into(),
     );
     window.set_manage_account_username(app.manage.account_form.username.clone().into());
-    window.set_manage_account_password(String::new().into()); // never show secrets
+    window.set_manage_account_password(app.manage.account_form.password.clone().into());
     window.set_manage_account_browser(app.manage.account_form.browser.clone().into());
     window
         .set_manage_account_browser_profile(app.manage.account_form.browser_profile.clone().into());
@@ -956,6 +986,8 @@ fn push_manage(window: &AppWindow, app: &mut App) {
         .collect();
     window.set_manage_history_rows(slint::ModelRc::new(slint::VecModel::from(hist_rows)));
     window.set_manage_history_status(app.manage.history_status.clone().into());
+    window.set_manage_inbox_enabled(app.clipboard_inbox.enabled);
+    window.set_manage_inbox_allowed_hosts(app.clipboard_inbox.allowed_hosts.clone().into());
 }
 
 fn pull_manage_account_form(window: &AppWindow, app: &mut App) {
@@ -997,8 +1029,11 @@ fn handle_manage_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &
     pull_manage_account_form(window, &mut app);
     pull_manage_schedule_form(window, &mut app);
     let store = app.store.clone();
+    let confirmation = Arc::clone(&app.confirm_state);
+    let mut confirm = |title: &str, prompt: &str| lock(&confirmation).request(title, prompt);
     match action {
-        "manage-tab-0" | "manage-tab-1" | "manage-tab-2" | "manage-tab-3" | "manage-tab-4" => {
+        "manage-tab-0" | "manage-tab-1" | "manage-tab-2" | "manage-tab-3" | "manage-tab-4"
+        | "manage-tab-5" => {
             if let Some(tab) = action
                 .strip_prefix("manage-tab-")
                 .and_then(|v| v.parse::<i32>().ok())
@@ -1019,7 +1054,7 @@ fn handle_manage_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &
         "manage-account-save" => {
             if let Some(store) = store.as_ref() {
                 let vault = Arc::clone(&app.secret_vault);
-                pages::manage::save_account(&mut app.manage, store, &vault);
+                pages::manage::save_account(&mut app.manage, store, &vault, &mut confirm);
             } else {
                 app.manage.account_status = "Store unavailable.".to_owned();
             }
@@ -1029,21 +1064,29 @@ fn handle_manage_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &
                 let vault = Arc::clone(&app.secret_vault);
                 if let Some(id) = pages::manage::activate_account(&mut app.manage, store, &vault) {
                     app.active_account_profile_id = Some(id);
+                    app.controller.active_account_profile_id = Some(id);
                 }
             }
         }
         "manage-account-forget-secret" => {
             if let Some(store) = store.as_ref() {
                 let vault = Arc::clone(&app.secret_vault);
-                pages::manage::forget_account_secret(&mut app.manage, store, &vault);
+                pages::manage::forget_account_secret(&mut app.manage, store, &vault, &mut confirm);
             }
         }
         "manage-account-delete" => {
             if let Some(store) = store.as_ref() {
                 let mut active = app.active_account_profile_id;
                 let vault = Arc::clone(&app.secret_vault);
-                pages::manage::delete_account(&mut app.manage, store, &vault, &mut active);
+                pages::manage::delete_account(
+                    &mut app.manage,
+                    store,
+                    &vault,
+                    &mut active,
+                    &mut confirm,
+                );
                 app.active_account_profile_id = active;
+                app.controller.active_account_profile_id = active;
             }
         }
         "manage-schedule-new" => pages::manage::new_schedule(&mut app.manage),
@@ -1079,8 +1122,22 @@ fn handle_manage_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &
         }
         "manage-library-add-queue" => {
             if let Some(store) = store.as_ref() {
-                let jobs = app.controller.jobs.clone();
-                pages::manage::add_library_from_queue(&mut app.manage, store, &jobs);
+                if app.controller.active_workers > 0 {
+                    app.manage.library_status =
+                        "Wait for the current download to finish before importing the queue."
+                            .to_owned();
+                } else {
+                    app.controller.editor_text = window.get_commands_text().to_string();
+                    app.controller.rebuild_from_text();
+                    let jobs = app.controller.jobs.clone();
+                    let profile_id = app.active_account_profile_id;
+                    pages::manage::add_library_from_queue(
+                        &mut app.manage,
+                        store,
+                        &jobs,
+                        profile_id,
+                    );
+                }
             }
         }
         "manage-library-queue" => {
@@ -1092,6 +1149,7 @@ fn handle_manage_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &
             };
             if added > 0 {
                 window.set_commands_text(app.controller.editor_text.clone().into());
+                window.set_show_manage(false);
                 app.models_dirty = true;
             }
         }
@@ -1106,9 +1164,27 @@ fn handle_manage_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &
             }
         }
         "manage-history-clear" => {
-            if let Some(store) = store.as_ref() {
+            if confirm(
+                if window.get_indonesian() {
+                    "Hapus riwayat"
+                } else {
+                    "Clear history"
+                },
+                if window.get_indonesian() {
+                    "Hapus seluruh riwayat pekerjaan tersimpan?"
+                } else {
+                    "Delete all saved job history?"
+                },
+            ) && let Some(store) = store.as_ref()
+            {
                 pages::manage::clear_history(&mut app.manage, store);
             }
+        }
+        "manage-inbox-settings" => {
+            app.clipboard_inbox.enabled = window.get_manage_inbox_enabled();
+            app.clipboard_inbox.allowed_hosts =
+                window.get_manage_inbox_allowed_hosts().trim().to_owned();
+            app.clipboard_inbox.reset();
         }
         _ => {}
     }
@@ -1147,31 +1223,32 @@ fn handle_link_builder_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
             app.link_builder.batch_text.clear();
             pages::link_builder::store_draft(&mut app.link_builder);
         }
-        "link-paste" => {
-            // No direct clipboard in this layer; show guidance.
-            window.set_message_title(
-                if indonesian {
-                    "Tempel tautan"
+        "link-paste" => match pages::composer::read_clipboard_text() {
+            Ok(text) => {
+                if text.lines().count() > 1 {
+                    app.link_builder.batch = true;
+                    app.link_builder.batch_text = text;
                 } else {
-                    "Paste links"
+                    app.link_builder.fields[0] = text.trim().to_owned();
                 }
-                .into(),
-            );
-            window.set_message_text(if indonesian { "Salin tautan lengkap terlebih dahulu, lalu tempelkan ke kolom input atau mode batch." } else { "Copy a complete URL first, then paste it into the input field or batch mode." }.into());
-            window.set_show_message(true);
-        }
+                pages::link_builder::sync_state(&mut app.link_builder, indonesian);
+            }
+            Err(error) => {
+                app.link_builder.note = error;
+            }
+        },
         "link-copy" => {
             if !app.link_builder.preview.trim().is_empty() {
-                window.set_message_title(
-                    if indonesian {
-                        "Salin tautan"
-                    } else {
-                        "Copy links"
-                    }
-                    .into(),
-                );
-                window.set_message_text(app.link_builder.preview.clone().into());
-                window.set_show_message(true);
+                app.link_builder.note =
+                    match pages::composer::copy_to_clipboard(&app.link_builder.preview) {
+                        Ok(()) => if indonesian {
+                            "Tautan disalin ke clipboard."
+                        } else {
+                            "Links copied to clipboard."
+                        }
+                        .to_owned(),
+                        Err(error) => error,
+                    };
                 app.controller.append_log("[link-builder] copy requested.");
             }
         }
@@ -1354,11 +1431,46 @@ fn handle_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &str) {
 
 #[allow(clippy::too_many_lines)]
 fn handle_action_inner(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &str) {
+    if action == "open-config" {
+        let Ok(app) = app_arc.lock() else { return };
+        if let Some(path) = app.controller.config_path.as_deref()
+            && !gdl_core::safe_expand_path(path).exists()
+            && !lock(&app.confirm_state).request(
+                if app.controller.ui_is_indonesian() {
+                    "Buat config?"
+                } else {
+                    "Create config?"
+                },
+                if app.controller.ui_is_indonesian() {
+                    "File config belum ada. Buat sekarang?"
+                } else {
+                    "The config file does not exist. Create it now?"
+                },
+            )
+        {
+            return;
+        }
+    }
     if action == "exit-app" {
-        if let Ok(app) = app_arc.lock() {
+        if let Ok(mut app) = app_arc.lock() {
+            app.controller.shutdown_active_run();
             app.controller.autosave_session();
         }
+        pages::run::autosave_full_session(window, app_arc);
         let _ = window.hide();
+        return;
+    }
+    if action == "apply-output-by-tag" {
+        if let Ok(mut app) = app_arc.lock()
+            && let Some(text) = app.pending_output_by_tag.take()
+        {
+            app.controller.editor_text = text.clone();
+            let _ = app.controller.rebuild_from_text();
+            window.set_commands_text(text.into());
+            app.controller.append_log("[queue] output-by-tag applied");
+            app.models_dirty = true;
+            refresh(window, &mut app, true);
+        }
         return;
     }
     if action == "toggle-theme-action" {
@@ -1469,25 +1581,26 @@ fn handle_action_inner(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &s
                 log_lines: app.controller.log.all_lines.iter().cloned().collect(),
                 indonesian: app.controller.ui_is_indonesian(),
                 audit_mode: app.controller.audit_mode,
+                workers: app.controller.worker_count_setting,
+                compact_mode: window.get_compact_mode(),
             },
         )
     };
     match action {
         "download" | "pause" | "retry" | "cancel-row" | "stop" | "resume-unfinished"
-        | "clear-input" | "dedupe" | "preview" | "dry-run" | "group-sort" | "retry-strategy"
-        | "rate-policy" | "output-by-tag" | "toggle-audit" => {
+        | "clear-input" | "dedupe" | "preview" | "dry-run" | "group-sort" | "sort-service"
+        | "sort-tag" | "retry-strategy" | "rate-policy" | "toggle-audit" => {
             handle_controller_action(window, app_arc, action, &snapshot);
         }
         "import" | "paste" | "composer" | "manage" | "help-copy" | "help-export-txt"
         | "help-export-csv" | "help-export-xlsx" => {
             pages::dashboard::handle_dashboard_action(window, app_arc, action, app_dir.clone());
         }
-        "choose-output" | "templates" | "save-session" | "save-profile" | "load-session"
-        | "load-profile" | "settings-snapshot" => {
+        "choose-output" | "templates" | "import-preview" | "save-session" | "save-profile"
+        | "load-session" | "load-profile" | "settings-snapshot" => {
             pages::run::handle_run_action(window, app_arc, action, app_dir.clone());
         }
-        "import-preview"
-        | "export-snapshot"
+        "export-snapshot"
         | "notify-finished"
         | "command-builder"
         | "config-guide"
@@ -1501,9 +1614,9 @@ fn handle_action_inner(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &s
                 app_dir.clone(),
             );
         }
-        "export-failed" | "export-logs" | "analyze-logs" | "export-error-csv" | "error-html"
-        | "audit-html" | "export-txt" | "archive-help" | "archive-path" | "archive-config"
-        | "backup-config" | "backup-app-data" | "scan-output" => {
+        "output-by-tag" | "export-failed" | "export-logs" | "analyze-logs" | "export-error-csv"
+        | "error-html" | "audit-html" | "export-txt" | "archive-help" | "archive-path"
+        | "archive-config" | "backup-config" | "backup-app-data" | "scan-output" => {
             pages::tools::handle_tools_action(window, app_arc, action, &snapshot, app_dir.clone());
         }
         "open-output" | "config" | "health" | "version" | "validate-config" | "open-config"
@@ -1545,6 +1658,8 @@ pub(crate) struct ActionSnapshot {
     pub log_lines: Vec<String>,
     pub indonesian: bool,
     pub audit_mode: bool,
+    pub workers: usize,
+    pub compact_mode: bool,
 }
 
 #[allow(clippy::too_many_lines)]
@@ -1608,7 +1723,14 @@ pub fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if engine_mode(&args) {
         let forwarded: Vec<String> = args.into_iter().skip(1).collect();
-        return match std::process::Command::new("gallery-dl")
+        let command = gdl_core::find_gallery_dl().unwrap_or_else(|| "gallery-dl".to_owned());
+        let mut argv = gdl_core::command_string_to_argv(Some(&command));
+        if argv.is_empty() {
+            argv.push("gallery-dl".to_owned());
+        }
+        let executable = argv.remove(0);
+        return match std::process::Command::new(executable)
+            .args(argv)
             .args(forwarded)
             .status()
         {
@@ -1678,11 +1800,7 @@ fn run_gui() -> Result<(), slint::PlatformError> {
                     let _outcome = gdl_reports::load_autosave_silently(
                         &autosave_path,
                         &mut |value: &serde_json::Value| {
-                            if let Some(commands) =
-                                value.get("commands").and_then(serde_json::Value::as_str)
-                            {
-                                lock(&apply_target).replace(commands.to_owned());
-                            }
+                            *lock(&apply_target) = Some(value.to_string());
                             Ok(())
                         },
                         &mut |line: &str| logs.push(line.to_owned()),
@@ -1693,10 +1811,8 @@ fn run_gui() -> Result<(), slint::PlatformError> {
                     for line in logs {
                         app.controller.append_log(&line);
                     }
-                    if let Some(commands) = commands {
-                        app.controller.editor_text = commands.clone();
-                        window.set_commands_text(commands.into());
-                        app.controller.rebuild_from_text();
+                    if let Some(session) = commands {
+                        pages::run::apply_session_json(window, app, &session);
                         app.models_dirty = true;
                     }
                 },
@@ -2006,6 +2122,7 @@ fn run_gui() -> Result<(), slint::PlatformError> {
                     should_close = false;
                 }
             }
+            pages::run::autosave_full_session(&window, &close_app);
             if should_close {
                 slint::CloseRequestResponse::HideWindow
             } else {
@@ -2046,6 +2163,20 @@ mod tests {
     }
 
     #[test]
+    fn history_timestamp_is_local_time() {
+        let expected =
+            chrono::DateTime::<chrono::Utc>::from_timestamp(1_700_000_000, 0).map(|utc| {
+                utc.with_timezone(&chrono::Local)
+                    .format("%Y-%m-%d %H:%M:%S")
+                    .to_string()
+            });
+        assert_eq!(
+            format_utc_timestamp(1_700_000_000.0),
+            expected.unwrap_or_default()
+        );
+    }
+
+    #[test]
     fn status_and_service_colours_match_themes_py() {
         // STATUS_COLORS: done #48dd73; SERVICE_COLORS: pixiv #5b8cff.
         assert_eq!(status_color("done"), Color::from_rgb_u8(0x48, 0xdd, 0x73));
@@ -2060,8 +2191,7 @@ mod tests {
 
     #[test]
     fn utc_timestamp_formats_known_epochs() {
-        assert_eq!(format_utc_timestamp(0.0), "1970-01-01 00:00:00");
-        assert_eq!(format_utc_timestamp(1_700_000_000.0), "2023-11-14 22:13:20");
+        assert!(!format_utc_timestamp(0.0).is_empty());
     }
 
     #[test]
@@ -2095,23 +2225,31 @@ mod tests {
         // the gated controller action aborts without running.
         assert!(!state.request("Clear", "Clear all URL/command input?"));
         assert_eq!(
-            state.pending,
-            Some(PendingConfirm {
+            state.pending.front(),
+            Some(&PendingConfirm {
                 title: "Clear".to_owned(),
                 prompt: "Clear all URL/command input?".to_owned(),
+                resume_action: None,
             })
         );
-        // A second request while one is queued does not overwrite it.
-        assert!(!state.request("Other", "ignored"));
+        let _ = state.take_pending();
+        // A second request remains queued while the first is in the popup.
+        assert!(!state.request("Other", "second prompt"));
         assert_eq!(
-            state.pending.as_ref().map(|p| p.title.as_str()),
-            Some("Clear")
+            state.pending.front().map(|p| p.title.as_str()),
+            Some("Other")
         );
+        assert_eq!(state.pending.len(), 1);
         // Popup Cancel: request dropped, still no approval.
         state.cancel();
-        assert_eq!(state.pending, None);
+        assert_eq!(
+            state.pending.front().map(|pending| pending.title.as_str()),
+            Some("Other")
+        );
+        state.pending.clear();
         assert!(!state.request("Clear", "Clear all URL/command input?"));
         // Popup Confirm: exactly one subsequent request answers "yes".
+        let _ = state.take_pending();
         state.approve();
         assert!(state.request("Clear", "Clear all URL/command input?"));
         assert!(!state.request("Clear", "Clear all URL/command input?"));
@@ -2157,7 +2295,7 @@ mod tests {
         let text = crate::pages::tools::output_by_tag_text(&[plain, untagged], "./downloads");
         assert_eq!(
             text,
-            "gallery-dl -d \"./downloads/ArtistOne\" https://example.com/a\nhttps://example.com/b"
+            "# ArtistOne\ngallery-dl -d \"./downloads/ArtistOne\" https://example.com/a\n#\nhttps://example.com/b"
         );
         let snippet = crate::pages::tools::archive_path_snippet();
         assert!(snippet.contains("\"archive\""));

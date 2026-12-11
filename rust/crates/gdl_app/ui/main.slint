@@ -32,6 +32,20 @@ export component AppWindow inherits Window {
     default-font-family: Theme.font-body-family;
     default-font-size: Theme.font-size-base;
 
+    shortcut-scope := FocusScope {
+        width: 0px; height: 0px;
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if (event.modifiers.control && event.text == Key.O) { root.ui-action("import"); return accept; }
+            if (event.modifiers.control && event.text == Key.S) { root.ui-action("save-session"); return accept; }
+            if (event.modifiers.control && event.text == Key.Return) { root.ui-action("download"); return accept; }
+            if (event.modifiers.control && event.modifiers.shift && event.text == Key.P) { root.ui-action("preview"); return accept; }
+            if (event.modifiers.control && event.text == Key.L) { root.ui-action("focus-editor"); return accept; }
+            if (event.text == Key.F5) { root.ui-action("health"); return accept; }
+            reject
+        }
+    }
+
     in-out property <bool> indonesian: false;
     in-out property <int> active-page: 0;
     in-out property <int> feature-page: 0;
@@ -154,6 +168,8 @@ export component AppWindow inherits Window {
     in-out property <string> manage-library-status: "";
     in-out property <[string]> manage-history-rows: [];
     in-out property <string> manage-history-status: "";
+    in-out property <bool> manage-inbox-enabled: false;
+    in-out property <string> manage-inbox-allowed-hosts: "";
 
     callback ui-action(string);
     callback editor-edited(string);
@@ -324,7 +340,10 @@ export component AppWindow inherits Window {
         library-status: root.manage-library-status;
         history-rows: root.manage-history-rows;
         history-status: root.manage-history-status;
+        inbox-enabled <=> root.manage-inbox-enabled;
+        inbox-allowed-hosts <=> root.manage-inbox-allowed-hosts;
         ui-action(a) => { root.ui-action(a); }
+        inbox-settings-changed => { root.ui-action("manage-inbox-settings"); }
         account-select(i) => { root.manage-account-select(i); }
         schedule-select(i) => { root.manage-schedule-select(i); }
         library-select(i) => { root.manage-library-select(i); }
@@ -380,6 +399,7 @@ export component AppWindow inherits Window {
     if root.show-message : MessageDialog {
         width: root.width;
         height: root.height;
+        indonesian: root.indonesian;
         message-title: root.message-title;
         message-text: root.message-text;
         closed => { root.show-message = false; }
@@ -387,6 +407,7 @@ export component AppWindow inherits Window {
     ConfirmDialog {
         width: root.width;
         height: root.height;
+        indonesian: root.indonesian;
         title: root.confirm-title;
         prompt: root.confirm-prompt;
         show-popup <=> root.show-confirm;

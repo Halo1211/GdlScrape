@@ -1532,10 +1532,22 @@ pub fn write_config_text(target: &Path, text: &str) -> Result<Option<PathBuf>, S
             )));
         std::fs::copy(target, &backup_path)
             .map_err(|error| gdl_core::redact_sensitive_text(&error.to_string()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&backup_path, std::fs::Permissions::from_mode(0o600))
+                .map_err(|error| gdl_core::redact_sensitive_text(&error.to_string()))?;
+        }
         backup = Some(backup_path);
     }
-    gdl_core::atomic_write_text(target, text)
-        .map_err(|error| gdl_core::redact_sensitive_text(&error.to_string()))?;
+    gdl_core::fsutil::atomic_write_text_with(
+        target,
+        text,
+        gdl_core::fsutil::TextEncoding::Utf8,
+        None,
+        Some(0o600),
+    )
+    .map_err(|error| gdl_core::redact_sensitive_text(&error.to_string()))?;
     Ok(backup)
 }
 
@@ -4072,19 +4084,25 @@ where
                 Ok(read) => {
                     let text = String::from_utf8_lossy(&buffer[..read]).into_owned();
                     let shown = redactor.feed(&text);
-                    if !shown.is_empty()
-                        && let Some(window) = weak.upgrade()
-                    {
-                        append_oauth_status(&window, &shown);
+                    if !shown.is_empty() {
+                        let weak = weak.clone();
+                        let shown = shown.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(window) = weak.upgrade() {
+                                append_oauth_status(&window, &shown);
+                            }
+                        });
                     }
                 }
             }
         }
         let tail = redactor.finish();
-        if !tail.is_empty()
-            && let Some(window) = weak.upgrade()
-        {
-            append_oauth_status(&window, &tail);
+        if !tail.is_empty() {
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(window) = weak.upgrade() {
+                    append_oauth_status(&window, &tail);
+                }
+            });
         }
     });
 }
@@ -6185,6 +6203,16 @@ pub fn handle_composer_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
                         ),
                         &prompt,
                     ) {
+                        return true;
+                    }
+                    if let Some(error) = credential_save_error(&vm, indonesian) {
+                        global(window).set_active_tab(TAB_AUTH);
+                        show_message_at(
+                            window,
+                            &mut app,
+                            &tr(indonesian, "Save config failed", "Simpan config gagal"),
+                            &error,
+                        );
                         return true;
                     }
                     // Approved: write first (below), then queue.

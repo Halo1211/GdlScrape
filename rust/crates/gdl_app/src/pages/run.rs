@@ -2,6 +2,7 @@
 //! output-folder chooser, templates/import-preview and session/profile
 //! save-load actions.
 
+use slint::ComponentHandle;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -107,39 +108,88 @@ pub(crate) fn handle_run_action(
         "save-session" | "save-profile" => {
             let is_profile = action == "save-profile";
             let text = session_json(window, app_arc, is_profile);
-            let target = if is_profile {
-                app_dir.join("profiles").join("project-profile.json")
+            let suggested = if is_profile {
+                app_dir.join("profiles").join(format!(
+                    "profile-{}.json",
+                    crate::pages::tools::timestamp_slug_now()
+                ))
             } else {
                 app_dir.join("session.json")
             };
+            let directory = suggested
+                .parent()
+                .map(PathBuf::from)
+                .unwrap_or_else(|| app_dir.clone());
             spawn_and_post(
                 window,
                 app_arc,
-                move || write_text_and_report(&target, &text, "Session"),
+                move || {
+                    let _ = std::fs::create_dir_all(&directory);
+                    let target = rfd::FileDialog::new()
+                        .set_directory(&directory)
+                        .set_file_name(
+                            suggested
+                                .file_name()
+                                .and_then(|v| v.to_str())
+                                .unwrap_or("session.json"),
+                        )
+                        .save_file();
+                    target
+                        .map(|path| {
+                            write_text_and_report(
+                                &path,
+                                &text,
+                                if is_profile { "Profile" } else { "Session" },
+                            )
+                        })
+                        .unwrap_or_default()
+                },
                 |window, app, messages| show_report_messages(window, app, &messages),
             );
         }
         "load-session" | "load-profile" => {
             let is_profile = action == "load-profile";
-            let target = if is_profile {
-                app_dir.join("profiles").join("project-profile.json")
+            if let Ok(app) = app_arc.lock()
+                && app.controller.active_workers > 0
+            {
+                window.set_message_title(if app.controller.ui_is_indonesian() {
+                    "Muat sesi".into()
+                } else {
+                    "Load session".into()
+                });
+                window.set_message_text(if app.controller.ui_is_indonesian() {
+                    "Hentikan unduhan saat ini sebelum memuat sesi.".into()
+                } else {
+                    "Stop the current download before loading a session.".into()
+                });
+                window.set_show_message(true);
+                return true;
+            }
+            let start_dir = if is_profile && app_dir.join("profiles").is_dir() {
+                app_dir.join("profiles")
             } else {
-                app_dir.join("session.json")
+                app_dir.clone()
             };
             spawn_and_post(
                 window,
                 app_arc,
                 move || {
-                    std::fs::read_to_string(&target)
+                    let picked = rfd::FileDialog::new()
+                        .add_filter("JSON", &["json"])
+                        .set_directory(&start_dir)
+                        .pick_file()?;
+                    std::fs::read_to_string(&picked)
                         .ok()
-                        .map(|text| (target.clone(), text))
+                        .map(|text| (picked, text))
                 },
                 |window, app, result| {
                     let Some((path, text)) = result else {
-                        app.controller
-                            .append_log("[session] no saved session found.");
                         return;
                     };
+                    if app.controller.active_workers > 0 {
+                        app.controller.append_log("[session] load cancelled because a run started while the dialog was open.");
+                        return;
+                    }
                     apply_session_json(window, app, &text);
                     app.controller
                         .append_log(&format!("[session] loaded: {}", path.display()));
@@ -172,6 +222,7 @@ pub(crate) fn session_json(
             return "{}".to_owned();
         };
         serde_json::json!({
+            "schema": 4,
             "commands": app.controller.editor_text,
             "output_dir": app.controller.output_dir,
             "gdl_cmd": app.controller.gdl_cmd,
@@ -186,10 +237,23 @@ pub(crate) fn session_json(
             "audit_mode": app.controller.audit_mode,
             "help_language": app.controller.help_language,
             "current_file": app.controller.current_file,
+            "service_policy": app.controller.service_policy,
+            "retry_strategy": app.controller.retry_strategy,
+            "active_account_profile_id": app.active_account_profile_id,
+            "compact_mode": window.get_compact_mode(),
+            "theme": window.global::<crate::app::Theme>().get_dark(),
         })
     };
     let _ = window;
     serde_json::to_string_pretty(&settings).unwrap_or_else(|_| "{}".to_owned())
+}
+
+pub(crate) fn autosave_full_session(window: &AppWindow, app_arc: &Arc<Mutex<App>>) {
+    let Some(path) = gdl_queue::QueueController::default_autosave_path() else {
+        return;
+    };
+    let text = session_json(window, app_arc, false);
+    let _ = gdl_core::atomic_write_text(path, &text);
 }
 
 pub(crate) fn apply_session_json(window: &AppWindow, app: &mut App, text: &str) {
@@ -213,6 +277,13 @@ pub(crate) fn apply_session_json(window: &AppWindow, app: &mut App, text: &str) 
     if let Some(config) = get_string("config_path") {
         app.controller.config_path = Some(config.to_owned());
         window.set_config_path_text(config.into());
+    }
+    if let Some(current_file) = get_string("current_file") {
+        app.controller.current_file = Some(current_file.to_owned());
+    }
+    if let Some(language) = get_string("help_language") {
+        app.controller.help_language = language.to_owned();
+        window.set_indonesian(language.eq_ignore_ascii_case("Indonesia"));
     }
     if let Some(workers) = value.get("workers").and_then(serde_json::Value::as_i64) {
         let workers = workers.clamp(1, 32);
@@ -253,6 +324,35 @@ pub(crate) fn apply_session_json(window: &AppWindow, app: &mut App, text: &str) 
     if let Some(audit) = value.get("audit_mode").and_then(serde_json::Value::as_bool) {
         app.controller.audit_mode = audit;
         window.set_audit_on(audit);
+    }
+    if let Some(compact) = value
+        .get("compact_mode")
+        .and_then(serde_json::Value::as_bool)
+    {
+        window.set_compact_mode(compact);
+    }
+    if let Some(dark) = value.get("theme").and_then(serde_json::Value::as_bool) {
+        window.global::<crate::app::Theme>().set_dark(dark);
+    }
+    if let Some(id) = value
+        .get("active_account_profile_id")
+        .and_then(serde_json::Value::as_i64)
+    {
+        app.active_account_profile_id = Some(id);
+    }
+    if let Some(policy) = value
+        .get("service_policy")
+        .and_then(serde_json::Value::as_object)
+        && let Ok(parsed) = serde_json::from_value(serde_json::Value::Object(policy.clone()))
+    {
+        app.controller.service_policy = parsed;
+    }
+    if let Some(strategy) = value
+        .get("retry_strategy")
+        .and_then(serde_json::Value::as_object)
+        && let Ok(parsed) = serde_json::from_value(serde_json::Value::Object(strategy.clone()))
+    {
+        app.controller.retry_strategy = parsed;
     }
     app.controller.rebuild_from_text();
 }

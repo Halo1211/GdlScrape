@@ -543,6 +543,62 @@ impl QueueController {
         true
     }
 
+    /// Synchronous close-event cleanup matching Python's worker wait and
+    /// process termination path. Called only after the user confirms exit.
+    pub fn shutdown_active_run(&mut self) {
+        if self.active_workers == 0 {
+            return;
+        }
+        let _ = self.stop_download();
+        for worker in &self.workers {
+            worker.terminate_current_process();
+        }
+        for worker in &self.workers {
+            worker.wait(std::time::Duration::from_secs(3));
+        }
+        for worker in &self.workers {
+            if worker.is_running() {
+                worker.terminate_current_process();
+                worker.wait(std::time::Duration::from_secs(3));
+            }
+        }
+        let active: Vec<usize> = self.active_job_indices.iter().copied().collect();
+        for index in active {
+            let result = make_result(
+                index,
+                "stopped",
+                Some(-1),
+                0,
+                0,
+                0,
+                0,
+                "stopped on application exit",
+                now_seconds(),
+            );
+            self.results.insert(index, result.clone());
+            self.stopped_indices.insert(index);
+            self.set_queue_status(index, "stopped");
+            self.write_history_reported(index, &result);
+            let _ = self.services.mark_run_item(
+                self.current_run_id,
+                index,
+                "stopped",
+                0,
+                0,
+                Some(-1),
+                "stopped on application exit",
+            );
+        }
+        let _ = self.services.finish_run(self.current_run_id, "stopped");
+        self.current_run_id = None;
+        self.active_workers = 0;
+        self.running_indices.clear();
+        self.active_job_indices.clear();
+        self.flags.set_paused(false);
+        self.set_running_ui(false);
+        self.autosave_session();
+    }
+
     /// `retry_failed`: candidates are the failed/stopped/cancelled union,
     /// filtered through the per-error-type retry strategy.
     pub fn retry_failed(&mut self) -> bool {

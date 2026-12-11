@@ -41,6 +41,8 @@ export component ManageDialog inherits Rectangle {
 
     in-out property <[string]> history-rows: [];
     in-out property <string> history-status: "";
+    in-out property <bool> inbox-enabled: false;
+    in-out property <string> inbox-allowed-hosts: "";
 
     callback ui-action(string);
     callback closed();
@@ -49,8 +51,10 @@ export component ManageDialog inherits Rectangle {
     callback library-select(int);
     callback account-field-changed();
     callback schedule-field-changed();
+    callback inbox-settings-changed();
 
     background: #00000099;
+    TouchArea { width: parent.width; height: parent.height; clicked => { } }
     Rectangle {
         x: parent.width * 0.04; y: parent.height * 0.04; width: parent.width * 0.92; height: parent.height * 0.92;
         background: Theme.dialog-bg; border-color: Theme.panel-border; border-width: 1px;
@@ -61,7 +65,7 @@ export component ManageDialog inherits Rectangle {
             SubtleText { text: root.indonesian ? "Kelola file dan backup, tautan tersimpan, jadwal, URL clipboard dan akun. Pengaturan unduhan tersimpan ada di Config; filter job saat ini ada di Alat Antrean." : "Manage files and backups, saved links, schedules, clipboard URLs and accounts. Saved download settings are in Config; current job filters are in Queue tools."; }
             HorizontalLayout {
                 spacing: 4px;
-                for tab[idx] in [root.indonesian ? "Aplikasi dan File" : "Application and Files", "Library", root.indonesian ? "Jadwal" : "Schedules", root.indonesian ? "Riwayat" : "History", root.indonesian ? "Akun / Login" : "Accounts / Login"] : Rectangle {
+                for tab[idx] in [root.indonesian ? "Aplikasi dan File" : "Application and Files", "Library", root.indonesian ? "Jadwal" : "Schedules", root.indonesian ? "URL Clipboard" : "Clipboard URLs", root.indonesian ? "Riwayat" : "History", root.indonesian ? "Akun / Login" : "Accounts / Login"] : Rectangle {
                     height: 32px; horizontal-stretch: 1;
                     background: idx == root.active-tab ? Theme.tab-selected-border : Theme.tab-base-bg;
                     border-radius: 4px;
@@ -118,6 +122,15 @@ export component ManageDialog inherits Rectangle {
 
                     if root.active-tab == 3 : VerticalLayout {
                         spacing: 8px;
+                        SectionLabel { text: root.indonesian ? "URL Clipboard" : "Clipboard URLs"; }
+                        CheckBox { text: root.indonesian ? "Pantau clipboard dan tambahkan URL HTTP(S) baru ke antrean" : "Monitor clipboard and add new HTTP(S) URLs to the queue"; checked <=> root.inbox-enabled; toggled => { root.inbox-settings-changed(); } }
+                        LineEdit { text <=> root.inbox-allowed-hosts; placeholder-text: root.indonesian ? "Host yang diizinkan, dipisahkan koma (kosong = semua)" : "Allowed hosts, comma-separated (empty = all)"; edited(_) => { root.inbox-settings-changed(); } }
+                        SubtleText { text: root.indonesian ? "Inbox bersifat opt-in, maksimum 50 URL per perubahan. URL dengan kredensial tertanam ditolak." : "Clipboard Inbox is opt-in, accepts up to 50 URLs per change, and rejects URLs containing embedded credentials."; }
+                        Rectangle { vertical-stretch: 1; }
+                    }
+
+                    if root.active-tab == 4 : VerticalLayout {
+                        spacing: 8px;
                         SectionLabel { text: root.indonesian ? "Riwayat" : "History"; }
                         HorizontalLayout { spacing: 8px; GdlButton { text: root.indonesian ? "Muat ulang" : "Refresh"; clicked => { root.ui-action("manage-history-refresh"); } } GdlButton { text: root.indonesian ? "Bersihkan" : "Clear"; clicked => { root.ui-action("manage-history-clear"); } } }
                         for row[idx] in root.history-rows : Rectangle {
@@ -128,7 +141,7 @@ export component ManageDialog inherits Rectangle {
                         Rectangle { vertical-stretch: 1; }
                     }
 
-                    if root.active-tab == 4 : VerticalLayout {
+                    if root.active-tab == 5 : VerticalLayout {
                         spacing: 8px;
                         SectionLabel { text: root.indonesian ? "Akun / Login" : "Accounts / Login"; }
                         SubtleText { text: root.indonesian ? "Profil menyimpan metadata login. Password/token disimpan di OS credential vault, tidak pernah ditampilkan." : "Profiles store login metadata. Passwords/tokens are stored in the OS credential vault and are never shown."; }

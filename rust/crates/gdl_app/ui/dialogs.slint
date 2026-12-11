@@ -15,6 +15,7 @@ export component FeatureHubDialog inherits Rectangle {
     callback combo-selected(string, string);
     callback closed();
         background: #00000099;
+    TouchArea { width: parent.width; height: parent.height; clicked => { } }
         Rectangle {
             width: min(root.width - 40px, 740px);
             height: min(root.height - 40px, 480px);
@@ -188,6 +189,7 @@ export component HelpCenterDialog inherits Rectangle {
     callback ui-action(string);
     callback closed();
         background: #00000099;
+    TouchArea { width: parent.width; height: parent.height; clicked => { } }
         Rectangle {
             width: min(root.width - 40px, 760px);
             height: min(root.height - 40px, 560px);
@@ -232,10 +234,12 @@ export component HelpCenterDialog inherits Rectangle {
     }
 
 export component MessageDialog inherits Rectangle {
+    in property <bool> indonesian: false;
     in property <string> message-title: "";
     in property <string> message-text: "";
     callback closed();
         background: #00000099;
+    TouchArea { width: parent.width; height: parent.height; clicked => { } }
         Rectangle {
             width: min(root.width - 40px, 680px);
             height: min(root.height - 40px, 520px);
@@ -251,7 +255,7 @@ export component MessageDialog inherits Rectangle {
                 HorizontalBox {
                     Text { text: root.message-title; color: Theme.section-fg; font-weight: 900; vertical-alignment: center; }
                     Rectangle { horizontal-stretch: 1; }
-                    GdlButton { text: "Close"; kind: "mini"; clicked => { root.closed(); } }
+                    GdlButton { text: root.indonesian ? "Tutup" : "Close"; kind: "mini"; clicked => { root.closed(); } }
                 }
                 Rectangle {
                     vertical-stretch: 1;
@@ -273,6 +277,7 @@ export component MessageDialog inherits Rectangle {
     }
 
 component ConfirmPopup inherits PopupWindow {
+    in property <bool> indonesian: false;
     in property <string> title: "";
     in property <string> prompt: "";
     callback confirmed;
@@ -302,8 +307,8 @@ component ConfirmPopup inherits PopupWindow {
             HorizontalBox {
                 spacing: 6px;
                 Rectangle { horizontal-stretch: 1; }
-                GdlButton { text: "Cancel"; kind: "ghost"; clicked => { root.close(); root.cancelled(); } }
-                GdlButton { text: "Confirm"; kind: "primary"; clicked => { root.close(); root.confirmed(); } }
+                GdlButton { text: root.indonesian ? "Batal" : "Cancel"; kind: "ghost"; clicked => { root.close(); root.cancelled(); } }
+                GdlButton { text: root.indonesian ? "Konfirmasi" : "Confirm"; kind: "primary"; clicked => { root.close(); root.confirmed(); } }
             }
         }
     }
@@ -313,6 +318,7 @@ component ConfirmPopup inherits PopupWindow {
 // when the host sets `show-popup`; `no-auto-close` means clicking outside
 // does not dismiss it, and only the Confirm button runs the pending action.
 export component ConfirmDialog inherits Rectangle {
+    in property <bool> indonesian: false;
     in property <string> title: "";
     in property <string> prompt: "";
     in-out property <bool> show-popup: false;
@@ -334,6 +340,7 @@ export component ConfirmDialog inherits Rectangle {
         y: (root.height - self.height) / 2;
         title: root.title;
         prompt: root.prompt;
+        indonesian: root.indonesian;
         confirmed => { root.show-popup = false; root.confirmed(); }
         cancelled => { root.show-popup = false; root.cancelled(); }
     }
