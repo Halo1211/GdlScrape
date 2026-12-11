@@ -261,20 +261,34 @@ unsafe fn read_credential(target: &str) -> Result<Option<(String, String)>, Stri
     let mut ptr: *mut CREDENTIALW = std::ptr::null_mut();
     // SAFETY: target is NUL terminated; output is initialized by CredReadW and freed by CredFree.
     if unsafe { CredReadW(name.as_ptr(), CRED_TYPE_GENERIC, 0, &mut ptr) } == 0 {
-        return Ok(None);
+        let error = std::io::Error::last_os_error();
+        if error.raw_os_error() == Some(1168) {
+            return Ok(None);
+        }
+        return Err(error.to_string());
     }
     // SAFETY: successful CredReadW returns a valid credential allocation.
     let result = unsafe {
         let c = &*ptr;
         let user = wide(c.UserName);
-        let bytes = std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize);
-        let words: Vec<u16> = bytes
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|b| u16::from_le_bytes(*b))
-            .collect();
-        (String::from_utf16_lossy(&words), user)
+        let bytes = if c.CredentialBlobSize == 0 || c.CredentialBlob.is_null() {
+            &[][..]
+        } else {
+            std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize)
+        };
+        let decoded = if bytes.len() % 2 == 0 {
+            let words: Vec<u16> = bytes
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|b| u16::from_le_bytes(*b))
+                .collect();
+            String::from_utf16(&words)
+                .unwrap_or_else(|_| String::from_utf8_lossy(bytes).into_owned())
+        } else {
+            String::from_utf8_lossy(bytes).into_owned()
+        };
+        (decoded, user)
     };
     // SAFETY: ptr was allocated by CredReadW.
     unsafe {
@@ -295,6 +309,17 @@ unsafe fn wide(p: *const u16) -> String {
 }
 #[cfg(windows)]
 fn win_set(reference: &str, secret: &str) -> Result<(), String> {
+    if let Some((old_secret, old_user)) = unsafe { read_credential(SERVICE_NAME)? }
+        && old_user != reference
+    {
+        unsafe {
+            write_credential(
+                &format!("{old_user}@{SERVICE_NAME}"),
+                &old_user,
+                &old_secret,
+            )?;
+        }
+    }
     unsafe { write_credential(SERVICE_NAME, reference, secret) }
 }
 #[cfg(windows)]
@@ -345,16 +370,21 @@ fn win_delete(reference: &str) -> Result<(), String> {
         SERVICE_NAME.to_owned(),
         format!("{reference}@{SERVICE_NAME}"),
     ] {
-        let wide: Vec<u16> = std::ffi::OsStr::new(&target)
-            .encode_wide()
-            .chain(Some(0))
-            .collect();
-        // ERROR_NOT_FOUND means that credential was already absent.
-        let deleted = unsafe { CredDeleteW(wide.as_ptr(), CRED_TYPE_GENERIC, 0) };
-        if deleted == 0 {
-            let error = std::io::Error::last_os_error();
-            if error.raw_os_error() != Some(1168) {
-                return Err(error.to_string());
+        if let Some((_, user)) = unsafe { read_credential(&target)? } {
+            if user != reference {
+                continue;
+            }
+            let wide: Vec<u16> = std::ffi::OsStr::new(&target)
+                .encode_wide()
+                .chain(Some(0))
+                .collect();
+            // ERROR_NOT_FOUND means that credential was already absent.
+            let deleted = unsafe { CredDeleteW(wide.as_ptr(), CRED_TYPE_GENERIC, 0) };
+            if deleted == 0 {
+                let error = std::io::Error::last_os_error();
+                if error.raw_os_error() != Some(1168) {
+                    return Err(error.to_string());
+                }
             }
         }
     }
@@ -504,5 +534,23 @@ mod tests {
         );
         win_delete(&reference).expect("credential delete");
         assert_eq!(win_get(&reference).expect("credential missing"), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_compound_credentials_preserve_accounts() {
+        let a = format!("gdl-test-a-{}", uuid_hex());
+        let b = format!("gdl-test-b-{}", uuid_hex());
+        win_set(&a, "secret A").expect("set A");
+        win_set(&b, "secret B").expect("set B");
+        assert_eq!(win_get(&a).expect("get A").as_deref(), Some("secret A"));
+        assert_eq!(win_get(&b).expect("get B").as_deref(), Some("secret B"));
+        win_delete(&a).expect("delete A");
+        assert_eq!(
+            win_get(&b).expect("get B after delete A").as_deref(),
+            Some("secret B")
+        );
+        win_delete(&b).expect("cleanup B");
+        win_delete(&a).expect("cleanup A");
     }
 }

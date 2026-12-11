@@ -1,155 +1,1740 @@
-import { Button, VerticalBox, HorizontalBox, TabWidget, LineEdit, Slider, CheckBox, ComboBox } from "std-widgets.slint";
+// GdlScrape — Slint port of the PySide6 UI (gallery_dl_app).
+//
+// Sources ported here (behavior parity, same order/texts):
+//   * gallery_dl_app/themes.py      — every colour/font/radius/padding/state
+//   * gallery_dl_app/dashboard_ui.py— the effective main window (it overrides
+//                                     UiShellMixin._build_ui at runtime)
+//   * gallery_dl_app/ui_shell.py    — Run / Tools / System side pages, the
+//                                     Feature Hub dialog and the Help Center
+//   * gallery_dl_app/window.py      — window title/size/minimum (1220x760,
+//                                     min 1000x640) and controller state
+//
+// ---------------------------------------------------------------------------
+// THEME COMPARISON TABLE (themes.py -> Slint global `Theme` below)
+// DARK_QSS / LIGHT_QSS are the base styles; the dashboard blocks appended in
+// themes.py (DARK_QSS += ... / LIGHT_QSS += ...) override them.  Where both
+// exist the *effective* dashboard value is the Theme default and the base
+// value is kept in a `-base` property so nothing from themes.py is lost.
+//
+//  Python selector                     Dark            Light           Slint property
+//  * font-family                       Segoe UI/Inter  Segoe UI/Inter  font-body-family
+//  * font-size                         12px            12px            font-size-base
+//  mono (QPlainTextEdit)               Cascadia Mono 11-12px           font-mono-family, font-size-mono
+//  QMainWindow bg (base)               #11161d         #f5f7fb          window-bg
+//  QWidget#appRoot/#dashboard          #05080e         #f3f7fb          app-bg
+//  QPalette WindowText/Text            #eef3ff         #172033          foreground / text-base
+//  QPalette Base                       #080d13         #ffffff          base-bg
+//  QPalette AlternateBase              #151b23         #f7f9fc          alternate-base-bg
+//  QPalette ToolTipBase/Text           #101827/#dbe7f7 #ffffff/#26364d tooltip-bg/fg
+//  QPalette Button/ButtonText          #1f2935/#f3f7ff #ffffff/#172033 button-palette-bg
+//  QPalette Link/Highlight             #58a8ff         #2368c4          link / highlight
+//  QPalette PlaceholderText            #738299         #7b899d          placeholder-fg
+//  QPalette Disabled Text/ButtonText   #667386         #9aa6b8          disabled-fg
+//  QLabel                              #aeb8c8         #46566e          label-fg
+//  QLabel#title                        #59a2ff 24px800 #2368c4 24px800  title-fg / font-size-title
+//  QLabel#subtle                       #8b98aa         #6c7890          subtle-fg
+//  QLabel#good (base)                  #48dd73 700     #198754 700      good-base-fg
+//  QLabel#bad (base)                   #ff5d57 700     #d63333 700      bad-base-fg
+//  QLabel#sectionTitle                 #ffffff 13px900 #172033 13px900 section-fg / font-size-section
+//  QLabel#fieldLabel                   #aeb8c8 12px600 #46566e 12px600  field-label-fg
+//  QFrame#separatorLine                #303a48         #d9e1ec          separator-bg
+//  QFrame#card (base)                  #151b23/#303a48 r10              card-base-bg/border/radius
+//  QFrame#panel/#card (dashboard)      #0a0f18/#253346 r12              panel-bg/border, radius-card
+//  QGroupBox                           #151b23/#303a48 r14 pad12       groupbox-*
+//  QFrame#topBar                       #060910/#1d2d3b #ffffff/#dbe5ef  topbar-bg/border
+//  QFrame#accentLine gradient stops    #39dfe1/#8f7cff/#142431          accent-stop-1/2/3
+//                                      (#19bcb6/#7567dc/#d8e5ef light)
+//  QLabel#brandMark                    #76eff0 34px300 #16a6a2 34px300  brand-mark-fg
+//  QLabel#brandSoft                    #8894aa 18px400 #66758a 18px400  brand-soft-fg
+//  QLabel#brandStrong                  #f2f5ff 18px800 #172238 18px800  brand-strong-fg / font-size-brand
+//  QLabel#brandTagline/#versionLabel   #738299 10px700 #63748c 10px700  tagline-fg
+//  QLabel#eyebrow/#metricCaption       #91a2bc 10px800 #63748c 10px800  eyebrow-fg
+//  QLabel#statusPill                   #35e5b5/#071a18/#1f745f r12      pill-good-fg/bg/border
+//                                      #087b65/#e6f8f2/#91d8c5 light
+//  QLabel#good (dashboard pill)        #35e5b5/#071a18/#1f745f          pill-good-*
+//  QLabel#bad (dashboard pill)         #ff7a8f/#211017/#713345          pill-bad-*
+//  QLabel#countBadge                   #35e5c7 10px800 #078b84 10px800  count-badge-fg
+//  QFrame#leftRail                     #080c13/#263445 #f8fbfe/#d5e1ed  rail-bg/border
+//  QLabel#metricValue                  #39e0cf 24px800 #098d85 24px800  metric-value-fg / font-size-metric
+//  QLabel#metricValuePurple            #9687ff 24px800 #6d5bd0 24px800  metric-purple-fg
+//  QLabel#pipelineSummary              #f1ad55 11px    #a75a04 11px    pipeline-fg / font-size-pipeline
+//  QPlainTextEdit#linkEditor/#liveLog  #050810/#243246 r9 #75e5dc 11px   editor-bg/border/fg, radius-editor
+//                                      #fbfdff/#cad8e6/#176e70 light
+//  QLineEdit/QSpinBox/QComboBox        #070b12/#28384c r8 #d9e4f5       input-bg/border/fg, radius-input
+//  ..:focus                            border #38daca #4ea1ff(base sel) focus-border (light: base
+//                                      highlight #2368c4, no explicit focus rule in LIGHT_QSS)
+//  inputs padding/min-height           3px 8px / 26px (dash) 22px(base) pad-input-v/h, input-min-height
+//  QPushButton                         #101725/#304057 r8 #c4cede70     button-bg/border/fg, radius-button
+//  QPushButton:hover                   #152235/#42bcb6/#ffffff          button-hover-bg/border/fg
+//  QPushButton:pressed                 #334253 (base)  (light: none)    button-pressed-bg
+//  QPushButton:disabled                #667386/#171d25/#252e39          disabled-fg/bg, button-disabled-border
+//                                      light #9aa6b8/#f3f5f8 (+border #ccd7e6 base button)
+//  QPushButton#primary (dashboard)     #0b2c2d/#277e79/#58eee0 36px11px900  primary-bg/border/fg
+//  QPushButton#primary:hover           #0d3b3a/#4be5d5                  primary-hover-bg/border
+//  QPushButton#primary (base)          #58a8ff/#06111f 13px900           primary-base-bg/fg
+//                                      light base #4a9cff/#ffffff; light dash #087f7b/#066b68hover
+//  QPushButton#danger (dashboard)      #ff6379/#13070b 36px900           danger-bg/fg
+//  QPushButton#danger:hover            #ff7f91         #ff6d67(base)    danger-hover-bg
+//  QPushButton#danger (base)           #ff554f/#ffffff                   danger-base-bg
+//                                      light dash #e65368/#ffffff
+//  QPushButton#warn                    #8a6519/#fff1c4 #ffd166/#4d3600  warn-bg/fg
+//  QPushButton#ghost/#navButton        transparent/#29394d/#93a3bc       ghost-bg/border/fg
+//                                      light ghost #cbd9e7/#50647d; nav font-size 10px
+//  QPushButton#mini                    pad 3px 6px min-w 64px            pad-mini-*, mini-min-width
+//  _btn() (ui_shell)                   min-w 68px min-h 26px              btn-min-width/height
+//  QCheckBox                           #f2f6ff spacing8                  checkbox-fg
+//  QCheckBox::indicator                15x15 r4                          checkbox-size/radius
+//  ..:unchecked                        border #465366 bg #11161d        checkbox-border/bg
+//  ..:checked (+glyph QSS)             border/bg #4a9cff both themes    checkbox-checked-bg/border
+//  QProgressBar (dashboard)            #111724 r4 h7 chunk gradient      progress-track-bg, radius-progress
+//                                      #3de4e0 -> #8c7cff                progress-chunk-start/end
+//  QProgressBar (base)                 #080d13/#253040 r6 h14 #58a8ff    progress-base-*
+//                                      light #e8edf5/#d9e1ec, chunk #4a9cff
+//  QHeaderView::section (dashboard)    #090e17/#8291aa/#28364a 10px800   table-header-bg/fg/border
+//                                      light #f3f7fb/#61738b/#d7e2ed
+//  QHeaderView::section (base)         #1d2532/#8fc2ff 800               table-header-base-*
+//  QTableWidget (dashboard)            #070b12 alt #0b0e19/#1f2c3e r9    table-bg/alt-bg/border
+//                                      sel #171638; light #ffffff/#f7f9fc/#d7e2ed
+//  QTableWidget::item                  pad 8px 6px border-b #1d2638     table-row-border; row h 44 (dash)
+//  QTabBar::tab (transferTabs dash)    transparent #75849a pad10x16      tab-fg
+//  ..::selected                        #43ddce + border-b 2px #43ddce    tab-selected-fg/border
+//                                      light #687a91 / #087f7b + #19aaa3
+//  QTabBar::tab (base)                 #1a2230/#aeb8c8 r8 pad6x10        tab-base-bg/fg
+//                                      selected #273247/#ffffff; light #edf3fb, sel #ffffff/#172033
+//  QTabWidget::pane                    border #303a48 r10                tab-pane-border
+//  QScrollBar vertical (dashboard)     track #080c13 w8 handle #2c3c51   scrollbar-track/handle
+//                                      hover #53667c; light base track #eef3f8 w10 handle #b8c5d6
+//  QSpinBox up/down buttons            w18 bg #111820 hover #243044      spin-button-bg/hover-bg
+//                                      light #eef3fb / #dde8f7; arrows 8px (glyph QSS pins 11px PNG)
+//  QSpinBox min-width 88 / QComboBox min-width 108 / headerCombo pad 3x4 combo-min-width, spin-min-width
+//  QComboBox::drop-down                width 22px                        combo-dropdown-width
+//  QComboBox popup                     #080d13/#303a48 sel #273247      combo-popup-*
+//                                      light #ffffff/#ccd7e6 sel #e5f0ff fg #1559a6
+//  QSplitter handle                    #263546 w1 #d4dfeb light          splitter-bg
+//  QStatusBar                          #05080e/#697990/#172331 10px      statusbar-bg/fg/border
+//                                      light #ffffff/#62748c/#d7e2ed
+//  QMenu                               #0b111a/#304057 pad6             menu-bg/border
+//  QMenu::item                         #d7e1f0 pad7x28x7x10 r5           menu-item-fg
+//  QMenu::item:selected                #173044/#65eee1                   menu-selected-bg/fg
+//                                      light #ffffff/#ccd7e6, item #172033, sel #e5f0ff/#1559a6
+//  QMenu::separator                    1px #26364a margin5x8             menu-separator-bg
+//  QToolTip                            #101827/#dbe7f7/#34465e pad5      tooltip-bg/fg/border
+//                                      light #ffffff/#26364d/#bfcddd
+//  QMessageBox                         bg #11161d label max-w500 pad6    dialog-bg (light #f5f7fb)
+//                                      button min-w68 min-h26 pad4x10
+//  QDialog                             QLabel min-h14, button min-h26    dialog-label/button-min-height
+//  SERVICE_COLORS (themes.py)          kemono #ff7ab6 coomer #ff9f43 patreon #ff6b4a fanbox #4ea8ff
+//                                      gumroad #3ecf8e pixiv #5b8cff twitter #1da1f2 instagram #e1306c
+//                                      reddit #ff4500                     service-colors (same order)
+//  STATUS_COLORS                       queued #9aa8ba running #58a8ff done #48dd73 failed #ff5d57
+//                                      stopped #f0a020 cancelled #c08cff skipped #9aa8ba idle #9aa8ba
+//                                      paused #f0a020                       status-colors (same order)
+//  DWM caption (apply_native_window_theme) caption #11161d/#ffffff        dwm-caption-bg
+//                                      title text #eef3ff/#172033         dwm-title-fg
+//  _control_glyph_qss                  up/down PNG 11px, check PNG        control-arrow-size (assets)
+//
+// Notes: Slint has no per-control :pressed/:focus styling for native std
+// widgets, so buttons/checkbox/spin controls below are custom components
+// driven by TouchArea hover/pressed state and the Theme tokens above.  The
+// std LineEdit/ComboBox/TextEdit widgets receive the same colours where
+// Slint exposes them.
+// ---------------------------------------------------------------------------
+
+import { VerticalBox, HorizontalBox, ScrollView, ComboBox, LineEdit, TextEdit } from "std-widgets.slint";
+
+export struct QueueRow {
+    num: string,
+    service: string,
+    ident: string,
+    dest: string,
+    tag: string,
+    status: string,
+    stats: string,
+    status-color: color,
+    service-color: color,
+}
+
+export struct WorkerRowData {
+    worker: string,
+    status: string,
+    link: string,
+    status-color: color,
+}
+
+export struct HistoryRow {
+    time: string,
+    status: string,
+    service: string,
+    ident: string,
+    url: string,
+    status-color: color,
+}
 
 export global Theme {
     in-out property <bool> dark: true;
-    out property <color> background: dark ? #05080e : #f3f7fb;
-    out property <color> surface: dark ? #0a0f18 : #ffffff;
-    out property <color> border: dark ? #253346 : #d7e2ed;
+    // fonts
+    out property <string> font-body-family: "Segoe UI, Inter, Helvetica Neue, Arial, sans-serif";
+    out property <string> font-mono-family: "Cascadia Mono, JetBrains Mono, Consolas, monospace";
+    out property <length> font-size-base: 12px;
+    out property <length> font-size-mono: 11px;
+    out property <length> font-size-title: 24px;
+    out property <length> font-size-brand: 18px;
+    out property <length> font-size-brand-mark: 34px;
+    out property <length> font-size-section: 13px;
+    out property <length> font-size-metric: 24px;
+    out property <length> font-size-pipeline: 11px;
+    out property <length> font-size-eyebrow: 10px;
+    // palette / window (base QPalette + dashboard appRoot)
+    out property <color> window-bg: dark ? #11161d : #f5f7fb;
+    out property <color> app-bg: dark ? #05080e : #f3f7fb;
     out property <color> foreground: dark ? #f2f5ff : #172238;
+    out property <color> text-base: dark ? #eef3ff : #172033;
+    out property <color> base-bg: dark ? #080d13 : #ffffff;
+    out property <color> alternate-base-bg: dark ? #151b23 : #f7f9fc;
+    out property <color> button-palette-bg: dark ? #1f2935 : #ffffff;
+    out property <color> link: dark ? #58a8ff : #2368c4;
+    out property <color> highlight: dark ? #4ea1ff : #2368c4;
+    out property <color> highlighted-text: #ffffff;
+    out property <color> placeholder-fg: dark ? #738299 : #7b899d;
     out property <color> muted: dark ? #91a2bc : #63748c;
+    out property <color> label-fg: dark ? #aeb8c8 : #46566e;
+    out property <color> subtle-fg: dark ? #8b98aa : #6c7890;
+    out property <color> field-label-fg: dark ? #aeb8c8 : #46566e;
+    out property <color> title-fg: dark ? #59a2ff : #2368c4;
+    out property <color> section-fg: dark ? #ffffff : #172033;
+    out property <color> eyebrow-fg: dark ? #91a2bc : #63748c;
+    out property <color> tagline-fg: dark ? #738299 : #63748c;
+    out property <color> brand-mark-fg: dark ? #76eff0 : #16a6a2;
+    out property <color> brand-soft-fg: dark ? #8894aa : #66758a;
+    out property <color> brand-strong-fg: dark ? #f2f5ff : #172238;
+    out property <color> good-base-fg: dark ? #48dd73 : #198754;
+    out property <color> bad-base-fg: dark ? #ff5d57 : #d63333;
+    out property <color> separator-bg: dark ? #303a48 : #d9e1ec;
+    out property <color> splitter-bg: dark ? #263546 : #d4dfeb;
+    out property <color> dialog-bg: dark ? #11161d : #f5f7fb;
+    out property <color> dwm-caption-bg: dark ? #11161d : #ffffff;
+    out property <color> dwm-title-fg: dark ? #eef3ff : #172033;
+    // top bar / accent line / rails / panels
+    out property <color> topbar-bg: dark ? #060910 : #ffffff;
+    out property <color> topbar-border: dark ? #1d2d3b : #dbe5ef;
+    out property <color> accent-stop-1: dark ? #39dfe1 : #19bcb6;
+    out property <color> accent-stop-2: dark ? #8f7cff : #7567dc;
+    out property <color> accent-stop-3: dark ? #142431 : #d8e5ef;
+    out property <color> rail-bg: dark ? #080c13 : #f8fbfe;
+    out property <color> rail-border: dark ? #263445 : #d5e1ed;
+    out property <color> panel-bg: dark ? #0a0f18 : #ffffff;
+    out property <color> panel-border: dark ? #253346 : #d7e2ed;
+    out property <color> card-base-bg: dark ? #151b23 : #ffffff;
+    out property <color> card-base-border: dark ? #303a48 : #d9e1ec;
+    out property <color> groupbox-bg: dark ? #151b23 : #ffffff;
+    out property <color> groupbox-border: dark ? #303a48 : #d9e1ec;
+    out property <length> radius-card: 12px;
+    out property <length> radius-card-base: 10px;
+    out property <length> radius-groupbox: 14px;
+    out property <length> pad-card: 14px;
+    out property <length> pad-groupbox: 12px;
+    // status pill / metrics / badges
+    out property <color> pill-good-fg: dark ? #35e5b5 : #087b65;
+    out property <color> pill-good-bg: dark ? #071a18 : #e6f8f2;
+    out property <color> pill-good-border: dark ? #1f745f : #91d8c5;
+    out property <color> pill-bad-fg: dark ? #ff7a8f : #d63333;
+    out property <color> pill-bad-bg: dark ? #211017 : #f3f5f7;
+    out property <color> pill-bad-border: dark ? #713345 : #d9e1ec;
+    out property <color> count-badge-fg: dark ? #35e5c7 : #078b84;
+    out property <color> metric-value-fg: dark ? #39e0cf : #098d85;
+    out property <color> metric-purple-fg: dark ? #9687ff : #6d5bd0;
+    out property <color> pipeline-fg: dark ? #f1ad55 : #a75a04;
+    // inputs / editor / log
+    out property <color> input-bg: dark ? #070b12 : #ffffff;
+    out property <color> input-border: dark ? #28384c : #d9e1ec;
+    out property <color> input-fg: dark ? #d9e4f5 : #172033;
+    out property <color> focus-border: dark ? #38daca : #2368c4;
+    out property <color> focus: dark ? #38daca : #087f7b;
+    out property <color> editor-bg: dark ? #050810 : #fbfdff;
+    out property <color> editor-border: dark ? #243246 : #cad8e6;
+    out property <color> editor-fg: dark ? #75e5dc : #176e70;
+    out property <color> log-fg: dark ? #f4f7ff : #176e70;
+    out property <length> radius-input: 8px;
+    out property <length> radius-editor: 9px;
+    out property <length> pad-input-v: 3px;
+    out property <length> pad-input-h: 8px;
+    out property <length> input-min-height: 26px;
+    out property <length> spin-min-width: 88px;
+    out property <length> combo-min-width: 108px;
+    out property <length> combo-dropdown-width: 22px;
+    out property <color> spin-button-bg: dark ? #111820 : #eef3fb;
+    out property <color> spin-button-hover-bg: dark ? #243044 : #dde8f7;
+    out property <color> combo-popup-bg: dark ? #080d13 : #ffffff;
+    out property <color> combo-popup-fg: dark ? #eef3ff : #172033;
+    out property <color> combo-popup-border: dark ? #303a48 : #ccd7e6;
+    out property <color> combo-popup-selection-bg: dark ? #273247 : #e5f0ff;
+    out property <color> combo-popup-selection-fg: dark ? #ffffff : #1559a6;
+    out property <color> input-selection-bg: dark ? #4ea1ff : #2368c4;
+    // buttons (dashboard effective + base kept for reference)
+    out property <color> button-bg: dark ? #101725 : #ffffff;
+    out property <color> button-border: dark ? #304057 : #ccd7e6;
+    out property <color> button-fg: dark ? #c4cede : #172033;
+    out property <color> button-hover-bg: dark ? #152235 : #eef4ff;
+    out property <color> button-hover-border: dark ? #42bcb6 : #ccd7e6;
+    out property <color> button-hover-fg: dark ? #ffffff : #172033;
+    out property <color> button-pressed-bg: dark ? #334253 : #dce9f8;
+    out property <color> button-disabled-bg: dark ? #171d25 : #f3f5f8;
+    out property <color> button-disabled-border: dark ? #252e39 : #d9e1ec;
+    out property <color> disabled-fg: dark ? #667386 : #9aa6b8;
+    out property <color> primary-bg: dark ? #0b2c2d : #087f7b;
+    out property <color> primary-border: dark ? #277e79 : #087f7b;
+    out property <color> primary-fg: dark ? #58eee0 : #ffffff;
+    out property <color> primary-hover-bg: dark ? #0d3b3a : #066b68;
+    out property <color> primary-hover-border: dark ? #4be5d5 : #066b68;
+    out property <color> primary-base-bg: dark ? #58a8ff : #4a9cff;
+    out property <color> primary-base-fg: dark ? #06111f : #ffffff;
+    out property <color> danger-bg: dark ? #ff6379 : #e65368;
+    out property <color> danger-fg: dark ? #13070b : #ffffff;
+    out property <color> danger-hover-bg: dark ? #ff7f91 : #ff6d67;
+    out property <color> danger-base-bg: #ff554f;
+    out property <color> warn-bg: dark ? #8a6519 : #ffd166;
+    out property <color> warn-fg: dark ? #fff1c4 : #4d3600;
+    out property <color> ghost-bg: #00000000;
+    out property <color> ghost-border: dark ? #29394d : #cbd9e7;
+    out property <color> ghost-fg: dark ? #93a3bc : #50647d;
+    out property <length> radius-button: 8px;
+    out property <length> radius-button-base: 7px;
+    out property <length> pad-button-v: 4px;
+    out property <length> pad-button-h: 10px;
+    out property <length> pad-mini-v: 3px;
+    out property <length> pad-mini-h: 6px;
+    out property <length> mini-min-width: 64px;
+    out property <length> btn-min-width: 68px;
+    out property <length> btn-min-height: 26px;
+    out property <length> button-min-height: 28px;
+    out property <length> button-strong-min-height: 36px;
+    // checkbox / spin glyphs
+    out property <color> checkbox-fg: dark ? #f2f6ff : #172033;
+    out property <length> checkbox-size: 15px;
+    out property <length> radius-checkbox: 4px;
+    out property <color> checkbox-border: dark ? #465366 : #9aa6b8;
+    out property <color> checkbox-bg: dark ? #11161d : #ffffff;
+    out property <color> checkbox-checked-bg: #4a9cff;
+    out property <color> checkbox-checked-border: #4a9cff;
+    out property <length> control-arrow-size: 11px;
+    // progress
+    out property <color> progress-track-bg: dark ? #111724 : #e8eef5;
+    out property <color> progress-base-bg: dark ? #080d13 : #e8edf5;
+    out property <color> progress-base-border: dark ? #253040 : #d9e1ec;
+    out property <color> progress-chunk-start: dark ? #3de4e0 : #1bbdb5;
+    out property <color> progress-chunk-end: dark ? #8c7cff : #7468dc;
+    out property <color> progress-chunk: dark ? #58a8ff : #4a9cff;
+    out property <length> radius-progress: 4px;
+    out property <length> progress-height: 7px;
+    // tables / tabs / scrollbar / statusbar / menu / tooltip
+    out property <color> table-bg: dark ? #070b12 : #ffffff;
+    out property <color> table-alt-bg: dark ? #0b0e19 : #f7f9fc;
+    out property <color> table-border: dark ? #1f2c3e : #d7e2ed;
+    out property <color> table-fg: dark ? #c7d2e4 : #27364d;
+    out property <color> table-row-border: dark ? #1d2638 : #e2e9f1;
+    out property <color> table-selection-bg: dark ? #171638 : #e5f0ff;
+    out property <color> table-selection-fg: #ffffff;
+    out property <color> table-header-bg: dark ? #090e17 : #f3f7fb;
+    out property <color> table-header-fg: dark ? #8291aa : #61738b;
+    out property <color> table-header-border: dark ? #28364a : #d7e2ed;
+    out property <color> table-header-base-bg: dark ? #1d2532 : #edf3fb;
+    out property <color> table-header-base-fg: dark ? #8fc2ff : #2368c4;
+    out property <length> table-row-height: 44px;
+    out property <length> radius-table: 9px;
+    out property <color> tab-fg: dark ? #75849a : #687a91;
+    out property <color> tab-selected-fg: dark ? #43ddce : #087f7b;
+    out property <color> tab-selected-border: dark ? #43ddce : #19aaa3;
+    out property <color> tab-base-bg: dark ? #1a2230 : #edf3fb;
+    out property <color> tab-base-fg: dark ? #aeb8c8 : #172033;
+    out property <color> tab-pane-border: dark ? #303a48 : #d9e1ec;
+    out property <color> scrollbar-track-bg: dark ? #080c13 : #eef3f8;
+    out property <color> scrollbar-handle-bg: dark ? #2c3c51 : #b8c5d6;
+    out property <color> scrollbar-handle-hover-bg: dark ? #53667c : #8fa1ba;
+    out property <length> scrollbar-width: 8px;
+    out property <color> statusbar-bg: dark ? #05080e : #ffffff;
+    out property <color> statusbar-fg: dark ? #697990 : #62748c;
+    out property <color> statusbar-border: dark ? #172331 : #d7e2ed;
+    out property <color> menu-bg: dark ? #0b111a : #ffffff;
+    out property <color> menu-border: dark ? #304057 : #ccd7e6;
+    out property <color> menu-item-fg: dark ? #d7e1f0 : #172033;
+    out property <color> menu-selected-bg: dark ? #173044 : #e5f0ff;
+    out property <color> menu-selected-fg: dark ? #65eee1 : #1559a6;
+    out property <color> menu-separator-bg: dark ? #26364a : #d9e1ec;
+    out property <color> tooltip-bg: dark ? #101827 : #ffffff;
+    out property <color> tooltip-fg: dark ? #dbe7f7 : #26364d;
+    out property <color> tooltip-border: dark ? #34465e : #bfcddd;
+    out property <color> good: dark ? #35e5b5 : #198754;
+    out property <color> bad: dark ? #ff7a8f : #d63333;
+    out property <color> warning: dark ? #f1ad55 : #a75a04;
     out property <color> accent: dark ? #39e0cf : #098d85;
     out property <color> purple: dark ? #9687ff : #6d5bd0;
-    out property <color> button-bg: dark ? #101725 : #ffffff;
+    out property <color> surface: dark ? #0a0f18 : #ffffff;
+    out property <color> border: dark ? #253346 : #d7e2ed;
+    out property <color> background: dark ? #05080e : #f3f7fb;
+    out property <color> header: dark ? #060910 : #ffffff;
+    out property <color> hover-bg: dark ? #152235 : #eef4ff;
+    out property <color> pressed-bg: dark ? #334253 : #dce9f8;
+    out property <color> disabled-bg: dark ? #171d25 : #f3f5f8;
+    // SERVICE_COLORS / STATUS_COLORS order follows themes.py (see table).
+    out property <[color]> service-colors: [#ff7ab6, #ff9f43, #ff6b4a, #4ea8ff, #3ecf8e, #5b8cff, #1da1f2, #e1306c, #ff4500];
+    out property <[color]> status-colors: [#9aa8ba, #58a8ff, #48dd73, #ff5d57, #f0a020, #c08cff, #9aa8ba, #9aa8ba, #f0a020];
+    out property <[string]> cookies-items: ["none", "chrome", "firefox", "edge", "brave", "chromium", "opera"];
+    out property <[string]> archive-items: ["zip", "7z", "tar"];
+    out property <[string]> part-items: ["none", "2 GB", "4 GB", "8 GB"];
+    out property <[string]> queue-filter-items: ["All", "Queued", "Running", "Done", "Failed", "Stopped", "Cancelled"];
+    out property <string> font-family: "Segoe UI, Inter, Helvetica Neue, Arial, sans-serif";
 }
 
-component MetricCard inherits Rectangle {
-    in property <string> caption;
-    in property <string> value;
-    background: Theme.surface;
-    border-color: Theme.border;
+// --- small shared components -------------------------------------------------
+
+component Eyebrow inherits Text {
+    color: Theme.eyebrow-fg;
+    font-size: Theme.font-size-eyebrow;
+    font-weight: 800;
+}
+
+component SectionLabel inherits Text {
+    color: Theme.section-fg;
+    font-size: Theme.font-size-section;
+    font-weight: 900;
+}
+
+component FieldLabel inherits Text {
+    color: Theme.field-label-fg;
+    font-size: Theme.font-size-base;
+    font-weight: 600;
+}
+
+component SubtleText inherits Text {
+    color: Theme.subtle-fg;
+    font-size: Theme.font-size-base;
+    wrap: word-wrap;
+}
+
+component GdlButton inherits Rectangle {
+    in property <string> text;
+    in property <string> kind: "normal";
+    in property <bool> is-enabled: true;
+    in property <image> icon;
+    in property <bool> has-icon: false;
+    callback clicked();
+    min-height: root.kind == "primary" || root.kind == "danger" ? Theme.button-strong-min-height : root.kind == "mini" ? Theme.btn-min-height : Theme.button-min-height;
+    min-width: root.kind == "mini" ? Theme.mini-min-width : 0px;
+    border-radius: root.kind == "mini" ? Theme.radius-button-base : Theme.radius-button;
     border-width: 1px;
-    border-radius: 12px;
+    border-color: !root.is-enabled ? Theme.button-disabled-border
+        : root.kind == "primary" ? (ta.pressed ? Theme.primary-hover-border : root.kind == "primary" ? Theme.primary-border : Theme.primary-border)
+        : root.kind == "danger" ? Theme.danger-bg
+        : root.kind == "warn" ? Theme.warn-bg
+        : root.kind == "ghost" || root.kind == "nav" ? Theme.ghost-border
+        : ta.has-hover ? Theme.button-hover-border : Theme.button-border;
+    background: !root.is-enabled && root.kind != "ghost" && root.kind != "nav" ? Theme.button-disabled-bg
+        : root.kind == "primary" ? (ta.pressed || ta.has-hover ? Theme.primary-hover-bg : Theme.primary-bg)
+        : root.kind == "danger" ? (ta.has-hover ? Theme.danger-hover-bg : Theme.danger-bg)
+        : root.kind == "warn" ? Theme.warn-bg
+        : root.kind == "ghost" || root.kind == "nav" ? Theme.ghost-bg
+        : ta.pressed ? Theme.button-pressed-bg
+        : ta.has-hover ? Theme.button-hover-bg : Theme.button-bg;
+    HorizontalLayout {
+        padding-left: root.kind == "mini" ? Theme.pad-mini-h : root.kind == "ghost" ? Theme.pad-button-h : Theme.pad-button-h;
+        padding-right: root.kind == "mini" ? Theme.pad-mini-h : Theme.pad-button-h;
+        padding-top: Theme.pad-button-v;
+        padding-bottom: Theme.pad-button-v;
+        spacing: 6px;
+        if root.has-icon : Image {
+            source: root.icon;
+            width: 16px;
+            height: 16px;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.text;
+            horizontal-stretch: 1;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            font-size: root.kind == "nav" ? 10px : root.kind == "primary" && Theme.dark ? 11px : Theme.font-size-base;
+            font-weight: root.kind == "primary" || root.kind == "danger" ? 900 : root.kind == "normal" || root.kind == "mini" ? 700 : 600;
+            color: !root.is-enabled && root.kind != "ghost" && root.kind != "nav" ? Theme.disabled-fg
+                : root.kind == "primary" ? Theme.primary-fg
+                : root.kind == "danger" ? Theme.danger-fg
+                : root.kind == "warn" ? Theme.warn-fg
+                : root.kind == "ghost" || root.kind == "nav" ? Theme.ghost-fg
+                : ta.has-hover ? Theme.button-hover-fg : Theme.button-fg;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.is-enabled;
+        clicked => { root.clicked(); }
+    }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.is-enabled;
+}
+
+component Panel inherits Rectangle {
+    in property <string> title: "";
+    in property <bool> show-title: false;
+    vertical-stretch: 0;
+    background: Theme.panel-bg;
+    border-color: Theme.panel-border;
+    border-width: 1px;
+    border-radius: Theme.radius-card;
     VerticalBox {
-        padding: 10px;
-        Text { text: root.caption; color: Theme.muted; font-size: 10px; font-weight: 800; }
-        Text { text: root.value; color: Theme.accent; font-size: 20px; font-weight: 800; }
+        padding: Theme.pad-card;
+        spacing: 8px;
+        if root.show-title : SectionLabel { text: root.title; }
+        @children
     }
 }
 
+component MetricBlock inherits Rectangle {
+    in property <string> caption;
+    in property <string> value;
+    in property <bool> purple: false;
+    vertical-stretch: 0;
+    VerticalBox {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 1px;
+        Eyebrow { text: root.caption; }
+        Text {
+            text: root.value;
+            color: root.purple ? Theme.metric-purple-fg : Theme.metric-value-fg;
+            font-size: Theme.font-size-metric;
+            font-weight: 800;
+        }
+    }
+}
+
+component ProgressTrack inherits Rectangle {
+    in property <float> fraction: 0.0;
+    property <float> clamped: root.fraction < 0.0 ? 0.0 : root.fraction > 1.0 ? 1.0 : root.fraction;
+    height: Theme.progress-height;
+    border-radius: Theme.radius-progress;
+    background: Theme.progress-track-bg;
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width * root.clamped;
+        height: parent.height;
+        border-radius: Theme.radius-progress;
+        background: Theme.progress-chunk-start;
+    }
+}
+
+component ActivityGraph inherits Rectangle {
+    in property <float> level: 0.08;
+    height: 52px;
+    HorizontalLayout {
+        spacing: 2px;
+        for sample[index] in [3, 4, 3, 5, 4, 6, 5, 4, 7, 6, 5, 8, 6, 5, 7, 9, 6, 5, 8, 7, 6, 9, 10, 7, 6, 8, 9, 7, 6, 8, 11, 9, 7, 6, 8, 10, 12, 9, 7, 8, 10, 11, 9, 8, 10, 12, 10, 13] : Rectangle {
+            horizontal-stretch: 1;
+            background: #00000000;
+            Rectangle {
+                x: 0px;
+                width: parent.width;
+                height: sample * 2px + root.level * 24px;
+                y: parent.height - self.height;
+                background: Theme.accent;
+                border-radius: 2px;
+            }
+        }
+    }
+}
+
+component CheckControl inherits Rectangle {
+    in-out property <bool> checked: false;
+    in property <string> text;
+    in property <bool> is-enabled: true;
+    callback toggled(bool);
+    min-height: 20px;
+    HorizontalLayout {
+        spacing: 8px;
+        Rectangle {
+            width: Theme.checkbox-size;
+            height: Theme.checkbox-size;
+            border-radius: Theme.radius-checkbox;
+            border-width: 1px;
+            border-color: root.checked ? Theme.checkbox-checked-border : Theme.checkbox-border;
+            background: root.checked ? Theme.checkbox-checked-bg : Theme.checkbox-bg;
+            if root.checked : Image {
+                source: @image-url("../assets/control-check.png");
+                width: Theme.control-arrow-size;
+                height: Theme.control-arrow-size;
+                x: 2px;
+                y: 2px;
+            }
+        }
+        Text {
+            text: root.text;
+            color: root.is-enabled ? Theme.checkbox-fg : Theme.disabled-fg;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea {
+        enabled: root.is-enabled;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+component SpinControl inherits Rectangle {
+    in-out property <int> value: 0;
+    in property <int> minimum: 0;
+    in property <int> maximum: 10;
+    in property <string> suffix: "";
+    in property <bool> is-enabled: true;
+    callback changed(int);
+    min-height: 28px;
+    min-width: Theme.spin-min-width;
+    background: Theme.input-bg;
+    border-color: Theme.focus-border == Theme.input-border ? Theme.input-border : Theme.input-border;
+    border-width: 1px;
+    border-radius: Theme.radius-input;
+    HorizontalLayout {
+        padding-left: Theme.pad-input-h;
+        spacing: 2px;
+        Text {
+            text: root.value;
+            color: Theme.input-fg;
+            vertical-alignment: center;
+        }
+        if root.suffix != "" : Text {
+            text: root.suffix;
+            color: Theme.muted;
+            vertical-alignment: center;
+        }
+        Rectangle { horizontal-stretch: 1; }
+        VerticalBox {
+            width: 18px;
+            spacing: 0px;
+            Rectangle {
+                height: 14px;
+                background: up-ta.has-hover ? Theme.spin-button-hover-bg : Theme.spin-button-bg;
+                if Theme.dark : Image {
+                    source: @image-url("../assets/control-up-dark.png");
+                    width: Theme.control-arrow-size;
+                    height: Theme.control-arrow-size;
+                    x: 3px;
+                    y: 1px;
+                }
+                if !Theme.dark : Image {
+                    source: @image-url("../assets/control-up-light.png");
+                    width: Theme.control-arrow-size;
+                    height: Theme.control-arrow-size;
+                    x: 3px;
+                    y: 1px;
+                }
+                up-ta := TouchArea {
+                    enabled: root.is-enabled;
+                    clicked => {
+                        if root.value < root.maximum {
+                            root.value += 1;
+                            root.changed(root.value);
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                height: 14px;
+                background: down-ta.has-hover ? Theme.spin-button-hover-bg : Theme.spin-button-bg;
+                if Theme.dark : Image {
+                    source: @image-url("../assets/control-down-dark.png");
+                    width: Theme.control-arrow-size;
+                    height: Theme.control-arrow-size;
+                    x: 3px;
+                    y: 1px;
+                }
+                if !Theme.dark : Image {
+                    source: @image-url("../assets/control-down-light.png");
+                    width: Theme.control-arrow-size;
+                    height: Theme.control-arrow-size;
+                    x: 3px;
+                    y: 1px;
+                }
+                down-ta := TouchArea {
+                    enabled: root.is-enabled;
+                    clicked => {
+                        if root.value > root.minimum {
+                            root.value -= 1;
+                            root.changed(root.value);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component ToolRow inherits HorizontalBox {
+    in property <string> label;
+    in property <string> hint;
+    in property <string> action-id;
+    callback activated(string);
+    spacing: 8px;
+    GdlButton {
+        text: root.label;
+        min-width: 145px;
+        clicked => { root.activated(root.action-id); }
+    }
+    SubtleText {
+        text: root.hint;
+        horizontal-stretch: 1;
+        vertical-alignment: center;
+    }
+}
+
+component TableHeader inherits HorizontalBox {
+    in property <[string]> labels;
+    in property <length> w0: 100px;
+    in property <length> w1: 100px;
+    in property <length> w2: 100px;
+    in property <length> w3: 100px;
+    in property <length> w4: 100px;
+    in property <length> w5: 100px;
+    Rectangle {
+        height: 32px;
+        background: Theme.table-header-bg;
+        border-color: Theme.table-header-border;
+        border-width: 1px;
+        border-radius: 6px;
+        HorizontalLayout {
+            padding-left: 6px;
+            padding-right: 6px;
+            spacing: 6px;
+            for label[idx] in root.labels : Text {
+                text: label;
+                color: Theme.table-header-fg;
+                font-size: 10px;
+                font-weight: 800;
+                vertical-alignment: center;
+                width: idx == 0 ? root.w0 : idx == 1 ? root.w1 : idx == 2 ? root.w2 : idx == 3 ? root.w3 : idx == 4 ? root.w4 : idx == 5 ? root.w5 : 100px;
+                horizontal-stretch: idx == root.labels.length - 1 ? 1 : 0;
+            }
+        }
+    }
+}
+
+// --- main window -------------------------------------------------------------
+
 export component MainWindow inherits Window {
-    title: "GdlScrape";
+    title: "GdlScrape " + root.version-text;
+    icon: @image-url("../assets/gdlscrape-logo-dark.png");
     preferred-width: 1220px;
     preferred-height: 760px;
     min-width: 1000px;
     min-height: 640px;
-    background: Theme.background;
+    background: Theme.app-bg;
+    default-font-family: Theme.font-body-family;
+    default-font-size: Theme.font-size-base;
+
+    in-out property <bool> indonesian: false;
     in-out property <int> active-page: 0;
-    callback toggle-theme();
-    callback navigate(int);
+    in-out property <int> feature-page: 0;
+    in-out property <bool> show-feature-hub: false;
+    in-out property <bool> show-help-center: false;
+    in-out property <bool> show-message: false;
+    in-out property <bool> show-queue-menu: false;
+    in-out property <bool> compact-mode: false;
+    in-out property <string> message-title: "";
+    in-out property <string> message-text: "";
+    in-out property <string> help-text: "";
+    in-out property <string> version-text: "v0.0.0";
+    in-out property <string> app-dir-text: "";
+    in-out property <string> commands-text: "";
+    in-out property <string> output-dir-text: "./downloads";
+    in-out property <string> gdl-cmd-text: "";
+    in-out property <string> config-path-text: "";
+    in-out property <int> workers-value: 3;
+    in-out property <int> retries-value: 0;
+    in-out property <int> delay-value: 0;
+    in-out property <string> cookies-value: "none";
+    in-out property <string> archive-value: "zip";
+    in-out property <string> part-value: "none";
+    in-out property <bool> compress-checked: false;
+    in-out property <bool> webp-checked: false;
+    in-out property <string> search-text: "";
+    in-out property <string> queue-filter-value: "All";
+    in-out property <string> log-filter-value: "All";
+    in-out property <[string]> log-filter-items: ["All", "Error", "Warning", "Done", "Current worker lines"];
+    in-out property <[QueueRow]> queue-model;
+    in-out property <[WorkerRowData]> worker-model;
+    in-out property <[HistoryRow]> history-model;
+    in-out property <int> selected-row: -1;
+    in-out property <string> entry-count-text: "0 LINKS";
+    in-out property <string> loaded-file-text: "No file loaded";
+    in-out property <string> ready-text: "READY";
+    in-out property <bool> ready-good: true;
+    in-out property <string> metric-rate-text: "0.0 jobs/min";
+    in-out property <string> metric-completed-text: "0 / 0";
+    in-out property <string> metric-files-text: "0";
+    in-out property <string> metric-eta-text: "—";
+    in-out property <string> pipeline-summary-text: "0/0 · Done 0 · Failed 0 · Stopped 0";
+    in-out property <string> eta-text: "ETA: —";
+    in-out property <string> active-workers-text: "0 / 3";
+    in-out property <float> completion-fraction: 0.0;
+    in-out property <float> active-fraction: 0.0;
+    in-out property <float> activity-level: 0.08;
+    in-out property <string> log-text: "";
+    in-out property <string> log-counts-text: "Done 0   Failed 0";
+    in-out property <string> status-text: "Ready";
+    in-out property <bool> running: false;
+    in-out property <bool> retry-enabled-prop: false;
+    in-out property <string> pause-text: "Pause";
+    in-out property <bool> audit-on: false;
+
+    callback ui-action(string);
+    callback editor-edited(string);
+    callback output-edited(string);
+    callback search-edited(string);
+    callback combo-selected(string, string);
+    callback spin-changed(string, int);
+    callback toggle-changed(string, bool);
+    callback row-selected(int);
 
     VerticalBox {
         spacing: 0px;
+        // Header (dashboard_ui: topBar, fixed height 78, accent line 2px)
         Rectangle {
             height: 78px;
-            background: Theme.surface;
+            background: Theme.topbar-bg;
             HorizontalBox {
-                padding-left: 24px; padding-right: 26px; spacing: 12px;
-                Text { text: "GDL"; color: Theme.muted; font-size: 18px; vertical-alignment: center; }
+                padding-left: 24px;
+                padding-right: 26px;
+                padding-top: 12px;
+                padding-bottom: 10px;
+                spacing: 12px;
+                if Theme.dark : Image {
+                    source: @image-url("../assets/gdlscrape-logo-dark.png");
+                    width: 38px;
+                    height: 38px;
+                }
+                if !Theme.dark : Image {
+                    source: @image-url("../assets/gdlscrape-logo-light.png");
+                    width: 38px;
+                    height: 38px;
+                }
                 VerticalBox {
                     alignment: center;
-                    HorizontalBox { spacing: 7px;
-                        Text { text: "SCRAPE"; color: Theme.foreground; font-size: 18px; font-weight: 800; }
+                    spacing: 0px;
+                    HorizontalBox {
+                        spacing: 7px;
+                        Text { text: "GDL"; color: Theme.brand-soft-fg; font-size: Theme.font-size-brand; font-weight: 400; }
+                        Text { text: "SCRAPE"; color: Theme.brand-strong-fg; font-size: Theme.font-size-brand; font-weight: 800; }
                     }
-                    Text { text: "GALLERY-DL  •  BATCH PIPELINE"; color: Theme.muted; font-size: 10px; }
+                    if !root.compact-mode : Text {
+                        text: root.indonesian ? "GALLERY-DL  •  ALUR BATCH" : "GALLERY-DL  •  BATCH PIPELINE";
+                        color: Theme.tagline-fg;
+                        font-size: 10px;
+                        font-weight: 700;
+                    }
                 }
                 Rectangle { horizontal-stretch: 1; }
-                Text { text: "THEME"; color: Theme.muted; font-size: 10px; vertical-alignment: center; }
-                Button { text: Theme.dark ? "Dark" : "Light"; clicked => { root.toggle-theme(); } }
-                Text { text: "READY"; color: Theme.accent; font-weight: 900; vertical-alignment: center; }
-                Text { text: "DESKTOP"; color: Theme.muted; font-size: 10px; vertical-alignment: center; }
-            }
-        }
-        Rectangle { height: 2px; background: Theme.accent; }
-        HorizontalBox {
-            spacing: 0px;
-            Rectangle {
-                width: 340px; background: Theme.surface;
-                VerticalBox {
-                    padding: 18px; spacing: 12px;
-                    Rectangle {
-                        background: Theme.background; border-color: Theme.border; border-width: 1px; border-radius: 12px;
-                        VerticalBox {
-                            padding: 14px; spacing: 8px;
-                            HorizontalBox {
-                                Text { text: "LINKS / COMMANDS"; color: Theme.muted; font-size: 10px; font-weight: 800; }
-                                Rectangle { horizontal-stretch: 1; }
-                                Text { text: "0 LINKS"; color: Theme.accent; font-size: 10px; }
-                            }
-                            LineEdit { }
-                            HorizontalBox { spacing: 6px;
-                                Button { text: "Import"; }
-                                Button { text: "Paste"; }
-                                Button { text: "Clear"; }
-                            }
-                            Text { text: "No file loaded"; color: Theme.muted; }
-                        }
-                    }
-                    Rectangle {
-                        background: Theme.background; border-color: Theme.border; border-width: 1px; border-radius: 12px;
-                        VerticalBox { padding: 14px; spacing: 8px;
-                            Text { text: "DESTINATION"; color: Theme.muted; font-size: 10px; font-weight: 800; }
-                            HorizontalBox { TextInput { text: "./downloads"; } Button { text: "…"; } }
-                            Text { text: "A command's custom destination overrides this default folder."; color: Theme.muted; wrap: word-wrap; }
-                            Button { text: "Open output folder"; }
-                        }
-                    }
-                    Rectangle {
-                        background: Theme.background; border-color: Theme.border; border-width: 1px; border-radius: 12px;
-                        VerticalBox { padding: 14px; spacing: 7px;
-                            Text { text: "COMMON SETTINGS"; color: Theme.muted; font-size: 10px; font-weight: 800; }
-                            HorizontalBox { Text { text: "Workers"; color: Theme.foreground; } Slider { value: 3; } Text { text: "Cookies"; color: Theme.foreground; } ComboBox { model: ["none", "chrome", "firefox", "edge", "brave", "chromium", "opera"]; } }
-                            HorizontalBox { Text { text: "Retries"; color: Theme.foreground; } Slider { } Text { text: "Delay"; color: Theme.foreground; } Slider { } }
-                            CheckBox { text: "Compress"; }
-                            ComboBox { model: ["zip", "7z", "tar"]; }
-                            CheckBox { text: "PNG → WebP"; }
-                        }
-                    }
-                    Rectangle {
-                        background: Theme.background; border-color: Theme.border; border-width: 1px; border-radius: 12px;
-                        VerticalBox { padding: 14px; spacing: 7px;
-                            Button { text: "DOWNLOAD"; }
-                            HorizontalBox { Button { text: "Pause"; } Button { text: "Retry"; } }
-                            Button { text: "Cancel Row"; } Button { text: "STOP"; }
-                        }
-                    }
-                    Rectangle { vertical-stretch: 1; }
+                Eyebrow { text: root.indonesian ? "TEMA" : "THEME"; vertical-alignment: center; }
+                ComboBox {
+                    width: 84px;
+                    height: 28px;
+                    model: root.indonesian ? ["Gelap", "Terang"] : ["Dark", "Light"];
+                    current-index: Theme.dark ? 0 : 1;
+                    selected(value) => { root.combo-selected("theme", value); }
                 }
-            }
-            VerticalBox {
-                padding: 14px; spacing: 11px;
-                HorizontalBox { spacing: 10px;
-                    MetricCard { caption: "THROUGHPUT"; value: "0.0 jobs/min"; }
-                    MetricCard { caption: "COMPLETED"; value: "0 / 0"; }
-                    MetricCard { caption: "FILES"; value: "0"; }
-                    MetricCard { caption: "ETA"; value: "—"; }
+                Eyebrow { text: root.indonesian ? "BAHASA" : "LANG"; vertical-alignment: center; }
+                ComboBox {
+                    width: 108px;
+                    height: 28px;
+                    model: ["English", "Indonesia"];
+                    current-index: root.indonesian ? 1 : 0;
+                    selected(value) => { root.combo-selected("language", value); }
                 }
                 Rectangle {
-                    height: 95px; background: Theme.surface; border-color: Theme.border; border-width: 1px; border-radius: 12px;
-                    VerticalBox { padding: 14px; spacing: 8px;
-                        HorizontalBox { Text { text: "PIPELINE"; color: Theme.muted; font-size: 10px; font-weight: 800; } Text { text: "0/0 · Done 0 · Failed 0 · Stopped 0"; color: #f1ad55; } }
-                        HorizontalBox { Text { text: "COMPLETION"; color: Theme.muted; font-size: 10px; } Rectangle { height: 7px; background: Theme.border; horizontal-stretch: 1; } Text { text: "ETA: —"; color: Theme.foreground; } }
-                        HorizontalBox { Text { text: "ACTIVE WORKERS"; color: Theme.muted; font-size: 10px; } Rectangle { height: 7px; background: Theme.border; horizontal-stretch: 1; } Text { text: "0 / 3"; color: Theme.muted; } }
+                    width: 78px;
+                    height: 24px;
+                    border-radius: 12px;
+                    border-width: 1px;
+                    border-color: root.ready-good ? Theme.pill-good-border : Theme.pill-bad-border;
+                    background: root.ready-good ? Theme.pill-good-bg : Theme.pill-bad-bg;
+                    Text {
+                        text: root.ready-text;
+                        color: root.ready-good ? Theme.pill-good-fg : Theme.pill-bad-fg;
+                        font-size: 10px;
+                        font-weight: 900;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        width: parent.width;
+                        height: parent.height;
                     }
                 }
-                HorizontalBox { spacing: 6px;
-                    for page[index] in ["TRANSFERS", "LOG", "WORKERS", "HISTORY"] : Button { text: page; clicked => { root.navigate(index); } }
-                }
-                TabWidget {
-                    current-index: root.active-page;
-                    Tab { title: "TRANSFERS"; VerticalBox { padding: 8px; Text { text: "Filter transfers"; color: Theme.muted; } Text { text: "#     Service       ID       Destination       Tag       Status       Files"; color: Theme.muted; } } }
-                    Tab { title: "LOG"; VerticalBox { padding: 8px; Text { text: "LIVE LOG"; color: Theme.muted; } Text { text: "Combined logs will appear here."; color: Theme.muted; } } }
-                    Tab { title: "WORKERS"; VerticalBox { padding: 8px; Text { text: "Worker          Status          Current Link"; color: Theme.muted; } } }
-                    Tab { title: "HISTORY"; VerticalBox { padding: 8px; Text { text: "History"; color: Theme.muted; } } }
-                }
-                HorizontalBox { spacing: 6px;
-                    Button { text: "ADD DOWNLOADS"; }
-                    Button { text: "CONFIG"; }
-                    Button { text: "QUEUE TOOLS"; }
-                    Button { text: "MANAGE"; }
-                    Button { text: "HELP"; }
+                if !root.compact-mode : Text {
+                    text: root.version-text + "  •  DESKTOP";
+                    color: Theme.tagline-fg;
+                    font-size: 10px;
+                    font-weight: 700;
+                    vertical-alignment: center;
                 }
             }
         }
-        Rectangle { height: 24px; background: Theme.surface; HorizontalBox { padding-left: 12px; Text { text: "Ready"; color: Theme.muted; font-size: 10px; vertical-alignment: center; } } }
+        Rectangle {
+            height: 2px;
+            HorizontalLayout {
+                spacing: 0px;
+                Rectangle { horizontal-stretch: 34; background: Theme.accent-stop-1; }
+                Rectangle { horizontal-stretch: 32; background: Theme.accent-stop-2; }
+                Rectangle { horizontal-stretch: 34; background: Theme.accent-stop-3; }
+            }
+        }
+        HorizontalBox {
+            spacing: 0px;
+            vertical-stretch: 1;
+            // Left rail (dashboard: 310..390 wide, splitter initial 330)
+            if !root.compact-mode : Rectangle {
+                width: 340px;
+                background: Theme.rail-bg;
+                border-color: Theme.rail-border;
+                border-width: 1px;
+                ScrollView {
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+                        // LINKS / COMMANDS
+                        Panel {
+                            show-title: false;
+                            VerticalBox {
+                                spacing: 8px;
+                                HorizontalBox {
+                                    Eyebrow { text: root.indonesian ? "TAUTAN / PERINTAH" : "LINKS / COMMANDS"; }
+                                    Rectangle { horizontal-stretch: 1; }
+                                    Text { text: root.entry-count-text; color: Theme.count-badge-fg; font-size: 10px; font-weight: 800; }
+                                }
+                                Rectangle {
+                                    min-height: 190px;
+                                    background: Theme.editor-bg;
+                                    border-color: Theme.editor-border;
+                                    border-width: 1px;
+                                    border-radius: Theme.radius-editor;
+                                    TextEdit {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        text <=> root.commands-text;
+                                        placeholder-text: root.indonesian ? "Tempel URL atau full command gallery-dl. Satu entri per baris." : "Paste URL or full gallery-dl command\nOne entry per line…";
+                                        read-only: root.running;
+                                        font-family: Theme.font-mono-family;
+                                        font-size: Theme.font-size-mono;
+                                        edited(new-text) => { root.editor-edited(new-text); }
+                                    }
+                                }
+                                GridLayout {
+                                    spacing: 6px;
+                                    Row {
+                                        GdlButton { text: root.indonesian ? "Impor" : "Import"; kind: "mini"; is-enabled: !root.running; clicked => { root.ui-action("import"); } }
+                                        GdlButton { text: root.indonesian ? "Tempel" : "Paste"; kind: "mini"; is-enabled: !root.running; clicked => { root.ui-action("paste"); } }
+                                    }
+                                    Row {
+                                        GdlButton { text: root.indonesian ? "Bersihkan" : "Clear"; kind: "mini"; is-enabled: !root.running; clicked => { root.ui-action("clear-input"); }
+                                            col: 0; colspan: 2; }
+                                    }
+                                }
+                                SubtleText { text: root.loaded-file-text; wrap: word-wrap; }
+                            }
+                        }
+                        // DESTINATION
+                        Panel {
+                            show-title: false;
+                            VerticalBox {
+                                spacing: 8px;
+                                Eyebrow { text: root.indonesian ? "TUJUAN" : "DESTINATION"; }
+                                HorizontalBox {
+                                    spacing: 6px;
+                                    LineEdit {
+                                        horizontal-stretch: 1;
+                                        text <=> root.output-dir-text;
+                                        read-only: root.running;
+                                        edited(new-text) => { root.output-edited(new-text); }
+                                    }
+                                    GdlButton {
+                                        text: "";
+                                        width: 38px;
+                                        has-icon: true;
+                                        icon: @image-url("../assets/control-down-dark.png");
+                                        clicked => { root.ui-action("choose-output"); }
+                                    }
+                                }
+                                SubtleText {
+                                    text: root.indonesian ? "Tujuan khusus pada command/database menggantikan folder default ini." : "A command or database row's custom destination overrides this default folder.";
+                                }
+                                GdlButton { text: "Open output folder"; kind: "ghost"; clicked => { root.ui-action("open-output"); } }
+                            }
+                        }
+                        // COMMON SETTINGS
+                        Panel {
+                            show-title: false;
+                            VerticalBox {
+                                spacing: 7px;
+                                Eyebrow { text: root.indonesian ? "PENGATURAN UMUM" : "COMMON SETTINGS"; }
+                                GridLayout {
+                                    spacing: 7px;
+                                    Row {
+                                        FieldLabel { text: root.indonesian ? "Worker" : "Workers"; }
+                                        FieldLabel { text: "Cookies"; }
+                                    }
+                                    Row {
+                                        SpinControl { value <=> root.workers-value; minimum: 1; maximum: 32; is-enabled: !root.running; changed(v) => { root.spin-changed("workers", v); } }
+                                        ComboBox { model: Theme.cookies-items; current-value: root.cookies-value; selected(value) => { root.combo-selected("cookies", value); } }
+                                    }
+                                    Row {
+                                        FieldLabel { text: root.indonesian ? "Coba ulang" : "Retries"; }
+                                        FieldLabel { text: root.indonesian ? "Tunda" : "Delay"; }
+                                    }
+                                    Row {
+                                        SpinControl { value <=> root.retries-value; minimum: 0; maximum: 20; is-enabled: !root.running; changed(v) => { root.spin-changed("retries", v); } }
+                                        SpinControl { value <=> root.delay-value; minimum: 0; maximum: 1440; suffix: " min"; is-enabled: !root.running; changed(v) => { root.spin-changed("delay", v); } }
+                                    }
+                                    Row {
+                                        CheckControl { text: root.indonesian ? "Kompres" : "Compress"; checked <=> root.compress-checked; is-enabled: !root.running; toggled(v) => { root.toggle-changed("compress", v); } }
+                                        ComboBox { model: Theme.archive-items; current-value: root.archive-value; selected(value) => { root.combo-selected("archive", value); } }
+                                    }
+                                    Row {
+                                        CheckControl { text: "PNG → WebP"; checked <=> root.webp-checked; is-enabled: !root.running; toggled(v) => { root.toggle-changed("webp", v); }
+                                            col: 0; colspan: 2; }
+                                    }
+                                }
+                            }
+                        }
+                        // Controls (dashboard: no card title)
+                        Panel {
+                            show-title: false;
+                            VerticalBox {
+                                spacing: 7px;
+                                GdlButton { text: root.indonesian ? "UNDUH" : "DOWNLOAD"; kind: "primary"; is-enabled: !root.running; clicked => { root.ui-action("download"); } }
+                                HorizontalBox {
+                                    spacing: 7px;
+                                    GdlButton { text: root.pause-text; is-enabled: root.running; horizontal-stretch: 1; clicked => { root.ui-action("pause"); } }
+                                    GdlButton { text: root.indonesian ? "Ulangi" : "Retry"; is-enabled: root.retry-enabled-prop; horizontal-stretch: 1; clicked => { root.ui-action("retry"); } }
+                                }
+                                GdlButton { text: root.indonesian ? "Batal Baris" : "Cancel Row"; is-enabled: root.running; clicked => { root.ui-action("cancel-row"); } }
+                                GdlButton { text: root.indonesian ? "HENTIKAN" : "STOP"; kind: "danger"; is-enabled: root.running; clicked => { root.ui-action("stop"); } }
+                            }
+                        }
+                        Rectangle { vertical-stretch: 1; }
+                    }
+                }
+            }
+            // Right dashboard
+            VerticalBox {
+                padding-left: 14px;
+                padding-right: 18px;
+                padding-top: 14px;
+                padding-bottom: 16px;
+                spacing: 11px;
+                // Metrics panel
+                Panel {
+                    show-title: false;
+                    VerticalBox {
+                        spacing: 4px;
+                        HorizontalBox {
+                            spacing: 10px;
+                            MetricBlock { caption: "THROUGHPUT"; value: root.metric-rate-text; horizontal-stretch: 2; }
+                            MetricBlock { caption: "COMPLETED"; value: root.metric-completed-text; }
+                            MetricBlock { caption: "FILES"; value: root.metric-files-text; purple: true; }
+                            MetricBlock { caption: "ETA"; value: root.metric-eta-text; }
+                        }
+                        ActivityGraph { level: root.activity-level; }
+                    }
+                }
+                // Pipeline panel
+                Panel {
+                    show-title: false;
+                    VerticalBox {
+                        spacing: 6px;
+                        HorizontalBox {
+                            spacing: 10px;
+                            Eyebrow { text: "PIPELINE"; }
+                            Text { text: root.pipeline-summary-text; color: Theme.pipeline-fg; font-size: Theme.font-size-pipeline; }
+                        }
+                        HorizontalBox {
+                            spacing: 10px;
+                            Eyebrow { text: "COMPLETION"; width: 110px; vertical-alignment: center; }
+                            ProgressTrack { fraction: root.completion-fraction; horizontal-stretch: 1; }
+                            Text { text: root.eta-text; color: Theme.foreground; font-weight: 700; width: 90px; }
+                        }
+                        HorizontalBox {
+                            spacing: 10px;
+                            Eyebrow { text: "ACTIVE WORKERS"; width: 110px; vertical-alignment: center; }
+                            ProgressTrack { fraction: root.active-fraction; horizontal-stretch: 1; }
+                            Text { text: root.active-workers-text; color: Theme.subtle-fg; width: 90px; }
+                        }
+                    }
+                }
+                // Action bar (dashboard) + queue-tools menu items (dashboard QMenu)
+                VerticalBox {
+                    spacing: 4px;
+                    HorizontalBox {
+                        spacing: 6px;
+                        GdlButton { text: root.indonesian ? "TAMBAH UNDUHAN" : "ADD DOWNLOADS"; horizontal-stretch: 1; clicked => { root.ui-action("composer"); } }
+                        GdlButton { text: "CONFIG"; horizontal-stretch: 1; clicked => { root.ui-action("config"); } }
+                        GdlButton { text: root.indonesian ? "ALAT ANTREAN" : "QUEUE TOOLS"; horizontal-stretch: 1; clicked => { root.show-queue-menu = !root.show-queue-menu; } }
+                        GdlButton { text: root.indonesian ? "KELOLA" : "MANAGE"; horizontal-stretch: 1; clicked => { root.ui-action("manage"); } }
+                        GdlButton { text: root.indonesian ? "BANTUAN" : "HELP"; horizontal-stretch: 1; clicked => { root.ui-action("help"); } }
+                    }
+                    if root.show-queue-menu : Rectangle {
+                        background: Theme.menu-bg;
+                        border-color: Theme.menu-border;
+                        border-width: 1px;
+                        border-radius: 6px;
+                        VerticalBox {
+                            padding: 6px;
+                            spacing: 2px;
+                            GdlButton { text: root.indonesian ? "Periksa command antrean" : "Preview queued commands"; kind: "ghost"; clicked => { root.show-queue-menu = false; root.ui-action("preview"); } }
+                            GdlButton { text: root.indonesian ? "Hapus job yang persis sama" : "Remove exact duplicate jobs"; kind: "ghost"; clicked => { root.show-queue-menu = false; root.ui-action("dedupe"); } }
+                            GdlButton { text: root.indonesian ? "Edit opsi dan filter antrean…" : "Edit queue options and filters…"; kind: "ghost"; clicked => { root.show-queue-menu = false; root.ui-action("queue-options"); } }
+                        }
+                    }
+                }
+                // Transfer tabs (dashboard TRANSFERS/LOG/WORKERS/HISTORY + ui_shell side tabs RUN/TOOLS/SYSTEM)
+                HorizontalBox {
+                    spacing: 2px;
+                    for page[idx] in [root.indonesian ? "TRANSFER" : "TRANSFERS", "LOG", root.indonesian ? "WORKER" : "WORKERS", root.indonesian ? "RIWAYAT" : "HISTORY", root.indonesian ? "JALANKAN" : "RUN", root.indonesian ? "ALAT" : "TOOLS", root.indonesian ? "SISTEM" : "SYSTEM"] : Rectangle {
+                        height: 34px;
+                        horizontal-stretch: 1;
+                        background: #00000000;
+                        VerticalBox {
+                            spacing: 0px;
+                            Text {
+                                text: page;
+                                color: root.active-page == idx ? Theme.tab-selected-fg : Theme.tab-fg;
+                                font-size: 10px;
+                                font-weight: 800;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                height: 32px;
+                            }
+                            Rectangle {
+                                height: 2px;
+                                background: root.active-page == idx ? Theme.tab-selected-border : #00000000;
+                            }
+                        }
+                        TouchArea { clicked => { root.active-page = idx; } }
+                    }
+                }
+                // Pages
+                Rectangle {
+                    vertical-stretch: 1;
+                    background: Theme.panel-bg;
+                    border-color: Theme.panel-border;
+                    border-width: 1px;
+                    border-radius: Theme.radius-card;
+                    // TRANSFERS page
+                    if root.active-page == 0 : VerticalBox {
+                        padding: 14px;
+                        spacing: 8px;
+                        HorizontalBox {
+                            spacing: 8px;
+                            SectionLabel { text: "TRANSFERS"; vertical-alignment: center; }
+                            Rectangle { horizontal-stretch: 1; }
+                            LineEdit {
+                                width: 260px;
+                                placeholder-text: "Filter transfers";
+                                text <=> root.search-text;
+                                edited(new-text) => { root.search-edited(new-text); }
+                            }
+                            ComboBox {
+                                width: 130px;
+                                model: root.indonesian ? ["Semua", "Antre", "Berjalan", "Selesai", "Gagal", "Dihentikan", "Dibatalkan"] : Theme.queue-filter-items;
+                                current-value: root.queue-filter-value;
+                                selected(value) => { root.combo-selected("queue-filter", value); }
+                            }
+                        }
+                        TableHeader {
+                            labels: root.indonesian ? ["#", "Layanan", "ID", "Tujuan", "Tag", "Status", "Statistik"] : ["#", "Service", "ID", "Destination", "Tag", "Status", "Files"];
+                            w0: 38px; w1: 100px; w2: 125px; w3: 250px; w4: 95px; w5: 92px;
+                        }
+                        ScrollView {
+                            VerticalLayout {
+                                spacing: 0px;
+                                for row[idx] in root.queue-model : Rectangle {
+                                    height: Theme.table-row-height;
+                                    background: root.selected-row == idx ? Theme.table-selection-bg : Math.mod(idx, 2) == 0 ? Theme.table-bg : Theme.table-alt-bg;
+                                    border-color: Theme.table-row-border;
+                                    border-width: 1px;
+                                    HorizontalLayout {
+                                        padding-left: 6px;
+                                        padding-right: 6px;
+                                        spacing: 6px;
+                                        Text { text: row.num; color: Theme.table-fg; width: 38px; vertical-alignment: center; }
+                                        Text { text: row.service; color: row.service-color; width: 100px; vertical-alignment: center; }
+                                        Text { text: row.ident; color: Theme.table-fg; width: 125px; vertical-alignment: center; }
+                                        Text { text: row.dest; color: Theme.table-fg; horizontal-stretch: 1; vertical-alignment: center; }
+                                        Text { text: row.tag; color: Theme.table-fg; width: 95px; vertical-alignment: center; }
+                                        Text { text: row.status; color: row.status-color; width: 92px; font-weight: 700; vertical-alignment: center; }
+                                        Text { text: row.stats; color: Theme.table-fg; width: 105px; vertical-alignment: center; }
+                                    }
+                                    TouchArea { clicked => { root.selected-row = idx; root.row-selected(idx); } }
+                                }
+                                if root.queue-model.length == 0 : Text {
+                                    text: "No transfers yet.";
+                                    color: Theme.subtle-fg;
+                                    horizontal-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                    // LOG page
+                    if root.active-page == 1 : VerticalBox {
+                        padding: 14px;
+                        spacing: 8px;
+                        HorizontalBox {
+                            spacing: 8px;
+                            SectionLabel { text: "LIVE LOG"; vertical-alignment: center; }
+                            Rectangle { horizontal-stretch: 1; }
+                            ComboBox {
+                                width: 200px;
+                                model: root.log-filter-items;
+                                current-value: root.log-filter-value;
+                                selected(value) => { root.combo-selected("log-filter", value); }
+                            }
+                            Text { text: root.log-counts-text; color: Theme.foreground; font-weight: 700; vertical-alignment: center; }
+                        }
+                        Rectangle {
+                            background: Theme.editor-bg;
+                            border-color: Theme.editor-border;
+                            border-width: 1px;
+                            border-radius: Theme.radius-editor;
+                            vertical-stretch: 1;
+                            TextEdit {
+                                width: parent.width;
+                                height: parent.height;
+                                text: root.log-text;
+                                read-only: true;
+                                font-family: Theme.font-mono-family;
+                                font-size: Theme.font-size-mono;
+                                placeholder-text: "Combined logs will appear here.";
+                            }
+                        }
+                    }
+                    // WORKERS page
+                    if root.active-page == 2 : VerticalBox {
+                        padding: 14px;
+                        spacing: 8px;
+                        TableHeader {
+                            labels: root.indonesian ? ["Worker", "Status", "Link Aktif"] : ["Worker", "Status", "Current Link"];
+                            w0: 120px; w1: 140px; w2: 200px;
+                        }
+                        ScrollView {
+                            VerticalLayout {
+                                spacing: 0px;
+                                for row[idx] in root.worker-model : Rectangle {
+                                    height: 36px;
+                                    background: Math.mod(idx, 2) == 0 ? Theme.table-bg : Theme.table-alt-bg;
+                                    HorizontalLayout {
+                                        padding-left: 6px;
+                                        spacing: 6px;
+                                        Text { text: row.worker; color: Theme.table-fg; width: 120px; vertical-alignment: center; }
+                                        Text { text: row.status; color: row.status-color; width: 140px; font-weight: 700; vertical-alignment: center; }
+                                        Text { text: row.link; color: Theme.table-fg; horizontal-stretch: 1; vertical-alignment: center; }
+                                    }
+                                }
+                                if root.worker-model.length == 0 : Text {
+                                    text: "No workers yet.";
+                                    color: Theme.subtle-fg;
+                                    horizontal-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                    // HISTORY page
+                    if root.active-page == 3 : VerticalBox {
+                        padding: 14px;
+                        spacing: 8px;
+                        HorizontalBox {
+                            spacing: 8px;
+                            SectionLabel { text: root.indonesian ? "RIWAYAT" : "HISTORY"; vertical-alignment: center; }
+                            Rectangle { horizontal-stretch: 1; }
+                            GdlButton { text: root.indonesian ? "Muat ulang" : "Refresh"; kind: "mini"; clicked => { root.ui-action("history-refresh"); } }
+                            GdlButton { text: root.indonesian ? "Bersihkan" : "Clear"; kind: "mini"; clicked => { root.ui-action("history-clear"); } }
+                        }
+                        TableHeader {
+                            labels: root.indonesian ? ["Waktu", "Status", "Layanan", "ID", "URL"] : ["Time", "Status", "Service", "ID", "URL"];
+                            w0: 150px; w1: 110px; w2: 110px; w3: 130px; w4: 200px;
+                        }
+                        ScrollView {
+                            VerticalLayout {
+                                spacing: 0px;
+                                for row[idx] in root.history-model : Rectangle {
+                                    height: 36px;
+                                    background: Math.mod(idx, 2) == 0 ? Theme.table-bg : Theme.table-alt-bg;
+                                    HorizontalLayout {
+                                        padding-left: 6px;
+                                        spacing: 6px;
+                                        Text { text: row.time; color: Theme.table-fg; width: 150px; vertical-alignment: center; }
+                                        Text { text: row.status; color: row.status-color; width: 110px; font-weight: 700; vertical-alignment: center; }
+                                        Text { text: row.service; color: Theme.table-fg; width: 110px; vertical-alignment: center; }
+                                        Text { text: row.ident; color: Theme.table-fg; width: 130px; vertical-alignment: center; }
+                                        Text { text: row.url; color: Theme.table-fg; horizontal-stretch: 1; vertical-alignment: center; }
+                                    }
+                                }
+                                if root.history-model.length == 0 : Text {
+                                    text: "No history yet.";
+                                    color: Theme.subtle-fg;
+                                    horizontal-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                    // RUN page (ui_shell side tab: Run Config / Progress / Controls / Quick Tools)
+                    if root.active-page == 4 : ScrollView {
+                        VerticalLayout {
+                            padding: 14px;
+                            spacing: 9px;
+                            Panel {
+                                show-title: true;
+                                title: root.indonesian ? "Konfigurasi Jalankan" : "Run Config";
+                                GridLayout {
+                                    spacing: 8px;
+                                    Row { FieldLabel { text: root.indonesian ? "Worker" : "Workers"; } FieldLabel { text: "Cookies"; } }
+                                    Row {
+                                        SpinControl { value: root.workers-value; minimum: 1; maximum: 32; is-enabled: !root.running; changed(v) => { root.spin-changed("workers", v); } }
+                                        ComboBox { model: Theme.cookies-items; current-value: root.cookies-value; selected(value) => { root.combo-selected("cookies", value); } }
+                                    }
+                                    Row {
+                                        FieldLabel { text: root.indonesian ? "Folder output" : "Output dir"; }
+                                        FieldLabel { text: ""; }
+                                    }
+                                    Row {
+                                        HorizontalBox {
+                                            spacing: 6px;
+                                            LineEdit { horizontal-stretch: 1; text <=> root.output-dir-text; read-only: root.running; edited(new-text) => { root.output-edited(new-text); } }
+                                            GdlButton { text: "…"; kind: "mini"; width: 34px; clicked => { root.ui-action("choose-output"); } }
+                                        }
+                                    }
+                                    Row { FieldLabel { text: root.indonesian ? "Coba ulang" : "Retries"; } FieldLabel { text: root.indonesian ? "Tunda" : "Delay"; } }
+                                    Row {
+                                        SpinControl { value: root.retries-value; minimum: 0; maximum: 20; is-enabled: !root.running; changed(v) => { root.spin-changed("retries", v); } }
+                                        SpinControl { value: root.delay-value; minimum: 0; maximum: 1440; suffix: " min"; is-enabled: !root.running; changed(v) => { root.spin-changed("delay", v); } }
+                                    }
+                                }
+                            }
+                            Panel {
+                                show-title: true;
+                                title: root.indonesian ? "Progres" : "Progress";
+                                VerticalBox {
+                                    spacing: 6px;
+                                    ProgressTrack { fraction: root.completion-fraction; height: 18px; }
+                                    HorizontalBox {
+                                        Text { text: root.pipeline-summary-text; color: Theme.foreground; font-weight: 700; }
+                                        Rectangle { horizontal-stretch: 1; }
+                                        Text { text: root.eta-text; color: Theme.subtle-fg; }
+                                    }
+                                }
+                            }
+                            Panel {
+                                show-title: true;
+                                title: root.indonesian ? "Kontrol" : "Controls";
+                                VerticalBox {
+                                    spacing: 8px;
+                                    GdlButton { text: root.indonesian ? "Mulai" : "Start"; kind: "primary"; is-enabled: !root.running; clicked => { root.ui-action("download"); } }
+                                    GridLayout {
+                                        spacing: 8px;
+                                        Row {
+                                            GdlButton { text: root.pause-text; is-enabled: root.running; clicked => { root.ui-action("pause"); } }
+                                            GdlButton { text: root.indonesian ? "Batal Baris" : "Cancel Row"; is-enabled: root.running; clicked => { root.ui-action("cancel-row"); } }
+                                        }
+                                        Row {
+                                            GdlButton { text: root.indonesian ? "Stop" : "Stop"; kind: "danger"; is-enabled: root.running; clicked => { root.ui-action("stop"); } }
+                                            GdlButton { text: root.indonesian ? "Ulangi" : "Retry Failed"; kind: "warn"; is-enabled: root.retry-enabled-prop; clicked => { root.ui-action("retry"); } }
+                                        }
+                                    }
+                                }
+                            }
+                            Panel {
+                                show-title: true;
+                                title: root.indonesian ? "Alat Cepat" : "Quick Tools";
+                                VerticalBox {
+                                    spacing: 6px;
+                                    GridLayout {
+                                        spacing: 6px;
+                                        Row {
+                                            GdlButton { text: root.indonesian ? "Bantuan" : "Help"; clicked => { root.ui-action("help"); } }
+                                            GdlButton { text: root.indonesian ? "Perancang" : "Composer"; clicked => { root.ui-action("composer"); } }
+                                        }
+                                        Row {
+                                            GdlButton { text: "Templates"; clicked => { root.ui-action("templates"); } }
+                                            GdlButton { text: root.indonesian ? "Pratinjau Impor" : "Import Preview"; clicked => { root.ui-action("import-preview"); } }
+                                        }
+                                        Row {
+                                            GdlButton { text: root.indonesian ? "Pratinjau" : "Preview"; clicked => { root.ui-action("preview"); } }
+                                            GdlButton { text: root.indonesian ? "Hapus Duplikat" : "Dedupe"; clicked => { root.ui-action("dedupe"); } }
+                                        }
+                                        Row {
+                                            GdlButton { text: root.indonesian ? "Simpan Sesi" : "Save Session"; clicked => { root.ui-action("save-session"); } }
+                                            GdlButton { text: root.indonesian ? "Muat Sesi" : "Load Session"; clicked => { root.ui-action("load-session"); } }
+                                        }
+                                        Row {
+                                            GdlButton { text: root.indonesian ? "Cek Sistem" : "Health Check"; clicked => { root.ui-action("health"); } }
+                                            GdlButton { text: root.indonesian ? "Hub Fitur" : "Feature Hub"; clicked => { root.ui-action("feature-hub"); } }
+                                        }
+                                    }
+                                    SubtleText { text: root.indonesian ? "Alat harian ada di sini. Antrean dan Laporan ada di Alat. Arsip dan Kompresi ada di Hub Fitur." : "Daily tools are here. Queue and Reports are in Tools. Archive and Compression are in Feature Hub."; }
+                                }
+                            }
+                            Rectangle { vertical-stretch: 1; }
+                        }
+                    }
+                    // TOOLS page (ui_shell: Main Tools / Queue / Reports)
+                    if root.active-page == 5 : ScrollView {
+                        VerticalLayout {
+                            padding: 14px;
+                            spacing: 10px;
+                            SectionLabel { text: "Main Tools"; }
+                            SubtleText { text: "Queue and Reports are placed here in the main frame. Archive and Compression are back inside Feature Hub."; }
+                            Panel {
+                                show-title: true;
+                                title: root.indonesian ? "Antrean" : "Queue";
+                                VerticalBox {
+                                    spacing: 6px;
+                                    ToolRow { label: root.indonesian ? "Lanjutkan yang Belum Selesai" : "Resume Unfinished"; hint: "Run queued, failed, stopped, or cancelled rows that are not done."; action-id: "resume-unfinished"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: root.indonesian ? "Kelompok/Urut" : "Group/Sort"; hint: "Show counts by service/tag and sort queue safely."; action-id: "group-sort"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: root.indonesian ? "Validasi Kering" : "Dry-run"; hint: "Validate final commands without starting downloads."; action-id: "dry-run"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: root.indonesian ? "Strategi Coba Ulang" : "Retry Strategy"; hint: "Choose which error classes are safe to retry automatically."; action-id: "retry-strategy"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: root.indonesian ? "Kebijakan Rate" : "Rate Policy"; hint: "Set optional per-service worker limit, retry count, and delay seconds."; action-id: "rate-policy"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: root.indonesian ? "Output per Tag" : "Output by Tag"; hint: "Convert tagged URL rows into commands with tag-based destination folders."; action-id: "output-by-tag"; activated(id) => { root.ui-action(id); } }
+                                }
+                            }
+                            Panel {
+                                show-title: true;
+                                title: root.indonesian ? "Laporan" : "Reports";
+                                VerticalBox {
+                                    spacing: 6px;
+                                    ToolRow { label: root.indonesian ? "Ekspor Gagal" : "Export Failed"; hint: "Export failed, stopped, or cancelled commands."; action-id: "export-failed"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: root.indonesian ? "Ekspor Log" : "Export Logs"; hint: "Export combined logs to a text file."; action-id: "export-logs"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: root.indonesian ? "Analisis Log" : "Analyze Logs"; hint: "Classify current combined logs by likely error type."; action-id: "analyze-logs"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: "Error CSV"; hint: "Export failed/stopped/cancelled result summary to CSV."; action-id: "export-error-csv"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: "Error HTML"; hint: "Create an HTML error report."; action-id: "error-html"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: "Audit HTML"; hint: "Export a portable HTML troubleshooting report."; action-id: "audit-html"; activated(id) => { root.ui-action(id); } }
+                                }
+                            }
+                            Rectangle { vertical-stretch: 1; }
+                        }
+                    }
+                    // SYSTEM page (ui_shell: System card + Quick Checks)
+                    if root.active-page == 6 : ScrollView {
+                        VerticalLayout {
+                            padding: 14px;
+                            spacing: 12px;
+                            Panel {
+                                show-title: true;
+                                title: root.indonesian ? "Sistem" : "System";
+                                VerticalBox {
+                                    spacing: 10px;
+                                    HorizontalBox {
+                                        spacing: 8px;
+                                        FieldLabel { text: "gallery-dl"; width: 105px; vertical-alignment: center; }
+                                        LineEdit { horizontal-stretch: 1; text <=> root.gdl-cmd-text; read-only: true; }
+                                        GdlButton { text: root.indonesian ? "Atur" : "Set"; kind: "mini"; clicked => { root.ui-action("set-gdl"); } }
+                                    }
+                                    HorizontalBox {
+                                        spacing: 8px;
+                                        FieldLabel { text: "Config"; width: 105px; vertical-alignment: center; }
+                                        LineEdit { horizontal-stretch: 1; text <=> root.config-path-text; read-only: true; }
+                                        GdlButton { text: root.indonesian ? "Pilih" : "Choose"; kind: "mini"; clicked => { root.ui-action("choose-config"); } }
+                                    }
+                                }
+                            }
+                            Panel {
+                                show-title: true;
+                                title: root.indonesian ? "Cek Cepat" : "Quick Checks";
+                                VerticalBox {
+                                    spacing: 8px;
+                                    GdlButton { text: root.indonesian ? "Cek Sistem" : "Health Check"; clicked => { root.ui-action("health"); } }
+                                    GdlButton { text: root.indonesian ? "Cek Versi gallery-dl" : "Check gallery-dl version"; clicked => { root.ui-action("version"); } }
+                                    GdlButton { text: root.indonesian ? "Validasi Config" : "Validate Config"; clicked => { root.ui-action("validate-config"); } }
+                                    GdlButton { text: root.indonesian ? "Buka/Buat Config" : "Open/Create Config"; clicked => { root.ui-action("open-config"); } }
+                                    GdlButton { text: root.indonesian ? "Perancang Download" : "Download Composer"; clicked => { root.ui-action("composer"); } }
+                                    GdlButton { text: root.indonesian ? "Buka Output Default" : "Open Default Output"; clicked => { root.ui-action("open-output"); } }
+                                }
+                            }
+                            Rectangle { vertical-stretch: 1; }
+                        }
+                    }
+                }
+            }
+        }
+        // Status bar (dashboard QStatusBar)
+        Rectangle {
+            height: 24px;
+            background: Theme.statusbar-bg;
+            border-color: Theme.statusbar-border;
+            border-width: 1px;
+            HorizontalBox {
+                padding-left: 12px;
+                Text { text: root.status-text; color: Theme.statusbar-fg; font-size: 10px; vertical-alignment: center; }
+            }
+        }
+    }
+    // Feature Hub dialog (ui_shell _build_feature_hub_dialog, 740x480 min 650x430)
+    if root.show-feature-hub : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        background: #00000099;
+        Rectangle {
+            width: min(root.width - 40px, 740px);
+            height: min(root.height - 40px, 480px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: Theme.panel-bg;
+            border-color: Theme.panel-border;
+            border-width: 1px;
+            border-radius: Theme.radius-card;
+            HorizontalBox {
+                padding: 10px;
+                spacing: 9px;
+                Rectangle {
+                    width: 142px;
+                    background: Theme.panel-bg;
+                    border-color: Theme.panel-border;
+                    border-width: 1px;
+                    border-radius: Theme.radius-card;
+                    VerticalBox {
+                        padding: 8px;
+                        spacing: 5px;
+                        SectionLabel { text: "Feature Hub"; }
+                        SubtleText { text: "Project, archive, compression, system, and interface helpers. Queue and Reports stay in the main Tools tab."; }
+                        for nav[idx] in ["Profiles", "Archive", "Compress", "System", "Interface"] : GdlButton {
+                            text: nav;
+                            kind: root.feature-page == idx ? "normal" : "ghost";
+                            clicked => { root.feature-page = idx; }
+                        }
+                        Rectangle { vertical-stretch: 1; }
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: Theme.panel-bg;
+                    border-color: Theme.panel-border;
+                    border-width: 1px;
+                    border-radius: Theme.radius-card;
+                    VerticalBox {
+                        padding: 10px;
+                        spacing: 6px;
+                        HorizontalBox {
+                            Text { text: "Feature Hub - Tools"; color: Theme.section-fg; font-weight: 900; vertical-alignment: center; }
+                            Rectangle { horizontal-stretch: 1; }
+                            GdlButton { text: "Close"; kind: "mini"; clicked => { root.show-feature-hub = false; } }
+                        }
+                        if root.feature-page == 0 : ScrollView {
+                            VerticalLayout {
+                                spacing: 6px;
+                                Text { text: "Profiles & Data"; font-size: 15px; font-weight: 900; color: Theme.section-fg; }
+                                SubtleText { text: "Advanced project data tools. Basic Save/Load Session is now on the Run panel."; }
+                                Panel {
+                                    show-title: false;
+                                    VerticalBox {
+                                        spacing: 4px;
+                                        ToolRow { label: "Export Current TXT"; hint: "Export current commands to a .txt input database."; action-id: "export-txt"; activated(id) => { root.ui-action(id); } }
+                                        ToolRow { label: "Save Project Profile"; hint: "Save current settings and commands as a reusable project profile."; action-id: "save-profile"; activated(id) => { root.ui-action(id); } }
+                                        ToolRow { label: "Load Project Profile"; hint: "Load a project profile from the profile folder or any JSON file."; action-id: "load-profile"; activated(id) => { root.ui-action(id); } }
+                                        ToolRow { label: "Open App Data Folder"; hint: "Open the GUI folder used for autosave, sessions, reports, backups, and profiles."; action-id: "open-app-data"; activated(id) => { root.ui-action(id); } }
+                                    }
+                                }
+                            }
+                        }
+                        if root.feature-page == 1 : ScrollView {
+                            VerticalLayout {
+                                spacing: 6px;
+                                SectionLabel { text: "Archive & Backups"; }
+                                SubtleText { text: "gallery-dl archive skips already downloaded media. GUI backups/session files remain separate."; }
+                                Panel {
+                                    show-title: true;
+                                    title: "gallery-dl Archive";
+                                    VerticalBox {
+                                        spacing: 4px;
+                                        ToolRow { label: "Archive Help"; hint: "Explain --download-archive and extractor.archive behavior."; action-id: "archive-help"; activated(id) => { root.ui-action(id); } }
+                                        ToolRow { label: "Archive Path Assistant"; hint: "Build a gallery-dl archive path snippet for config or command use."; action-id: "archive-path"; activated(id) => { root.ui-action(id); } }
+                                        ToolRow { label: "Export Archive Config"; hint: "Create a safe config snippet that enables gallery-dl archive SQLite."; action-id: "archive-config"; activated(id) => { root.ui-action(id); } }
+                                    }
+                                }
+                                Panel {
+                                    show-title: true;
+                                    title: "Backups";
+                                    VerticalBox {
+                                        spacing: 4px;
+                                        ToolRow { label: "Backup Config"; hint: "Copy the active gallery-dl config to the backup folder."; action-id: "backup-config"; activated(id) => { root.ui-action(id); } }
+                                        ToolRow { label: "Backup App Data"; hint: "Create a zip backup of sessions, history, profiles, and reports."; action-id: "backup-app-data"; activated(id) => { root.ui-action(id); } }
+                                        ToolRow { label: "Scan Output Folder"; hint: "Count files and estimate size in the GUI default output folder."; action-id: "scan-output"; activated(id) => { root.ui-action(id); } }
+                                    }
+                                }
+                            }
+                        }
+                        if root.feature-page == 2 : ScrollView {
+                            VerticalLayout {
+                                spacing: 6px;
+                                SectionLabel { text: "Compression"; }
+                                SubtleText { text: "Optional post-processing. The main download flow still uses gallery-dl through subprocess."; }
+                                Panel {
+                                    show-title: false;
+                                    VerticalBox {
+                                        spacing: 10px;
+                                        CheckControl { text: "Compress after successful download"; checked <=> root.compress-checked; toggled(v) => { root.toggle-changed("compress", v); } }
+                                        HorizontalBox {
+                                            spacing: 10px;
+                                            FieldLabel { text: "Archive format"; width: 140px; vertical-alignment: center; }
+                                            ComboBox { horizontal-stretch: 1; model: Theme.archive-items; current-value: root.archive-value; selected(value) => { root.combo-selected("archive", value); } }
+                                        }
+                                        HorizontalBox {
+                                            spacing: 10px;
+                                            FieldLabel { text: "Max per part"; width: 140px; vertical-alignment: center; }
+                                            ComboBox { horizontal-stretch: 1; model: Theme.part-items; current-value: root.part-value; enabled: false; selected(value) => { root.combo-selected("part", value); } }
+                                        }
+                                        CheckControl { text: "Convert PNG to WebP"; checked <=> root.webp-checked; toggled(v) => { root.toggle-changed("webp", v); } }
+                                        SubtleText { text: "ZIP works with Python standard library. 7z/tar requires 7z/7za/7zz in PATH. PNG to WebP requires Pillow."; }
+                                    }
+                                }
+                            }
+                        }
+                        if root.feature-page == 3 : ScrollView {
+                            VerticalLayout {
+                                spacing: 6px;
+                                Text { text: "System Advanced"; font-size: 15px; font-weight: 900; color: Theme.section-fg; }
+                                SubtleText { text: "Advanced local setup tools. Quick checks remain in the right System panel."; }
+                                Panel {
+                                    show-title: false;
+                                    VerticalBox {
+                                        spacing: 4px;
+                                        ToolRow { label: "Open/Create Config"; hint: "Open selected config, or create it if missing."; action-id: "open-config"; activated(id) => { root.ui-action(id); } }
+                                        ToolRow { label: "Config Template"; hint: "Create a starter gallery-dl JSON config template."; action-id: "config-template"; activated(id) => { root.ui-action(id); } }
+                                        ToolRow { label: "Dependency Helper"; hint: "Show install commands for optional and required dependencies."; action-id: "dependency-helper"; activated(id) => { root.ui-action(id); } }
+                                    }
+                                }
+                            }
+                        }
+                        if root.feature-page == 4 : ScrollView {
+                            VerticalLayout {
+                                spacing: 6px;
+                                Text { text: "Interface Helpers"; font-size: 17px; font-weight: 900; color: Theme.section-fg; }
+                                SubtleText { text: "Action buttons stay here. Info-only guidance is shown directly so users do not need to click extra popups."; }
+                                Panel {
+                                    show-title: false;
+                                    VerticalBox {
+                                        spacing: 5px;
+                                        SubtleText { text: "GUI scaling: If the UI looks too large or too small on high-DPI screens, start Python with QT_SCALE_FACTOR=1.1 or QT_AUTO_SCREEN_SCALE_FACTOR=1 before launching."; }
+                                        SubtleText { text: "Portable workflow: automatic app state is stored in " + root.app-dir-text + ". For project portability, keep the .py file, TXT/CSV/XLSX database, exported sessions, profiles, and config backups in one project folder."; }
+                                        SubtleText { text: "Tray/notification: notification is optional. The app may show a finish notification if the system tray is available. It does not force minimize-to-tray."; }
+                                    }
+                                }
+                                Panel {
+                                    show-title: false;
+                                    GridLayout {
+                                        spacing: 8px;
+                                        Row {
+                                            GdlButton { text: "Toggle Theme"; clicked => { root.ui-action("toggle-theme-action"); } }
+                                            GdlButton { text: "Toggle Compact Mode"; clicked => { root.ui-action("toggle-compact"); } }
+                                        }
+                                        Row {
+                                            GdlButton { text: root.audit-on ? "Audit Mode: On" : "Audit Mode"; clicked => { root.ui-action("toggle-audit"); } }
+                                            GdlButton { text: "Settings Snapshot"; clicked => { root.ui-action("settings-snapshot"); } }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Help Center dialog (ui_shell open_help_center, 760x560 min 640x430)
+    if root.show-help-center : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        background: #00000099;
+        Rectangle {
+            width: min(root.width - 40px, 760px);
+            height: min(root.height - 40px, 560px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: Theme.panel-bg;
+            border-color: Theme.panel-border;
+            border-width: 1px;
+            border-radius: Theme.radius-card;
+            VerticalBox {
+                padding: 10px;
+                spacing: 7px;
+                Text { text: "Help Center"; font-size: 18px; font-weight: 900; color: Theme.section-fg; }
+                SubtleText { text: root.indonesian ? "Format database TXT/CSV/XLSX, full command, aturan output folder, dan workflow aman." : "TXT/CSV/XLSX database format, full commands, output folder rules, and safe workflow."; }
+                Rectangle {
+                    vertical-stretch: 1;
+                    background: Theme.editor-bg;
+                    border-color: Theme.editor-border;
+                    border-width: 1px;
+                    border-radius: Theme.radius-editor;
+                    TextEdit {
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.help-text;
+                        read-only: true;
+                        font-family: Theme.font-mono-family;
+                        font-size: Theme.font-size-mono;
+                    }
+                }
+                HorizontalBox {
+                    spacing: 6px;
+                    GdlButton { text: "Copy Guide"; kind: "mini"; clicked => { root.ui-action("help-copy"); } }
+                    GdlButton { text: "Export TXT"; kind: "mini"; clicked => { root.ui-action("help-export-txt"); } }
+                    GdlButton { text: "Export CSV"; kind: "mini"; clicked => { root.ui-action("help-export-csv"); } }
+                    GdlButton { text: "Export XLSX"; kind: "mini"; clicked => { root.ui-action("help-export-xlsx"); } }
+                    GdlButton { text: "Export Pack"; kind: "mini"; clicked => { root.ui-action("templates"); } }
+                    Rectangle { horizontal-stretch: 1; }
+                    GdlButton { text: "Close"; kind: "mini"; clicked => { root.show-help-center = false; } }
+                }
+            }
+        }
+    }
+    // Generic scroll-message dialog (reports.show_scroll_message equivalent)
+    if root.show-message : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        background: #00000099;
+        Rectangle {
+            width: min(root.width - 40px, 680px);
+            height: min(root.height - 40px, 520px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            background: Theme.panel-bg;
+            border-color: Theme.panel-border;
+            border-width: 1px;
+            border-radius: Theme.radius-card;
+            VerticalBox {
+                padding: 12px;
+                spacing: 8px;
+                HorizontalBox {
+                    Text { text: root.message-title; color: Theme.section-fg; font-weight: 900; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                    GdlButton { text: "Close"; kind: "mini"; clicked => { root.show-message = false; } }
+                }
+                Rectangle {
+                    vertical-stretch: 1;
+                    background: Theme.editor-bg;
+                    border-color: Theme.editor-border;
+                    border-width: 1px;
+                    border-radius: Theme.radius-editor;
+                    TextEdit {
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.message-text;
+                        read-only: true;
+                        font-family: Theme.font-mono-family;
+                        font-size: Theme.font-size-mono;
+                    }
+                }
+            }
+        }
     }
 }
