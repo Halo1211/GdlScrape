@@ -1,0 +1,19 @@
+[package]
+name = "gdl_queue"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+calamine = "0.38"
+csv = "1"
+fancy-regex = "0.21"
+gdl_core = { path = "../gdl_core" }
+serde_json = "1"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+rust_xlsxwriter = "0.105"
+
+[lints]
+workspace = true
