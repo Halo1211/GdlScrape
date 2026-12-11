@@ -298,8 +298,13 @@ pub fn _windows_cmdline_to_argv(text: &str) -> Vec<String> {
             i += 1;
         }
     } else {
-        while i < len && chars[i] != ' ' && chars[i] != '\t' {
+        // The program name ends at any character <= U+0020 (including CR/LF);
+        // exactly that one terminator is consumed.
+        while i < len && chars[i] > ' ' {
             first.push(chars[i]);
+            i += 1;
+        }
+        if i < len {
             i += 1;
         }
     }
@@ -374,6 +379,43 @@ pub fn _windows_cmdline_to_argv(text: &str) -> Vec<String> {
 #[doc(hidden)]
 pub fn windows_cmdline_to_argv(text: &str) -> Vec<String> {
     _windows_cmdline_to_argv(text)
+}
+
+/// Parse with the real `CommandLineToArgvW`, exactly like the Python app.
+/// Returns `None` when the API fails (Python then falls back to `shlex`).
+#[cfg(windows)]
+fn native_windows_cmdline_to_argv(text: &str) -> Option<Vec<String>> {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::UI::Shell::CommandLineToArgvW;
+
+    let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut argc: i32 = 0;
+    // SAFETY: `wide` is a valid NUL-terminated UTF-16 string that outlives the
+    // call, and `argc` is a valid out-pointer.
+    let argv = unsafe { CommandLineToArgvW(wide.as_ptr(), &mut argc) };
+    if argv.is_null() {
+        return None;
+    }
+    let count = usize::try_from(argc).unwrap_or(0);
+    let mut out = Vec::with_capacity(count);
+    for index in 0..count {
+        // SAFETY: the API returned `argc` valid pointers to NUL-terminated
+        // UTF-16 strings inside one allocation that we free below.
+        let arg = unsafe {
+            let ptr = *argv.add(index);
+            let mut len = 0;
+            while *ptr.add(len) != 0 {
+                len += 1;
+            }
+            String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len))
+        };
+        out.push(arg);
+    }
+    // SAFETY: `argv` was allocated by CommandLineToArgvW and is freed once.
+    unsafe {
+        LocalFree(argv.cast());
+    }
+    Some(out)
 }
 
 /// POSIX `shlex.split(text, posix=True)` equivalent. Returns `None` on the
@@ -453,7 +495,10 @@ pub fn split_command(input: &str) -> Vec<String> {
     }
     #[cfg(windows)]
     {
-        _windows_cmdline_to_argv(text)
+        native_windows_cmdline_to_argv(text).unwrap_or_else(|| match posix_split(text) {
+            Some(tokens) => tokens,
+            None => text.split_whitespace().map(str::to_owned).collect(),
+        })
     }
     #[cfg(not(windows))]
     {

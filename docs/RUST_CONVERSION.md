@@ -48,11 +48,12 @@ temuan mana yang valid dan **memperbaikinya sendiri**, lalu verifikasi ulang pen
 
 ## Catatan untuk fase bug-fix (dikumpulkan selama port)
 
-- `gdl_core::extract_destination` salah untuk flag gabungan (`-vd out`), prioritas `-D` vs `-d`,
-  trailing space, dan flag yang memakan nilai (`--exec -d`). Lihat `tests/command_parity.rs`.
+- ~~`gdl_core::extract_destination`~~ sudah diperbaiki (paritas lulus).
 - `gdl_config`: validasi sintaks filter hanya struktural (Python memakai `ast`); katalog extractor
   dan daftar modul postprocessor disederhanakan. Perlu fixture paritas dari Python.
 - `gdl_store::feature_store`: test belum mencakup seluruh `tests/test_management.py`; tambahkan paritas DB.
 - `gdl_core::command`: ada duplikat fungsi berawalan `_` dan alias tanpa `_`; rapikan.
 - `gdl_store::secure_vault`: non-Windows memakai crate `keyring`; atribut Secret Service mungkin
   berbeda dari python-keyring.
+- `gdl_core::timestamp_slug` memakai UTC; Python memakai waktu lokal. Samakan (crate chrono/time).
+- `gdl_core::open_path` di Windows memakai `explorer.exe`; Python memakai `os.startfile`.

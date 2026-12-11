@@ -1668,6 +1668,11 @@ name = "gdl_worker"
 version = "0.0.0"
 dependencies = [
  "gdl_core",
+ "gdl_queue",
+ "image",
+ "libc",
+ "windows-sys 0.101.0",
+ "zip",
 ]
 
 [[package]]
@@ -2432,6 +2437,7 @@ checksum = "85ab80394333c02fe689eaf900ab500fbd0c2213da414687ebf995a65d5a6104"
 dependencies = [
  "bytemuck",
  "byteorder-lite",
+ "image-webp",
  "moxcms",
  "num-traits",
  "png",
