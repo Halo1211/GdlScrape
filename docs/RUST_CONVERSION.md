@@ -6,7 +6,8 @@
 | --- | --- | --- |
 | Ketua | Claude Code | Merencanakan urutan port, menulis spesifikasi tiap tugas, memutuskan hasil review, verifikasi akhir |
 | Penulis | opencode agent `writer` (`openai/gpt-6-luna`) | Menulis kode Rust + test |
-| Penulis tambahan | `writer2` (`opencode-go/muse-ember-1.1-free`), `writer3` (`opencode-go/subq-savant-1.4-free`) | Tugas paralel yang tidak saling bersentuhan (modul/crate berbeda); tugas inti tetap ke `writer` |
+| Penulis tambahan | `writer2` (`opencode/muse-ember-1.1-free`), `writer3` (`opencode/subq-savant-1.4-free`) , `writer4` (`opencode/flint-v1.1-free`), `writer5` (`opencode/mimo-v2.6-flash-free`), `writer6` (`opencode/big-pickle`) | Tugas paralel yang tidak saling bersentuhan (modul/crate berbeda); tugas inti tetap ke `writer` |
+| Reviewer pembantu | `reviewer2` (`opencode/deepseek-v4.1-flash-free`) | Review paralel area lain dan deteksi bug, baca-saja |
 | Reviewer | opencode agent `reviewer` (`opencode-go/deepseek-v4-pro`) | Review baca-saja, vonis APPROVE / REQUEST_CHANGES |
 
 Konfigurasi agent: `opencode.jsonc` di root proyek.
