@@ -107,24 +107,22 @@ fn valid_config_key(part: &str) -> bool {
     {
         return false;
     }
-    for segment in segments {
-        if segment.is_empty()
-            || !segment
-                .chars()
-                .next()
-                .is_some_and(|c| c.is_ascii_alphabetic())
-        {
-            return false;
-        }
-        if !segment
-            .chars()
-            .skip(1)
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-        {
-            return false;
+    // At most one `>` segment: `[A-Za-z][A-Za-z0-9_-]*(?:>...)?`.
+    match segments.next() {
+        None => true,
+        Some(second) => {
+            !second.is_empty()
+                && second
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_alphabetic())
+                && second
+                    .chars()
+                    .skip(1)
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+                && segments.next().is_none()
         }
     }
-    true
 }
 
 /// Validate a resolved config path the same way the Python helper does.
@@ -289,7 +287,8 @@ fn parse_format(pattern: &str) -> Result<Vec<FormatPiece>, String> {
 enum SampleValue {
     Str(String),
     Int(i64),
-    Dict(BTreeMap<String, SampleValue>),
+    /// Insertion-ordered like a Python dict, so the preview repr matches.
+    Dict(Vec<(String, SampleValue)>),
 }
 
 fn sample_values(site: &str) -> BTreeMap<String, SampleValue> {
@@ -307,59 +306,45 @@ fn sample_values(site: &str) -> BTreeMap<String, SampleValue> {
     values.insert("title".to_string(), SampleValue::Str("Artwork".to_string()));
     values.insert("num".to_string(), SampleValue::Int(1));
     values.insert("extension".to_string(), SampleValue::Str("jpg".to_string()));
-    let mut user = BTreeMap::new();
-    user.insert("name".to_string(), SampleValue::Str("alice".to_string()));
-    user.insert("id".to_string(), SampleValue::Str("42".to_string()));
+    let user = vec![
+        ("name".to_string(), SampleValue::Str("alice".to_string())),
+        ("id".to_string(), SampleValue::Str("42".to_string())),
+    ];
     values.insert("user".to_string(), SampleValue::Dict(user));
     values
 }
 
 fn valid_sample_field_name(candidate: &str) -> Option<(String, Option<String>)> {
-    let bytes = candidate.as_bytes();
-    if bytes.is_empty() || !bytes[0].is_ascii_lowercase() {
+    // Python: fullmatch(r"([a-z][a-z0-9_-]*)(?:\[([a-z][a-z0-9_-]*)\])?", candidate)
+    let chars: Vec<char> = candidate.chars().collect();
+    let is_name_char = |c: char| matches!(c, 'a'..='z' | '0'..='9' | '_' | '-');
+    if !chars.first().is_some_and(|c| c.is_ascii_lowercase()) {
         return None;
     }
     let mut index = 1;
-    while index < bytes.len()
-        && (bytes[index].is_ascii_lowercase()
-            || bytes[index].is_ascii_digit()
-            || bytes[index] == b'_'
-            || bytes[index] == b'-')
-    {
+    while index < chars.len() && is_name_char(chars[index]) {
         index += 1;
     }
-    let name = &candidate[..index];
-    if name.is_empty() || !name.chars().next().is_some_and(|c| c.is_ascii_lowercase()) {
+    let name: String = chars[..index].iter().collect();
+    if index == chars.len() {
+        return Some((name, None));
+    }
+    if chars[index] != '[' {
         return None;
     }
-    if !name
-        .chars()
-        .skip(1)
-        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
-    {
+    let mut close = index + 1;
+    if !chars.get(close).is_some_and(|c| c.is_ascii_lowercase()) {
         return None;
     }
-    if index == bytes.len() {
-        return Some((name.to_string(), None));
+    close += 1;
+    while close < chars.len() && is_name_char(chars[close]) {
+        close += 1;
     }
-    if bytes[index] != b'[' {
+    if chars.get(close) != Some(&']') || close + 1 != chars.len() {
         return None;
     }
-    let close = candidate[index..].find(']')?;
-    let attr = &candidate[index + 1..close];
-    if attr.is_empty() || !attr.chars().next().is_some_and(|c| c.is_ascii_lowercase()) {
-        return None;
-    }
-    if !attr
-        .chars()
-        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
-    {
-        return None;
-    }
-    if close + 1 != candidate.len() {
-        return None;
-    }
-    Some((name.to_string(), Some(attr.to_string())))
+    let attr: String = chars[index + 1..close].iter().collect();
+    Some((name, Some(attr)))
 }
 
 fn resolve_sample_field(
@@ -382,10 +367,10 @@ fn resolve_sample_field(
         };
         if let Some(attr) = attr {
             value = match value {
-                Some(SampleValue::Dict(dict)) => match dict.get(&attr) {
-                    Some(found) => Some(found.clone()),
-                    None => None,
-                },
+                Some(SampleValue::Dict(entries)) => entries
+                    .iter()
+                    .find(|(key, _)| *key == attr)
+                    .map(|(_, item)| item.clone()),
                 _ => None,
             };
         }
@@ -432,46 +417,150 @@ fn is_basic_format_spec(spec: &str) -> bool {
     index == chars.len()
 }
 
-/// Pad a sample value according to the (already validated) format spec.
-fn pad_sample(text: &str, spec: &str) -> String {
-    let mut width = 0usize;
-    let mut zero = false;
-    let mut index = 0usize;
-    if index < spec.chars().count() {
-        // Only alignment and zero flags matter for the preview samples.
-    }
-    let chars: Vec<char> = spec.chars().collect();
-    index = 0;
-    if index < chars.len() && matches!(chars[index], '<' | '>' | '^') {
-        index += 1;
-    }
-    if index < chars.len() && chars[index] == '0' {
-        zero = true;
-        index += 1;
-    }
-    while index < chars.len() && chars[index].is_ascii_digit() {
-        width = width * 10 + (chars[index] as usize - '0' as usize);
-        index += 1;
-    }
-    if width <= text.chars().count() {
-        return text.to_string();
-    }
-    let padding = width - text.chars().count();
-    let mut out = String::new();
-    for _ in 0..padding {
-        out.push(if zero { '0' } else { ' ' });
-    }
-    out.push_str(text);
-    out
+/// A format spec accepted by [`is_basic_format_spec`].
+struct SampleFormatSpec {
+    align: Option<char>,
+    zero: bool,
+    width: Option<usize>,
+    precision: Option<usize>,
+    kind: Option<char>,
 }
 
-fn format_sample_value(value: &SampleValue, spec: &str) -> String {
-    let text = match value {
-        SampleValue::Str(text) => text.clone(),
-        SampleValue::Int(number) => number.to_string(),
-        SampleValue::Dict(_) => return "dict".to_string(),
+fn parse_sample_format_spec(spec: &str) -> SampleFormatSpec {
+    let chars: Vec<char> = spec.chars().collect();
+    let mut index = 0usize;
+    let align = if chars.first().is_some_and(|c| matches!(c, '<' | '>' | '^')) {
+        index += 1;
+        Some(chars[0])
+    } else {
+        None
     };
-    pad_sample(&text, spec)
+    let zero = if chars.get(index) == Some(&'0') {
+        index += 1;
+        true
+    } else {
+        false
+    };
+    let mut width = 0usize;
+    let mut has_width = false;
+    while chars.get(index).is_some_and(char::is_ascii_digit) {
+        width = width * 10 + (chars[index] as usize - '0' as usize);
+        index += 1;
+        has_width = true;
+    }
+    let precision = if chars.get(index) == Some(&'.') {
+        index += 1;
+        let mut precision = 0usize;
+        while chars.get(index).is_some_and(char::is_ascii_digit) {
+            precision = precision * 10 + (chars[index] as usize - '0' as usize);
+            index += 1;
+        }
+        Some(precision)
+    } else {
+        None
+    };
+    let kind = chars.get(index).copied();
+    SampleFormatSpec {
+        align,
+        zero,
+        width: if has_width { Some(width) } else { None },
+        precision,
+        kind,
+    }
+}
+
+fn pad_sample(text: &str, width: Option<usize>, align: char, fill: char) -> String {
+    let Some(width) = width else {
+        return text.to_string();
+    };
+    let length = text.chars().count();
+    if width <= length {
+        return text.to_string();
+    }
+    let padding = width - length;
+    let fillers = |count: usize| -> String { std::iter::repeat_n(fill, count).collect() };
+    match align {
+        '<' => format!("{text}{}", fillers(padding)),
+        '^' => {
+            let left = padding / 2;
+            format!("{}{text}{}", fillers(left), fillers(padding - left))
+        }
+        _ => format!("{}{text}", fillers(padding)),
+    }
+}
+
+fn dict_repr(entries: &[(String, SampleValue)]) -> String {
+    let items: Vec<String> = entries
+        .iter()
+        .map(|(key, value)| format!("'{key}': {}", value_repr(value)))
+        .collect();
+    format!("{{{}}}", items.join(", "))
+}
+
+fn value_repr(value: &SampleValue) -> String {
+    match value {
+        SampleValue::Str(text) => format!("'{text}'"),
+        SampleValue::Int(number) => number.to_string(),
+        SampleValue::Dict(entries) => dict_repr(entries),
+    }
+}
+
+fn format_sample_value(value: &SampleValue, spec: &str) -> Result<String, String> {
+    let parsed = parse_sample_format_spec(spec);
+    let align = |default: char| parsed.align.unwrap_or(default);
+    let fill = if parsed.zero { '0' } else { ' ' };
+    match value {
+        SampleValue::Dict(entries) => {
+            // `dict.__format__` only supports an empty spec.
+            if !spec.is_empty() {
+                return Err("unsupported format string passed to dict.__format__".to_string());
+            }
+            Ok(dict_repr(entries))
+        }
+        SampleValue::Str(text) => {
+            if matches!(parsed.kind, Some('d' | 'f')) {
+                return Err(format!(
+                    "Unknown format code '{}' for object of type 'str'",
+                    parsed.kind.unwrap_or('s')
+                ));
+            }
+            let mut text = text.clone();
+            if let Some(precision) = parsed.precision {
+                text = text.chars().take(precision).collect();
+            }
+            Ok(pad_sample(&text, parsed.width, align('<'), fill))
+        }
+        SampleValue::Int(number) => match parsed.kind {
+            Some('s') => Err("Unknown format code 's' for object of type 'int'".to_string()),
+            Some('f') => {
+                let precision = parsed.precision.unwrap_or(6);
+                let text = format!("{:.*}", precision, *number as f64);
+                Ok(pad_sample(&text, parsed.width, align('>'), fill))
+            }
+            Some('d') => {
+                if parsed.precision.is_some() {
+                    return Err("Precision not allowed in integer format specifier".to_string());
+                }
+                Ok(pad_sample(
+                    &number.to_string(),
+                    parsed.width,
+                    align('>'),
+                    fill,
+                ))
+            }
+            _ => {
+                if parsed.precision.is_some() {
+                    return Err("Precision not allowed in integer format specifier".to_string());
+                }
+                Ok(pad_sample(
+                    &number.to_string(),
+                    parsed.width,
+                    align('>'),
+                    fill,
+                ))
+            }
+        },
+    }
 }
 
 /// Preview basic filename tokens with sample metadata, without evaluation.
@@ -487,7 +576,7 @@ pub fn filename_example(pattern: &str, site: &str) -> Result<String, String> {
                 spec,
                 conversion,
             } => {
-                if conversion.is_some() {
+                if conversion.as_deref().is_some_and(|value| !value.is_empty()) {
                     return Err(
                         "This advanced pattern needs real download metadata for a preview"
                             .to_string(),
@@ -500,7 +589,7 @@ pub fn filename_example(pattern: &str, site: &str) -> Result<String, String> {
                     );
                 }
                 let selected = resolve_sample_field(&name, &values)?;
-                result.push_str(&format_sample_value(&selected, &spec));
+                result.push_str(&format_sample_value(&selected, &spec)?);
             }
         }
     }
@@ -526,84 +615,53 @@ pub fn contains_config_secrets(value: &Value) -> bool {
 // installed_site_catalog and installed_page_types
 // ---------------------------------------------------------------------------
 
-/// Site names that the options asset does not mention but the guided URL
-/// recipes do (kept in sync with `gdl_links::URL_RECIPE_MODES`).
-const EXTRA_SITE_NAMES: &[&str] = &[
-    "hypnohub",
-    "rule34",
-    "safebooru",
-    "tbib",
-    "xbooru",
-    "paheal",
-    "e926",
-    "e6ai",
-    "booru",
-];
+/// Embedded snapshot of the `gallery_dl.extractor` registry
+/// (`sites` = name -> base classes, `page_types` = site -> subcategories)
+/// captured from gallery-dl v1.32.14.
+pub const INSTALLED_EXTRACTORS_ASSET: &str = include_str!("installed-extractors-v1.32.14.json");
 
-fn normalize_family(token: &str) -> String {
-    let inner = token.trim_matches(|c| c == '[' || c == ']');
-    inner.to_ascii_lowercase().replace('-', "")
+fn installed_extractors() -> Value {
+    serde_json::from_str(INSTALLED_EXTRACTORS_ASSET).unwrap_or(Value::Null)
 }
 
-fn documented_paths() -> Vec<String> {
-    let mut paths = Vec::new();
-    if let Ok(document) = serde_json::from_str::<Value>(CONFIG_OPTIONS_ASSET) {
-        if let Some(options) = document.get("options").and_then(Value::as_array) {
-            for option in options {
-                if let Some(path) = option.get("path").and_then(Value::as_str) {
-                    paths.push(path.to_string());
-                }
-            }
-        }
-    }
-    paths
+/// Mirrors `parts[1].strip("[]").lower().replace("-", "").removesuffix("extractor")`.
+fn normalize_family(token: &str) -> String {
+    let inner = token.trim_matches(|c| c == '[' || c == ']');
+    let normalized = inner.to_ascii_lowercase().replace('-', "");
+    normalized
+        .strip_suffix("extractor")
+        .unwrap_or(&normalized)
+        .to_string()
 }
 
 /// Include named instances of shared extractors, such as Danbooru sites.
 ///
-/// The Python version reads the installed `gallery_dl.extractor` registry.
-/// The Rust version derives the same name -> family mapping from the embedded
-/// options asset, so every documented name maps to itself.
+/// The Python version walks the installed `gallery_dl.extractor` registry; the
+/// Rust version reads the embedded snapshot of that registry so both return the
+/// same name -> family mapping.
 pub fn installed_site_catalog() -> Map<String, Value> {
-    let mut names: BTreeSet<String> = BTreeSet::new();
-    for path in documented_paths() {
-        for token in path.split('.') {
-            if token.starts_with('[') {
-                let family = normalize_family(token);
-                if !family.is_empty() {
-                    names.insert(family);
-                }
-            } else if valid_config_key(token) || token == "*" {
-                if !token.is_empty() {
-                    names.insert(token.to_string());
-                }
-            }
-        }
-    }
-    for name in EXTRA_SITE_NAMES {
-        names.insert((*name).to_string());
-    }
-    let mut catalog = Map::new();
-    for name in names {
-        let family = Value::String(name.clone());
-        catalog.insert(name, Value::Array(vec![family]));
-    }
-    catalog
+    installed_extractors()
+        .get("sites")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default()
 }
 
-/// Page types for a site, derived from the options asset paths.
+/// Page types for a site, from the embedded extractor registry snapshot.
 pub fn installed_page_types(site: &str) -> Vec<String> {
-    let mut types: BTreeSet<String> = BTreeSet::new();
-    for path in documented_paths() {
-        let parts: Vec<&str> = path.split('.').collect();
-        if parts.len() >= 3
-            && parts[0] == "extractor"
-            && parts[1] == site
-            && valid_config_key(parts[2])
-        {
-            types.insert(parts[2].to_string());
-        }
-    }
+    let types: BTreeSet<String> = installed_extractors()
+        .get("page_types")
+        .and_then(Value::as_object)
+        .and_then(|sites| sites.get(site))
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
     types.into_iter().collect()
 }
 
@@ -716,24 +774,21 @@ pub fn edit_config_path(
     remove: bool,
 ) -> Result<Map<String, Value>, String> {
     validate_config_path(path)?;
-    let mut node = Value::Object(data.clone());
-    let mut abort = false;
-    for index in 0..path.len() - 1 {
-        let part = path[index].clone();
-        let next_part = path[index + 1].clone();
-        let container_is_list = matches!(next_part, ConfigPathPart::Index(_));
-        match &part {
-            ConfigPathPart::Key(key) => {
-                if !node.is_object() {
-                    return Err(format!("Cannot edit nested option under non-object {key}"));
-                }
-                if !node.as_object().map_or(false, |obj| obj.contains_key(key)) {
-                    if remove {
-                        abort = true;
-                        break;
-                    }
-                    if let Some(obj) = node.as_object_mut() {
-                        obj.insert(
+    let mut root = Value::Object(data.clone());
+    {
+        let mut node = &mut root;
+        for index in 0..path.len() - 1 {
+            let container_is_list = matches!(path[index + 1], ConfigPathPart::Index(_));
+            match &path[index] {
+                ConfigPathPart::Key(key) => {
+                    let Some(object) = node.as_object_mut() else {
+                        return Err(format!("Cannot edit nested option under non-object {key}"));
+                    };
+                    if !object.contains_key(key) {
+                        if remove {
+                            return Ok(data.clone());
+                        }
+                        object.insert(
                             key.clone(),
                             if container_is_list {
                                 Value::Array(Vec::new())
@@ -741,110 +796,100 @@ pub fn edit_config_path(
                                 Value::Object(Map::new())
                             },
                         );
-                    }
-                } else if key == "postprocessors" && container_is_list {
-                    if let Some(obj) = node.as_object_mut() {
-                        if let Some(existing) = obj.get(key).cloned() {
+                    } else if key == "postprocessors" && container_is_list {
+                        if let Some(existing) = object.get_mut(key) {
                             if matches!(existing, Value::Object(_) | Value::String(_)) {
-                                obj.insert(key.clone(), Value::Array(vec![existing]));
+                                let previous = existing.take();
+                                *existing = Value::Array(vec![previous]);
                             }
                         }
                     }
-                }
-                node = match node.as_object().and_then(|obj| obj.get(key.as_str())) {
-                    Some(child) => child.clone(),
-                    None => break,
-                };
-                if !node.is_object() && !node.is_array() {
-                    return Err(format!("Cannot edit nested option under non-object {key}"));
-                }
-            }
-            ConfigPathPart::Index(index_value) => {
-                if !node.is_array() {
-                    return Err(format!(
-                        "Cannot edit nested option under non-object {index_value}"
-                    ));
-                }
-                let length = node.as_array().map_or(0, |items| items.len());
-                if *index_value > length || (*index_value == length && remove) {
-                    if remove {
-                        abort = true;
-                        break;
+                    node = match node.as_object_mut().and_then(|object| object.get_mut(key)) {
+                        Some(child) => child,
+                        None => {
+                            return Err(format!(
+                                "Cannot edit nested option under non-object {key}"
+                            ));
+                        }
+                    };
+                    if !node.is_object() && !node.is_array() {
+                        return Err(format!("Cannot edit nested option under non-object {key}"));
                     }
-                    return Err("Choose an existing item or the next new item".to_string());
                 }
-                if *index_value == length {
-                    if let Some(items) = node.as_array_mut() {
+                ConfigPathPart::Index(index_value) => {
+                    let Some(items) = node.as_array_mut() else {
+                        return Err(format!(
+                            "Cannot edit nested option under non-object {index_value}"
+                        ));
+                    };
+                    let length = items.len();
+                    if *index_value == length && !remove {
                         items.push(if container_is_list {
                             Value::Array(Vec::new())
                         } else {
                             Value::Object(Map::new())
                         });
                     }
-                }
-                if matches!(node[*index_value], Value::String(_))
-                    && index > 0
-                    && matches!(&path[index - 1], ConfigPathPart::Key(key) if key == "postprocessors")
-                {
-                    if let Value::String(text) = node[*index_value].clone() {
-                        if let Some(obj) = node[*index_value].as_object_mut() {
-                            obj.insert("type".to_string(), Value::String(text));
+                    if *index_value >= items.len() {
+                        if remove {
+                            return Ok(data.clone());
+                        }
+                        return Err("Choose an existing item or the next new item".to_string());
+                    }
+                    if items[*index_value].is_string()
+                        && index > 0
+                        && matches!(&path[index - 1], ConfigPathPart::Key(key) if key == "postprocessors")
+                    {
+                        if let Value::String(text) = items[*index_value].clone() {
+                            let mut action = Map::new();
+                            action.insert("type".to_string(), Value::String(text));
+                            items[*index_value] = Value::Object(action);
                         }
                     }
-                }
-                node = node[*index_value].clone();
-                if !node.is_object() && !node.is_array() {
-                    return Err(format!(
-                        "Cannot edit nested option under non-object {index_value}"
-                    ));
+                    node = &mut items[*index_value];
+                    if !node.is_object() && !node.is_array() {
+                        return Err(format!(
+                            "Cannot edit nested option under non-object {index_value}"
+                        ));
+                    }
                 }
             }
         }
-    }
-    if abort {
-        return Ok(data.clone());
-    }
-    let key = path[path.len() - 1].clone();
-    match &key {
-        ConfigPathPart::Key(key) => {
-            if !node.is_object() {
-                return Err("The selected path does not match this config's structure".to_string());
-            }
-            if remove {
-                if let Some(obj) = node.as_object_mut() {
-                    obj.remove(key);
+        match &path[path.len() - 1] {
+            ConfigPathPart::Key(key) => {
+                let Some(object) = node.as_object_mut() else {
+                    return Err(
+                        "The selected path does not match this config's structure".to_string()
+                    );
+                };
+                if remove {
+                    object.remove(key);
+                } else {
+                    object.insert(key.clone(), value.cloned().unwrap_or(Value::Null));
                 }
-            } else if let Some(obj) = node.as_object_mut() {
-                obj.insert(key.clone(), value.cloned().unwrap_or(Value::Null));
             }
-        }
-        ConfigPathPart::Index(index_value) => {
-            if !node.is_array() {
-                return Err("The selected path does not match this config's structure".to_string());
-            }
-            let length = node.as_array().map_or(0, |items| items.len());
-            if remove {
-                if *index_value < length {
-                    if let Some(items) = node.as_array_mut() {
+            ConfigPathPart::Index(index_value) => {
+                let Some(items) = node.as_array_mut() else {
+                    return Err(
+                        "The selected path does not match this config's structure".to_string()
+                    );
+                };
+                let length = items.len();
+                if remove {
+                    if *index_value < length {
                         items.remove(*index_value);
                     }
-                }
-            } else if *index_value == length {
-                if let Some(items) = node.as_array_mut() {
+                } else if *index_value == length {
                     items.push(value.cloned().unwrap_or(Value::Null));
+                } else if *index_value < length {
+                    items[*index_value] = value.cloned().unwrap_or(Value::Null);
+                } else {
+                    return Err("Choose an existing item or the next new item".to_string());
                 }
-            } else if *index_value < length {
-                if let Some(items) = node.as_array_mut() {
-                    if let Some(slot) = items.get_mut(*index_value) {
-                        *slot = value.cloned().unwrap_or(Value::Null);
-                    }
-                }
-            } else {
-                return Err("Choose an existing item or the next new item".to_string());
             }
         }
     }
-    match node {
+    match root {
         Value::Object(map) => Ok(map),
         _ => Err("The selected path does not match this config's structure".to_string()),
     }
@@ -866,7 +911,9 @@ pub fn config_changes(
         }
     }
     let mut changes = Vec::new();
-    for key in ordered_keys(&[original, updated]) {
+    // Python sorts `set(original) | set(updated)`; insertion order is not enough.
+    let keys: BTreeSet<&String> = original.keys().chain(updated.keys()).collect();
+    for key in keys {
         let mut path = prefix.clone();
         path.push(ConfigPathPart::Key(key.clone()));
         if !updated.contains_key(key) {
@@ -945,4 +992,179 @@ pub fn apply_config_delta(
         }
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn object(value: &Value) -> Map<String, Value> {
+        value.as_object().cloned().expect("object")
+    }
+
+    fn path(parts: &[&str]) -> ConfigPath {
+        parts
+            .iter()
+            .map(|part| match part.parse::<usize>() {
+                Ok(index) => config_index(index),
+                Err(_) => config_key(part),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn filename_example_formats_samples_like_python() {
+        assert_eq!(
+            filename_example("{title}/{num:>03}.{extension}", "pixiv").ok(),
+            Some("Artwork/001.jpg".to_string())
+        );
+        assert_eq!(
+            filename_example("{title:10.2s}|{num:05d}", "pixiv").ok(),
+            Some("Ar        |00001".to_string())
+        );
+        assert_eq!(
+            filename_example("{user[name]}-{missing|category}", "pixiv").ok(),
+            Some("alice-pixiv".to_string())
+        );
+        assert!(filename_example("{filename!E}", "pixiv").is_err());
+        assert!(filename_example("{filename:999999999s}", "pixiv").is_err());
+        assert!(filename_example("{title:d}", "pixiv").is_err());
+        assert!(filename_example("{user:>5}", "pixiv").is_err());
+    }
+
+    #[test]
+    fn extractor_catalog_uses_the_installed_registry_snapshot() {
+        let catalog = installed_site_catalog();
+        assert!(
+            catalog
+                .get("hypnohub")
+                .and_then(Value::as_array)
+                .is_some_and(|families| families.iter().any(|item| item == "gelboorubase"))
+        );
+        assert!(installed_page_types("pixiv").contains(&"artworks".to_string()));
+        assert!(installed_page_types("Pixiv").is_empty());
+    }
+
+    #[test]
+    fn resolve_config_path_expands_families_and_wildcards() {
+        assert_eq!(
+            resolve_config_path("extractor.*.timeout", "", "", "", 0),
+            Ok(path(&["extractor", "timeout"]))
+        );
+        assert_eq!(
+            resolve_config_path("extractor.*.timeout", "twitter", "user", "", 0),
+            Ok(path(&["extractor", "twitter", "user", "timeout"]))
+        );
+        assert_eq!(
+            resolve_config_path("downloader.*.retries", "", "", "http", 0),
+            Ok(path(&["downloader", "http", "retries"]))
+        );
+        assert!(resolve_config_path("extractor.*.timeout", "", "user", "", 0).is_err());
+        assert!(
+            resolve_config_path("extractor.[Danbooru].threshold", "imagefap", "", "", 0).is_err()
+        );
+        assert!(resolve_config_path("postprocessor.zip", "", "", "", 0).is_err());
+    }
+
+    #[test]
+    fn validate_config_path_accepts_one_family_segment() {
+        assert!(validate_config_path(&path(&["extractor", "imgur>posts", "0"])).is_ok());
+        assert!(validate_config_path(&path(&["extractor", "imgur>posts"])).is_ok());
+        assert!(validate_config_path(&path(&["a>b>c"])).is_err());
+        assert!(validate_config_path(&ConfigPath::new()).is_err());
+    }
+
+    #[test]
+    fn config_path_value_distinguishes_missing_from_null() {
+        let data = object(&json!({"a": {"b": [10, null]}}));
+        assert_eq!(
+            config_path_value(&data, &path(&["a", "b", "0"]), Value::Null),
+            (json!(10), true)
+        );
+        assert_eq!(
+            config_path_value(&data, &path(&["a", "b", "1"]), Value::Null),
+            (Value::Null, true)
+        );
+        assert_eq!(
+            config_path_value(&data, &path(&["a", "b", "2"]), json!("d")),
+            (json!("d"), false)
+        );
+    }
+
+    #[test]
+    fn edit_config_path_returns_the_root_and_preserves_peers() {
+        let data = object(&json!({"extractor": {"postprocessors": [{"name": "metadata"}]}}));
+        let edited = edit_config_path(
+            &data,
+            &path(&["extractor", "postprocessors", "1", "name"]),
+            Some(&json!("zip")),
+            false,
+        )
+        .expect("edit");
+        assert_eq!(
+            Value::Object(edited),
+            json!({"extractor": {"postprocessors": [{"name": "metadata"}, {"name": "zip"}]}})
+        );
+        let converted = edit_config_path(
+            &object(&json!({"extractor": {"postprocessors": "zip"}})),
+            &path(&["extractor", "postprocessors", "0", "compression"]),
+            Some(&json!("deflate")),
+            false,
+        )
+        .expect("edit");
+        assert_eq!(
+            Value::Object(converted),
+            json!({"extractor": {"postprocessors": [{"type": "zip", "compression": "deflate"}]}})
+        );
+        assert!(
+            edit_config_path(
+                &object(&json!({"output": "invalid"})),
+                &path(&["output", "progress"]),
+                Some(&json!(false)),
+                false,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn config_changes_are_sorted_and_filename_rules_short_circuit() {
+        let changes = config_changes(
+            &object(&json!({"z": 1, "a": 2})),
+            &object(&json!({"z": 2, "a": 3})),
+            ConfigPath::new(),
+        );
+        assert_eq!(changes, vec![(path(&["a"]), false), (path(&["z"]), false)]);
+        let reordered = config_changes(
+            &object(&json!({"filename": {"x": 1, "y": 2}})),
+            &object(&json!({"filename": {"y": 2, "x": 1}})),
+            ConfigPath::new(),
+        );
+        assert_eq!(reordered, vec![(path(&["filename"]), false)]);
+    }
+
+    #[test]
+    fn apply_config_delta_only_applies_gui_changes() {
+        let original = object(&json!({"extractor": {"timeout": 30.5, "imported": true}}));
+        let baseline = object(&json!({"extractor": {"timeout": 30, "input": false}}));
+        let edited = object(&json!({"extractor": {"timeout": 45, "input": false}}));
+        assert_eq!(
+            Value::Object(apply_config_delta(&original, &baseline, &edited)),
+            json!({"extractor": {"timeout": 45, "imported": true}})
+        );
+        assert_eq!(
+            apply_config_delta(&Map::new(), &baseline, &baseline),
+            Map::new()
+        );
+    }
+
+    #[test]
+    fn secret_detection_walks_containers() {
+        assert!(contains_config_secrets(
+            &json!({"nested": {"refresh-token": "x"}})
+        ));
+        assert!(contains_config_secrets(&json!([1, {"password": "x"}])));
+        assert!(!contains_config_secrets(&json!({"title": "alice"})));
+    }
 }

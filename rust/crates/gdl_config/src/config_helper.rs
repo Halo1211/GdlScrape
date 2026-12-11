@@ -4,7 +4,7 @@
 
 use serde_json::{Map, Value};
 
-use gdl_core::validate_finite_numbers;
+use gdl_core::{safe_expand_path, validate_finite_numbers};
 
 use crate::postprocessor_config::{postprocessor_options, resolved_postprocessor_action};
 
@@ -25,6 +25,23 @@ const FILTERS: &[&str] = &[
     "video-filter",
     "post-filter",
     "skip-filter",
+];
+
+/// `gallery_dl.postprocessor.modules`, the names the Python helper accepts for
+/// a resolved postprocessor action (gallery-dl v1.32.14).
+const POSTPROCESSOR_MODULES: &[&str] = &[
+    "actions",
+    "classify",
+    "compare",
+    "directory",
+    "exec",
+    "hash",
+    "metadata",
+    "mtime",
+    "python",
+    "rename",
+    "ugoira",
+    "zip",
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -127,15 +144,33 @@ fn add(advice: &mut Vec<ConfigAdvice>, path: impl Into<String>, en: &str, id: &s
     });
 }
 
+/// Python truthiness for the JSON values the helper inspects.
+fn is_truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(flag) => *flag,
+        Value::Number(number) => number.as_f64().is_some_and(|number| number != 0.0),
+        Value::String(text) => !text.is_empty(),
+        Value::Array(items) => !items.is_empty(),
+        Value::Object(map) => !map.is_empty(),
+    }
+}
+
 fn check_filter(value: Option<&Value>, path: &str, advice: &mut Vec<ConfigAdvice>) {
     let Some(value) = value else { return };
-    if value.is_null() || value == "" || value.as_array().is_some_and(Vec::is_empty) {
+    if !is_truthy(value) {
         return;
     }
     let valid = if let Some(items) = value.as_array() {
-        items.iter().all(Value::is_string)
+        // Python joins the list into one expression: "(" + ") and (".join(...) + ")".
+        let joined = items
+            .iter()
+            .map(|item| item.as_str())
+            .collect::<Option<Vec<_>>>()
+            .map(|texts| format!("({})", texts.join(") and (")));
+        joined.is_some_and(|text| crate::py_expr::is_valid_expression(&text))
     } else if let Some(text) = value.as_str() {
-        balanced_expression(text)
+        crate::py_expr::is_valid_expression(text)
     } else {
         false
     };
@@ -149,53 +184,54 @@ fn check_filter(value: Option<&Value>, path: &str, advice: &mut Vec<ConfigAdvice
     }
 }
 
-fn balanced_expression(text: &str) -> bool {
-    let mut stack = Vec::new();
-    let mut quote = None;
-    let mut escaped = false;
-    for ch in text.chars() {
-        if escaped {
-            escaped = false;
-            continue;
-        }
-        if ch == '\\' && quote.is_some() {
-            escaped = true;
-            continue;
-        }
-        if let Some(q) = quote {
-            if ch == q {
-                quote = None;
-            }
-            continue;
-        }
-        if ch == '\'' || ch == '"' {
-            quote = Some(ch);
-        } else if matches!(ch, '(' | '[' | '{') {
-            stack.push(ch);
-        } else if matches!(ch, ')' | ']' | '}') {
-            let expected = match ch {
-                ')' => '(',
-                ']' => '[',
-                _ => '{',
-            };
-            if stack.pop() != Some(expected) {
-                return false;
+/// Look up an executable like `shutil.which`: a name with a directory part is
+/// checked directly, otherwise every `PATH` entry is tried.
+fn executable_available(command: &std::path::Path) -> bool {
+    let has_directory = command
+        .parent()
+        .is_some_and(|parent| !parent.as_os_str().is_empty());
+    let candidates = executable_candidates(command);
+    if has_directory {
+        candidates.iter().any(|candidate| is_executable(candidate))
+    } else {
+        let paths = std::env::var_os("PATH").unwrap_or_default();
+        std::env::split_paths(&paths).any(|dir| {
+            candidates
+                .iter()
+                .any(|candidate| is_executable(&dir.join(candidate)))
+        })
+    }
+}
+
+fn executable_candidates(command: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut candidates = vec![command.to_path_buf()];
+    #[cfg(windows)]
+    {
+        if command.extension().is_none() {
+            let extensions =
+                std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_string());
+            for extension in extensions.split(';').filter(|ext| !ext.is_empty()) {
+                let mut name = command.as_os_str().to_os_string();
+                name.push(extension);
+                candidates.push(std::path::PathBuf::from(name));
             }
         }
     }
-    quote.is_none() && stack.is_empty()
+    candidates
 }
 
-fn executable_available(name: &str) -> bool {
-    let paths = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&paths).any(|dir| {
-        let path = dir.join(name);
+fn is_executable(path: &std::path::Path) -> bool {
+    #[cfg(windows)]
+    {
         path.is_file()
-            || (cfg!(windows)
-                && ["exe", "cmd", "bat"]
-                    .iter()
-                    .any(|ext| dir.join(format!("{name}.{ext}")).is_file()))
-    })
+    }
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        path.metadata()
+            .map(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+            .unwrap_or(false)
+    }
 }
 
 fn inspect_block(
@@ -211,12 +247,12 @@ fn inspect_block(
     scopes.push(block.clone());
     let enabled = data
         .get("postprocess")
-        .and_then(Value::as_bool)
-        .or_else(|| block.get("postprocess").and_then(Value::as_bool))
+        .or_else(|| block.get("postprocess"))
+        .map(is_truthy)
         .unwrap_or(inherited);
     if block
         .get("postprocessor-options")
-        .is_some_and(|v| !v.is_null() && !v.is_object())
+        .is_some_and(|v| is_truthy(v) && !v.is_object())
     {
         add(
             advice,
@@ -307,23 +343,7 @@ fn inspect_actions(
             continue;
         };
         check_filter(options.get("filter"), &format!("{location}.filter"), advice);
-        if ![
-            "metadata",
-            "ugoira",
-            "zip",
-            "exec",
-            "compare",
-            "mtime",
-            "ugoira-mp4",
-            "ugoira-webm",
-            "ugoira-gif",
-            "ugoira-webp",
-            "ugoira-avif",
-            "ugoira-jxl",
-            "ugoira-mkv",
-        ]
-        .contains(&name)
-        {
+        if !POSTPROCESSOR_MODULES.contains(&name) {
             add(
                 advice,
                 &location,
@@ -333,36 +353,36 @@ fn inspect_actions(
         }
         if name == "ugoira" && enabled {
             if let Some(deps) = dependencies {
+                // `options.get("mode") or options.get("ffmpeg-demuxer")`
                 let mode = options
                     .get("mode")
+                    .filter(|value| is_truthy(value))
                     .or_else(|| options.get("ffmpeg-demuxer"))
-                    .and_then(Value::as_str);
-                let wants_mkv = mode == Some("mkvmerge")
-                    || ((mode.is_none() || mode == Some("auto"))
-                        && matches!(
-                            options.get("extension").and_then(Value::as_str),
-                            None | Some("webm") | Some("mkv")
-                        )
-                        && (options.get("mkvmerge-location").is_some()
-                            || deps
-                                .get("mkvmerge")
-                                .and_then(Value::as_bool)
-                                .unwrap_or(false)));
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                let mode_is = |expected: &str| mode.as_str() == Some(expected);
+                let mode_default = mode.is_null() || mode_is("auto");
+                let extension_default = options.get("extension").is_none_or(|value| {
+                    value.is_null() || matches!(value.as_str(), Some("webm" | "mkv"))
+                });
+                let wants_mkv = mode_is("mkvmerge")
+                    || (mode_default
+                        && extension_default
+                        && (options.get("mkvmerge-location").is_some_and(is_truthy)
+                            || deps.get("mkvmerge").is_some_and(is_truthy)));
                 let tool = if wants_mkv { "mkvmerge" } else { "FFmpeg" };
                 let key = if wants_mkv {
                     "mkvmerge-location"
                 } else {
                     "ffmpeg-location"
                 };
-                let mut available = deps.get(tool).and_then(Value::as_bool).unwrap_or(false);
-                if let Some(location) = options
-                    .get(key)
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                {
-                    available = executable_available(location);
+                let mut available = deps.get(tool).is_some_and(is_truthy);
+                if let Some(Value::String(location)) = options.get(key) {
+                    if !location.is_empty() {
+                        available = executable_available(&safe_expand_path(location));
+                    }
                 }
-                if mode != Some("archive") && !available {
+                if !mode_is("archive") && !available {
                     let en = format!(
                         "{tool} is missing for animation conversion. Install it, or keep original animation files."
                     );
@@ -373,13 +393,7 @@ fn inspect_actions(
                 }
             }
         }
-        if name == "zip"
-            && enabled
-            && !options
-                .get("keep-files")
-                .and_then(Value::as_bool)
-                .unwrap_or(false)
-        {
+        if name == "zip" && enabled && !options.get("keep-files").is_some_and(is_truthy) {
             add(
                 advice,
                 &location,
@@ -438,7 +452,7 @@ pub fn inspect_config(
     );
     if data
         .get("postprocessor-options")
-        .is_some_and(|v| !v.is_null() && !v.is_object())
+        .is_some_and(|v| is_truthy(v) && !v.is_object())
     {
         add(
             &mut advice,
@@ -454,8 +468,8 @@ pub fn inspect_config(
             "postprocessors",
             &[shared.clone()],
             data.get("postprocess")
-                .and_then(Value::as_bool)
-                .or_else(|| shared.get("postprocess").and_then(Value::as_bool))
+                .or_else(|| shared.get("postprocess"))
+                .map(is_truthy)
                 .unwrap_or(true),
             dependencies,
             &mut advice,
@@ -528,8 +542,21 @@ mod tests {
     }
 
     #[test]
-    fn balanced_filter_detects_unclosed_and_accepts_basic_expression() {
-        assert!(balanced_expression("x and (y or z)"));
-        assert!(!balanced_expression("x and (y"));
+    fn filter_syntax_uses_python_expression_parsing() {
+        assert!(crate::py_expr::is_valid_expression("x and (y or z)"));
+        assert!(!crate::py_expr::is_valid_expression("x and (y"));
+        assert!(!crate::py_expr::is_valid_expression("x = 1"));
+    }
+
+    #[test]
+    fn truthiness_matches_python() {
+        assert!(!is_truthy(&Value::Null));
+        assert!(!is_truthy(&json!([])));
+        assert!(!is_truthy(&json!({})));
+        assert!(!is_truthy(&json!(0)));
+        assert!(!is_truthy(&json!("")));
+        assert!(is_truthy(&json!([0])));
+        assert!(is_truthy(&json!({"a": 0})));
+        assert!(is_truthy(&json!("false")));
     }
 }

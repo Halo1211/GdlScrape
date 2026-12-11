@@ -1,43 +1,154 @@
 import { Theme } from "theme.slint";
 import { GdlButton, SectionLabel, SubtleText } from "widgets.slint";
-import { LineEdit, ComboBox, SpinBox, CheckBox } from "std-widgets.slint";
+import { LineEdit, ComboBox, SpinBox, CheckBox, TextEdit } from "std-widgets.slint";
 
 export component ManageDialog inherits Rectangle {
     in property <bool> indonesian: false;
+    in-out property <int> active-tab: 0;
+    in-out property <[string]> account-rows: [];
+    in-out property <int> selected-account: -1;
+    in-out property <string> account-name: "";
+    in-out property <string> account-site: "pixiv";
+    in-out property <[string]> account-site-model: ["pixiv"];
+    in-out property <string> account-auth: "Browser cookies";
+    in-out property <[string]> account-auth-model: ["Browser cookies", "cookies.txt", "Username + password", "API key / token", "OAuth"];
+    in-out property <string> account-username: "";
+    in-out property <string> account-password: "";
+    in-out property <string> account-browser: "chrome";
+    in-out property <string> account-browser-profile: "";
+    in-out property <string> account-cookie-file: "";
+    in-out property <string> account-secret-key: "api-key";
+    in-out property <string> account-oauth-instance: "";
+    in-out property <string> account-cache-path: "";
+    in-out property <string> account-status: "";
+
+    in-out property <[string]> schedule-rows: [];
+    in-out property <int> selected-schedule: -1;
+    in-out property <string> schedule-name: "Daily archive check";
+    in-out property <string> schedule-command: "";
+    in-out property <string> schedule-mode: "interval";
+    in-out property <int> schedule-interval: 60;
+    in-out property <string> schedule-daily: "09:00";
+    in-out property <string> schedule-weekly: "mon";
+    in-out property <string> schedule-weekly-time: "09:00";
+    in-out property <bool> schedule-enabled: true;
+    in-out property <string> schedule-status: "";
+
+    in-out property <[string]> library-rows: [];
+    in-out property <int> selected-library: -1;
+    in-out property <string> library-search: "";
+    in-out property <string> library-status: "";
+
+    in-out property <[string]> history-rows: [];
+    in-out property <string> history-status: "";
+
     callback ui-action(string);
     callback closed();
+    callback account-select(int);
+    callback schedule-select(int);
+    callback library-select(int);
+    callback account-field-changed();
+    callback schedule-field-changed();
+
     background: #00000099;
     Rectangle {
-        x: parent.width * 0.05; y: parent.height * 0.05; width: parent.width * 0.90; height: parent.height * 0.90;
+        x: parent.width * 0.04; y: parent.height * 0.04; width: parent.width * 0.92; height: parent.height * 0.92;
         background: Theme.dialog-bg; border-color: Theme.panel-border; border-width: 1px;
         border-radius: Theme.radius-card;
         VerticalLayout {
-            padding: 18px; spacing: 10px;
+            padding: 16px; spacing: 8px;
             Text { text: root.indonesian ? "Kelola aplikasi, library dan akun" : "Manage application, library and accounts"; color: Theme.section-fg; font-size: 18px; font-weight: 800; }
             SubtleText { text: root.indonesian ? "Kelola file dan backup, tautan tersimpan, jadwal, URL clipboard dan akun. Pengaturan unduhan tersimpan ada di Config; filter job saat ini ada di Alat Antrean." : "Manage files and backups, saved links, schedules, clipboard URLs and accounts. Saved download settings are in Config; current job filters are in Queue tools."; }
             HorizontalLayout {
                 spacing: 4px;
-                for tab[idx] in [root.indonesian ? "Aplikasi dan File" : "Application and Files", "Library", root.indonesian ? "Jadwal" : "Schedules", root.indonesian ? "URL Clipboard" : "Clipboard URLs", root.indonesian ? "Akun / Login" : "Accounts / Login"] : Rectangle {
-                    height: 34px; background: idx == 0 ? Theme.tab-selected-border : Theme.tab-base-bg;
-                    Text { text: tab; color: idx == 0 ? Theme.tab-selected-fg : Theme.tab-base-fg; horizontal-alignment: center; vertical-alignment: center; }
+                for tab[idx] in [root.indonesian ? "Aplikasi dan File" : "Application and Files", "Library", root.indonesian ? "Jadwal" : "Schedules", root.indonesian ? "Riwayat" : "History", root.indonesian ? "Akun / Login" : "Accounts / Login"] : Rectangle {
+                    height: 32px; horizontal-stretch: 1;
+                    background: idx == root.active-tab ? Theme.tab-selected-border : Theme.tab-base-bg;
+                    border-radius: 4px;
+                    TouchArea { clicked => { root.active-tab = idx; root.ui-action("manage-tab-" + idx); } }
+                    Text { text: tab; color: idx == root.active-tab ? Theme.tab-selected-fg : Theme.tab-base-fg; horizontal-alignment: center; vertical-alignment: center; font-size: Theme.font-size-eyebrow; }
                 }
             }
+
             Rectangle {
                 vertical-stretch: 1; background: Theme.panel-bg; border-color: Theme.panel-border; border-width: 1px; border-radius: Theme.radius-card;
                 VerticalLayout {
-                    padding: 14px; spacing: 8px;
-                    SectionLabel { text: root.indonesian ? "Akun / Login" : "Accounts / Login"; }
-                    Text { text: "ID     Name     Site     Authentication     Status"; color: Theme.table-header-fg; }
-                    HorizontalLayout { spacing: 8px; Text { text: root.indonesian ? "Profil akun" : "Account profile"; color: Theme.label-fg; } LineEdit { placeholder-text: "Name"; } LineEdit { placeholder-text: "Site / extractor"; } }
-                    HorizontalLayout { spacing: 8px; Text { text: "Authentication"; color: Theme.label-fg; } ComboBox { model: ["Browser cookies", "cookies.txt", "Username + password", "API key / token", "OAuth"]; } LineEdit { placeholder-text: "Username"; } }
-                    Text { text: "Schedules"; color: Theme.section-fg; font-weight: 800; }
-                    Text { text: "ID     Enabled     Name     Frequency     Next run     Account     Commands"; color: Theme.table-header-fg; }
-                    HorizontalLayout { spacing: 8px; LineEdit { text: "Daily archive check"; } ComboBox { model: ["interval", "daily", "weekly"]; } SpinBox { value: 60; } CheckBox { text: "Enabled"; } }
-                    Text { text: "Maintenance"; color: Theme.section-fg; font-weight: 800; }
-                    HorizontalLayout { spacing: 8px; GdlButton { text: "Library"; clicked => { root.ui-action("manage-library"); } } GdlButton { text: "Runtime"; clicked => { root.ui-action("manage-runtime"); } } GdlButton { text: "Link Builder"; clicked => { root.ui-action("link-builder"); } } }
-                    Rectangle { vertical-stretch: 1; }
+                    padding: 12px; spacing: 8px;
+
+                    if root.active-tab == 0 : VerticalLayout {
+                        spacing: 8px;
+                        SectionLabel { text: root.indonesian ? "Aplikasi dan File" : "Application and Files"; }
+                        SubtleText { text: root.indonesian ? "Aksi pemeliharaan aplikasi dan file. Backup dapat berisi data login; simpan secara pribadi." : "Application/file maintenance actions. Backups may contain login data; keep them private."; }
+                        HorizontalLayout { spacing: 8px; GdlButton { text: root.indonesian ? "Buka data aplikasi" : "Open app data"; clicked => { root.ui-action("open-app-data"); } } GdlButton { text: root.indonesian ? "Cadangkan config" : "Backup config"; clicked => { root.ui-action("backup-config"); } } GdlButton { text: root.indonesian ? "Cadangkan data aplikasi" : "Backup app data"; clicked => { root.ui-action("backup-app-data"); } } }
+                        HorizontalLayout { spacing: 8px; GdlButton { text: root.indonesian ? "Periksa kesehatan" : "Health check"; clicked => { root.ui-action("health"); } } GdlButton { text: root.indonesian ? "Periksa versi" : "Check version"; clicked => { root.ui-action("version"); } } GdlButton { text: root.indonesian ? "Buka folder output" : "Open output folder"; clicked => { root.ui-action("open-output"); } } }
+                        Rectangle { vertical-stretch: 1; }
+                    }
+
+                    if root.active-tab == 1 : VerticalLayout {
+                        spacing: 8px;
+                        SectionLabel { text: "Library"; }
+                        HorizontalLayout { spacing: 8px; LineEdit { text <=> root.library-search; placeholder-text: root.indonesian ? "Cari URL/tag/catatan" : "Search URL/tag/notes"; edited(_) => { root.ui-action("manage-library-search"); } } GdlButton { text: root.indonesian ? "Muat ulang" : "Refresh"; clicked => { root.ui-action("manage-library-refresh"); } } }
+                        TextEdit { text: root.library-rows.length == 0 ? (root.indonesian ? "(kosong)" : "(empty)") : root.library-rows.length + " rows"; read-only: true; height: 40px; }
+                        TextEdit { text: root.library-status; read-only: true; height: 120px; }
+                        for row[idx] in root.library-rows : Rectangle {
+                            height: 28px; background: idx == root.selected-library ? Theme.menu-selected-bg : (Math.mod(idx,2)==0 ? Theme.panel-bg : Theme.panel-bg);
+                            TouchArea { clicked => { root.library-select(idx); } }
+                            Text { text: row; color: Theme.label-fg; overflow: elide; vertical-alignment: center; x: 6px; width: parent.width - 12px; font-size: Theme.font-size-eyebrow; }
+                        }
+                        HorizontalLayout { spacing: 8px; GdlButton { text: root.indonesian ? "Tambah dari antrean" : "Add from queue"; clicked => { root.ui-action("manage-library-add-queue"); } } GdlButton { text: root.indonesian ? "Kirim ke antrean" : "Queue selected"; clicked => { root.ui-action("manage-library-queue"); } } GdlButton { text: root.indonesian ? "Hapus terpilih" : "Delete selected"; clicked => { root.ui-action("manage-library-delete"); } } }
+                        Rectangle { vertical-stretch: 1; }
+                    }
+
+                    if root.active-tab == 2 : VerticalLayout {
+                        spacing: 8px;
+                        SectionLabel { text: root.indonesian ? "Jadwal" : "Schedules"; }
+                        for row[idx] in root.schedule-rows : Rectangle {
+                            height: 28px; background: idx == root.selected-schedule ? Theme.menu-selected-bg : (Math.mod(idx,2)==0 ? Theme.panel-bg : Theme.panel-bg);
+                            TouchArea { clicked => { root.schedule-select(idx); } }
+                            Text { text: row; color: Theme.label-fg; overflow: elide; vertical-alignment: center; x: 6px; width: parent.width - 12px; font-size: Theme.font-size-eyebrow; }
+                        }
+                        HorizontalLayout { spacing: 8px; LineEdit { text <=> root.schedule-name; placeholder-text: root.indonesian ? "Nama jadwal" : "Schedule name"; edited(_) => { root.schedule-field-changed(); } } ComboBox { model: ["interval", "daily", "weekly"]; current-value <=> root.schedule-mode; selected(_) => { root.schedule-field-changed(); } } CheckBox { text: root.indonesian ? "Aktif" : "Enabled"; checked <=> root.schedule-enabled; toggled => { root.schedule-field-changed(); } } }
+                        HorizontalLayout { spacing: 8px; Text { text: root.indonesian ? "Interval (menit)" : "Interval (minutes)"; color: Theme.label-fg; vertical-alignment: center; } SpinBox { value <=> root.schedule-interval; minimum: 1; maximum: 100000; } Text { text: root.indonesian ? "Harian" : "Daily"; color: Theme.label-fg; vertical-alignment: center; } LineEdit { text <=> root.schedule-daily; placeholder-text: "09:00"; edited(_) => { root.schedule-field-changed(); } } }
+                        HorizontalLayout { spacing: 8px; Text { text: root.indonesian ? "Mingguan" : "Weekly"; color: Theme.label-fg; vertical-alignment: center; } LineEdit { text <=> root.schedule-weekly; placeholder-text: "mon,tue"; edited(_) => { root.schedule-field-changed(); } } LineEdit { text <=> root.schedule-weekly-time; placeholder-text: "09:00"; edited(_) => { root.schedule-field-changed(); } } }
+                        TextEdit { text <=> root.schedule-command; placeholder-text: root.indonesian ? "Perintah/URL (satu per baris)" : "Commands/URLs (one per line)"; height: 70px; edited(_) => { root.schedule-field-changed(); } }
+                        HorizontalLayout { spacing: 8px; GdlButton { text: root.indonesian ? "Baru" : "New"; clicked => { root.ui-action("manage-schedule-new"); } } GdlButton { text: root.indonesian ? "Simpan" : "Save"; clicked => { root.ui-action("manage-schedule-save"); } } GdlButton { text: root.indonesian ? "Aktif/Nonaktif" : "Enable/Disable"; clicked => { root.ui-action("manage-schedule-toggle"); } } GdlButton { text: root.indonesian ? "Majukan" : "Advance"; clicked => { root.ui-action("manage-schedule-advance"); } } GdlButton { text: root.indonesian ? "Tunda 5m" : "Defer 5m"; clicked => { root.ui-action("manage-schedule-defer"); } } GdlButton { text: root.indonesian ? "Hapus" : "Delete"; clicked => { root.ui-action("manage-schedule-delete"); } } }
+                        SubtleText { text: root.schedule-status; }
+                        Rectangle { vertical-stretch: 1; }
+                    }
+
+                    if root.active-tab == 3 : VerticalLayout {
+                        spacing: 8px;
+                        SectionLabel { text: root.indonesian ? "Riwayat" : "History"; }
+                        HorizontalLayout { spacing: 8px; GdlButton { text: root.indonesian ? "Muat ulang" : "Refresh"; clicked => { root.ui-action("manage-history-refresh"); } } GdlButton { text: root.indonesian ? "Bersihkan" : "Clear"; clicked => { root.ui-action("manage-history-clear"); } } }
+                        for row[idx] in root.history-rows : Rectangle {
+                            height: 24px; background: Math.mod(idx,2)==0 ? Theme.panel-bg : Theme.panel-bg;
+                            Text { text: row; color: Theme.label-fg; overflow: elide; vertical-alignment: center; x: 6px; width: parent.width - 12px; font-size: Theme.font-size-eyebrow; }
+                        }
+                        SubtleText { text: root.history-status; }
+                        Rectangle { vertical-stretch: 1; }
+                    }
+
+                    if root.active-tab == 4 : VerticalLayout {
+                        spacing: 8px;
+                        SectionLabel { text: root.indonesian ? "Akun / Login" : "Accounts / Login"; }
+                        SubtleText { text: root.indonesian ? "Profil menyimpan metadata login. Password/token disimpan di OS credential vault, tidak pernah ditampilkan." : "Profiles store login metadata. Passwords/tokens are stored in the OS credential vault and are never shown."; }
+                        for row[idx] in root.account-rows : Rectangle {
+                            height: 28px; background: idx == root.selected-account ? Theme.menu-selected-bg : (Math.mod(idx,2)==0 ? Theme.panel-bg : Theme.panel-bg);
+                            TouchArea { clicked => { root.account-select(idx); } }
+                            Text { text: row; color: Theme.label-fg; overflow: elide; vertical-alignment: center; x: 6px; width: parent.width - 12px; font-size: Theme.font-size-eyebrow; }
+                        }
+                        HorizontalLayout { spacing: 8px; LineEdit { text <=> root.account-name; placeholder-text: root.indonesian ? "Nama profil" : "Profile name"; edited(_) => { root.account-field-changed(); } } ComboBox { model: root.account-site-model; current-value <=> root.account-site; selected(_) => { root.account-field-changed(); } } ComboBox { model: root.account-auth-model; current-value <=> root.account-auth; selected(_) => { root.account-field-changed(); } } }
+                        HorizontalLayout { spacing: 8px; LineEdit { text <=> root.account-username; placeholder-text: root.indonesian ? "Username / user ID" : "Username / user ID"; edited(_) => { root.account-field-changed(); } } LineEdit { text <=> root.account-password; placeholder-text: root.indonesian ? "Password/token (kosongkan saat edit untuk tetap)" : "Password/token (leave blank when editing to keep)"; edited(_) => { root.account-field-changed(); } } }
+                        HorizontalLayout { spacing: 8px; LineEdit { text <=> root.account-browser; placeholder-text: "chrome/firefox/edge"; edited(_) => { root.account-field-changed(); } } LineEdit { text <=> root.account-browser-profile; placeholder-text: root.indonesian ? "Profil browser" : "Browser profile"; edited(_) => { root.account-field-changed(); } } LineEdit { text <=> root.account-cookie-file; placeholder-text: "cookies.txt"; edited(_) => { root.account-field-changed(); } } }
+                        HorizontalLayout { spacing: 8px; LineEdit { text <=> root.account-secret-key; placeholder-text: "api-key/token/password"; edited(_) => { root.account-field-changed(); } } LineEdit { text <=> root.account-oauth-instance; placeholder-text: root.indonesian ? "Instance Mastodon (opsional)" : "Mastodon instance (optional)"; edited(_) => { root.account-field-changed(); } } }
+                        HorizontalLayout { spacing: 8px; LineEdit { text <=> root.account-cache-path; placeholder-text: root.indonesian ? "Path cache privat (otomatis)" : "Private cache path (auto)"; edited(_) => { root.account-field-changed(); } } }
+                        HorizontalLayout { spacing: 8px; GdlButton { text: root.indonesian ? "Baru" : "New"; clicked => { root.ui-action("manage-account-new"); } } GdlButton { text: root.indonesian ? "Simpan" : "Save"; clicked => { root.ui-action("manage-account-save"); } } GdlButton { text: root.indonesian ? "Pakai Terpilih" : "Use Selected"; clicked => { root.ui-action("manage-account-use"); } } GdlButton { text: root.indonesian ? "Lupakan Secret" : "Forget Secret"; clicked => { root.ui-action("manage-account-forget-secret"); } } GdlButton { text: root.indonesian ? "Hapus" : "Delete"; clicked => { root.ui-action("manage-account-delete"); } } }
+                        SubtleText { text: root.account-status; }
+                        Rectangle { vertical-stretch: 1; }
+                    }
                 }
             }
+
             HorizontalLayout { horizontal-stretch: 1; Rectangle { horizontal-stretch: 1; } GdlButton { text: root.indonesian ? "Tutup" : "Close"; clicked => { root.closed(); } } }
         }
     }

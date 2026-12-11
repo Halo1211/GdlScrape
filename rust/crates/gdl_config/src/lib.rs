@@ -3,6 +3,7 @@ pub mod config_examples;
 pub mod config_helper;
 pub mod config_maker;
 pub mod postprocessor_config;
+mod py_expr;
 
 pub use config_examples::{ConfigExample, EXAMPLES, OFFICIAL_EXAMPLE};
 pub use config_helper::{ConfigAdvice, config_helper_text, inspect_config, parse_config_json};

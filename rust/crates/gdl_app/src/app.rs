@@ -327,6 +327,19 @@ pub(crate) struct App {
     /// Visible queue row -> real job index (after filtering).
     pub visible_map: Vec<usize>,
     pub models_dirty: bool,
+    pub link_builder: pages::link_builder::LinkBuilderState,
+    pub manage: pages::manage::ManageState,
+    pub secret_vault: gdl_store::SecretVault,
+    pub active_account_profile_id: Option<i64>,
+    // Composer dialog caches (see pages::composer): the active config
+    // the proposed config merges into, the loaded-defaults snapshot,
+    // checked site presets and the auth-site combo selection.
+    pub composer_existing_config: serde_json::Value,
+    pub composer_config_error: Option<String>,
+    pub composer_loaded_state: Option<gdl_composer::ComposerState>,
+    pub composer_selected_sites: std::collections::BTreeSet<String>,
+    pub composer_auth_category: String,
+    pub composer_auth_method: String,
 }
 
 impl App {
@@ -375,6 +388,20 @@ impl App {
             pending_resume: None,
             visible_map: Vec::new(),
             models_dirty: true,
+            link_builder: pages::link_builder::LinkBuilderState::default(),
+            manage: pages::manage::ManageState::new(),
+            secret_vault: gdl_store::SecretVault::new(
+                gdl_core::app_data_dir()
+                    .unwrap_or_else(|_| std::path::PathBuf::from("."))
+                    .join(gdl_store::VAULT_FILE),
+            ),
+            active_account_profile_id: None,
+            composer_existing_config: serde_json::json!({}),
+            composer_config_error: None,
+            composer_loaded_state: None,
+            composer_selected_sites: std::collections::BTreeSet::new(),
+            composer_auth_category: String::new(),
+            composer_auth_method: String::new(),
         }
     }
 
@@ -718,6 +745,623 @@ pub(crate) fn sync_settings_from_window(window: &AppWindow, app: &mut App) {
 
 /// Wrapper: run the action, then surface any confirmation it raised as a
 /// modal popup (see `present_pending_confirm`).
+fn link_site_key_from_value(value: &str) -> String {
+    if value == "Detect website from URL" || value == "Kenali situs dari tautan" {
+        String::new()
+    } else {
+        value.trim().to_lowercase()
+    }
+}
+
+fn link_mode_key_from_value(site: &str, value: &str, indonesian: bool) -> String {
+    for (key, label) in pages::link_builder::mode_options(site, indonesian) {
+        if label == value {
+            return key;
+        }
+    }
+    // fallback: try other language
+    for (key, label) in pages::link_builder::mode_options(site, !indonesian) {
+        if label == value {
+            return key;
+        }
+    }
+    "url".to_owned()
+}
+
+fn push_link_builder(window: &AppWindow, app: &mut App) {
+    let indonesian = window.get_indonesian();
+    pages::link_builder::sync_state(&mut app.link_builder, indonesian);
+    let sites = pages::link_builder::site_options(indonesian);
+    let site_labels: Vec<slint::SharedString> =
+        sites.iter().map(|(_, l)| l.clone().into()).collect();
+    let selected_site_label = sites
+        .iter()
+        .find(|(k, _)| k == &app.link_builder.site_key)
+        .map(|(_, l)| l.clone())
+        .unwrap_or_else(|| "Detect website from URL".to_owned());
+    let modes = pages::link_builder::mode_options(&app.link_builder.site_key, indonesian);
+    let mode_labels: Vec<slint::SharedString> =
+        modes.iter().map(|(_, l)| l.clone().into()).collect();
+    let selected_mode_label = modes
+        .iter()
+        .find(|(k, _)| k == &app.link_builder.mode_key)
+        .map(|(_, l)| l.clone())
+        .unwrap_or_else(|| modes.first().map(|(_, l)| l.clone()).unwrap_or_default());
+    let specs = pages::link_builder::field_specs(
+        &app.link_builder.site_key,
+        &app.link_builder.mode_key,
+        indonesian,
+    );
+    let get = |idx: usize| specs.get(idx).cloned().unwrap_or_default();
+    let f1 = get(0);
+    let f2 = get(1);
+    let f3 = get(2);
+    window.set_link_site_model(slint::ModelRc::new(slint::VecModel::from(site_labels)));
+    window.set_link_site_value(selected_site_label.into());
+    window.set_link_mode_model(slint::ModelRc::new(slint::VecModel::from(mode_labels)));
+    window.set_link_mode_value(selected_mode_label.into());
+    window.set_link_field1_label(f1.0.clone().into());
+    window.set_link_field1_placeholder(f1.1.clone().into());
+    window.set_link_field2_label(f2.0.clone().into());
+    window.set_link_field2_placeholder(f2.1.clone().into());
+    window.set_link_field3_label(f3.0.clone().into());
+    window.set_link_field3_placeholder(f3.1.clone().into());
+    window.set_link_field2_visible(specs.len() > 1);
+    window.set_link_field3_visible(specs.len() > 2);
+    window.set_link_field1_text(app.link_builder.fields[0].clone().into());
+    window.set_link_field2_text(app.link_builder.fields[1].clone().into());
+    window.set_link_field3_text(app.link_builder.fields[2].clone().into());
+    window.set_link_batch_mode(app.link_builder.batch);
+    window.set_link_batch_text(app.link_builder.batch_text.clone().into());
+    window.set_link_preview_text(app.link_builder.preview.clone().into());
+    window.set_link_note_text(app.link_builder.note.clone().into());
+    window.set_link_help_text(
+        pages::link_builder::help_text(
+            &app.link_builder.site_key,
+            &app.link_builder.mode_key,
+            indonesian,
+        )
+        .into(),
+    );
+    window.set_link_detected_site_text(app.link_builder.detected_site.clone().into());
+    let has_links = !app.link_builder.preview.trim().is_empty()
+        && !app.link_builder.note.contains("Fill")
+        && !app.link_builder.note.contains("Isi kolom")
+        && !app.link_builder.note.contains("Line ")
+        && !app.link_builder.note.contains("Baris ");
+    window.set_link_can_add(has_links);
+    window.set_link_can_copy(has_links);
+    window.set_link_can_export(has_links);
+    window.set_link_can_configure(!app.link_builder.detected_site.is_empty() && has_links);
+}
+
+fn pull_link_builder(window: &AppWindow, app: &mut App) {
+    let indonesian = window.get_indonesian();
+    let site_value = window.get_link_site_value().to_string();
+    let mode_value = window.get_link_mode_value().to_string();
+    let site_key = link_site_key_from_value(&site_value);
+    let mode_key = link_mode_key_from_value(&site_key, &mode_value, indonesian);
+    // store draft for old key before switching
+    pages::link_builder::store_draft(&mut app.link_builder);
+    app.link_builder.site_key = site_key;
+    app.link_builder.mode_key = mode_key;
+    app.link_builder.fields = [
+        window.get_link_field1_text().to_string(),
+        window.get_link_field2_text().to_string(),
+        window.get_link_field3_text().to_string(),
+    ];
+    app.link_builder.batch = window.get_link_batch_mode();
+    app.link_builder.batch_text = window.get_link_batch_text().to_string();
+    pages::link_builder::store_draft(&mut app.link_builder);
+}
+
+fn push_manage(window: &AppWindow, app: &mut App) {
+    let store = app.store.clone();
+    let active_id = app.active_account_profile_id;
+    if let Some(store) = store.as_ref() {
+        if app.manage.accounts.is_empty() {
+            pages::manage::refresh_accounts(&mut app.manage, store);
+        }
+        if app.manage.schedules.is_empty() {
+            pages::manage::refresh_schedules(&mut app.manage, store);
+        }
+        if app.manage.library.is_empty() {
+            pages::manage::refresh_library(&mut app.manage, store);
+        }
+        if app.manage.history.is_empty() {
+            pages::manage::refresh_history(&mut app.manage, store);
+        }
+    }
+    window.set_manage_active_tab(app.manage.active_tab);
+    let account_rows: Vec<slint::SharedString> =
+        pages::manage::account_rows(&app.manage, active_id)
+            .into_iter()
+            .map(Into::into)
+            .collect();
+    window.set_manage_account_rows(slint::ModelRc::new(slint::VecModel::from(account_rows)));
+    window.set_manage_selected_account(app.manage.selected_account);
+    window.set_manage_account_name(app.manage.account_form.name.clone().into());
+    window.set_manage_account_site(app.manage.account_form.site.clone().into());
+    let sites: Vec<slint::SharedString> = pages::manage::account_site_model()
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    window.set_manage_account_site_model(slint::ModelRc::new(slint::VecModel::from(sites)));
+    window.set_manage_account_auth(
+        pages::manage::auth_kind_to_label(&app.manage.account_form.auth_kind).into(),
+    );
+    window.set_manage_account_username(app.manage.account_form.username.clone().into());
+    window.set_manage_account_password(String::new().into()); // never show secrets
+    window.set_manage_account_browser(app.manage.account_form.browser.clone().into());
+    window
+        .set_manage_account_browser_profile(app.manage.account_form.browser_profile.clone().into());
+    window.set_manage_account_cookie_file(app.manage.account_form.cookie_file.clone().into());
+    window.set_manage_account_secret_key(app.manage.account_form.secret_key.clone().into());
+    window.set_manage_account_oauth_instance(app.manage.account_form.oauth_instance.clone().into());
+    window.set_manage_account_cache_path(app.manage.account_form.cache_file.clone().into());
+    window.set_manage_account_status(app.manage.account_status.clone().into());
+
+    let sched_rows: Vec<slint::SharedString> = pages::manage::schedule_rows(&app.manage)
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    window.set_manage_schedule_rows(slint::ModelRc::new(slint::VecModel::from(sched_rows)));
+    window.set_manage_selected_schedule(app.manage.selected_schedule);
+    window.set_manage_schedule_name(app.manage.schedule_name.clone().into());
+    window.set_manage_schedule_command(app.manage.schedule_command.clone().into());
+    window.set_manage_schedule_mode(app.manage.schedule_mode.clone().into());
+    window.set_manage_schedule_interval(app.manage.schedule_interval);
+    window.set_manage_schedule_daily(app.manage.schedule_daily.clone().into());
+    window.set_manage_schedule_weekly(app.manage.schedule_weekly.clone().into());
+    window.set_manage_schedule_weekly_time(app.manage.schedule_weekly_time.clone().into());
+    window.set_manage_schedule_enabled(app.manage.schedule_enabled);
+    window.set_manage_schedule_status(app.manage.schedule_status.clone().into());
+
+    let lib_rows: Vec<slint::SharedString> = pages::manage::library_rows(&app.manage)
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    window.set_manage_library_rows(slint::ModelRc::new(slint::VecModel::from(lib_rows)));
+    window.set_manage_selected_library(app.manage.selected_library);
+    window.set_manage_library_search(app.manage.library_search.clone().into());
+    window.set_manage_library_status(app.manage.library_status.clone().into());
+
+    let hist_rows: Vec<slint::SharedString> = pages::manage::history_rows(&app.manage)
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    window.set_manage_history_rows(slint::ModelRc::new(slint::VecModel::from(hist_rows)));
+    window.set_manage_history_status(app.manage.history_status.clone().into());
+}
+
+fn pull_manage_account_form(window: &AppWindow, app: &mut App) {
+    pages::manage::pull_account_form(
+        &mut app.manage,
+        &window.get_manage_account_name().to_string(),
+        &window.get_manage_account_site().to_string(),
+        &window.get_manage_account_auth().to_string(),
+        &window.get_manage_account_username().to_string(),
+        &window.get_manage_account_password().to_string(),
+        &window.get_manage_account_browser().to_string(),
+        &window.get_manage_account_browser_profile().to_string(),
+        &window.get_manage_account_cookie_file().to_string(),
+        &window.get_manage_account_secret_key().to_string(),
+        &window.get_manage_account_oauth_instance().to_string(),
+        &window.get_manage_account_cache_path().to_string(),
+    );
+}
+
+fn pull_manage_schedule_form(window: &AppWindow, app: &mut App) {
+    app.manage.schedule_name = window.get_manage_schedule_name().to_string();
+    app.manage.schedule_command = window.get_manage_schedule_command().to_string();
+    app.manage.schedule_mode = window.get_manage_schedule_mode().to_string();
+    app.manage.schedule_interval = window.get_manage_schedule_interval();
+    app.manage.schedule_daily = window.get_manage_schedule_daily().to_string();
+    app.manage.schedule_weekly = window.get_manage_schedule_weekly().to_string();
+    app.manage.schedule_weekly_time = window.get_manage_schedule_weekly_time().to_string();
+    app.manage.schedule_enabled = window.get_manage_schedule_enabled();
+    app.manage.library_search = window.get_manage_library_search().to_string();
+    app.manage.active_tab = window.get_manage_active_tab();
+}
+
+fn handle_manage_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &str) {
+    let Ok(mut app) = app_arc.lock() else {
+        return;
+    };
+    pull_manage_account_form(window, &mut app);
+    pull_manage_schedule_form(window, &mut app);
+    let store = app.store.clone();
+    match action {
+        "manage-tab-0" | "manage-tab-1" | "manage-tab-2" | "manage-tab-3" | "manage-tab-4" => {
+            if let Some(tab) = action
+                .strip_prefix("manage-tab-")
+                .and_then(|v| v.parse::<i32>().ok())
+            {
+                app.manage.active_tab = tab;
+            }
+            if let Some(store) = store.as_ref() {
+                match app.manage.active_tab {
+                    1 => pages::manage::refresh_library(&mut app.manage, store),
+                    2 => pages::manage::refresh_schedules(&mut app.manage, store),
+                    3 => pages::manage::refresh_history(&mut app.manage, store),
+                    4 => pages::manage::refresh_accounts(&mut app.manage, store),
+                    _ => {}
+                }
+            }
+        }
+        "manage-account-new" => pages::manage::new_account(&mut app.manage),
+        "manage-account-save" => {
+            if let Some(store) = store.as_ref() {
+                {
+                    let vault = gdl_store::SecretVault::new(
+                        gdl_core::app_data_dir()
+                            .unwrap_or_default()
+                            .join(gdl_store::VAULT_FILE),
+                    );
+                    pages::manage::save_account(&mut app.manage, store, &vault);
+                }
+            } else {
+                app.manage.account_status = "Store unavailable.".to_owned();
+            }
+        }
+        "manage-account-use" => {
+            if let Some(store) = store.as_ref() {
+                if let Some(id) = {
+                    let vault = gdl_store::SecretVault::new(
+                        gdl_core::app_data_dir()
+                            .unwrap_or_default()
+                            .join(gdl_store::VAULT_FILE),
+                    );
+                    pages::manage::activate_account(&mut app.manage, store, &vault)
+                } {
+                    app.active_account_profile_id = Some(id);
+                }
+            }
+        }
+        "manage-account-forget-secret" => {
+            if let Some(store) = store.as_ref() {
+                let vault = gdl_store::SecretVault::new(
+                    gdl_core::app_data_dir()
+                        .unwrap_or_default()
+                        .join(gdl_store::VAULT_FILE),
+                );
+                pages::manage::forget_account_secret(&mut app.manage, store, &vault);
+            }
+        }
+        "manage-account-delete" => {
+            if let Some(store) = store.as_ref() {
+                let mut active = app.active_account_profile_id;
+                let vault = gdl_store::SecretVault::new(
+                    gdl_core::app_data_dir()
+                        .unwrap_or_default()
+                        .join(gdl_store::VAULT_FILE),
+                );
+                pages::manage::delete_account(&mut app.manage, store, &vault, &mut active);
+                app.active_account_profile_id = active;
+            }
+        }
+        "manage-schedule-new" => pages::manage::new_schedule(&mut app.manage),
+        "manage-schedule-save" => {
+            if let Some(store) = store.as_ref() {
+                pages::manage::save_schedule(&mut app.manage, store);
+            }
+        }
+        "manage-schedule-toggle" => {
+            if let Some(store) = store.as_ref() {
+                pages::manage::toggle_schedule(&mut app.manage, store);
+            }
+        }
+        "manage-schedule-delete" => {
+            if let Some(store) = store.as_ref() {
+                pages::manage::delete_schedule(&mut app.manage, store);
+            }
+        }
+        "manage-schedule-advance" => {
+            if let Some(store) = store.as_ref() {
+                pages::manage::advance_schedule(&mut app.manage, store);
+            }
+        }
+        "manage-schedule-defer" => {
+            if let Some(store) = store.as_ref() {
+                pages::manage::defer_schedule(&mut app.manage, store);
+            }
+        }
+        "manage-library-refresh" | "manage-library-search" => {
+            if let Some(store) = store.as_ref() {
+                pages::manage::refresh_library(&mut app.manage, store);
+            }
+        }
+        "manage-library-add-queue" => {
+            if let Some(store) = store.as_ref() {
+                let jobs = app.controller.jobs.clone();
+                pages::manage::add_library_from_queue(&mut app.manage, store, &jobs);
+            }
+        }
+        "manage-library-queue" => {
+            let added =
+                if let Some(row) = app.manage.library.get(app.manage.selected_library as usize) {
+                    let url = row
+                        .get("url")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("")
+                        .trim()
+                        .to_owned();
+                    if url.is_empty() {
+                        app.manage.library_status = "Selected row has no URL.".to_owned();
+                        0usize
+                    } else {
+                        let before = app.controller.jobs.len();
+                        if !app.controller.editor_text.is_empty()
+                            && !app.controller.editor_text.ends_with('\n')
+                        {
+                            app.controller.editor_text.push('\n');
+                        }
+                        app.controller.editor_text.push_str(&url);
+                        app.controller.editor_text.push('\n');
+                        app.controller.rebuild_from_text();
+                        let added = app.controller.jobs.len().saturating_sub(before);
+                        app.manage.library_status = format!("Queued {added} item(s) from library.");
+                        added
+                    }
+                } else {
+                    app.manage.library_status = "No library row selected.".to_owned();
+                    0usize
+                };
+            if added > 0 {
+                window.set_commands_text(app.controller.editor_text.clone().into());
+                app.models_dirty = true;
+            }
+        }
+        "manage-library-delete" => {
+            if let Some(store) = store.as_ref() {
+                pages::manage::delete_selected_library(&mut app.manage, store);
+            }
+        }
+        "manage-history-refresh" => {
+            if let Some(store) = store.as_ref() {
+                pages::manage::refresh_history(&mut app.manage, store);
+            }
+        }
+        "manage-history-clear" => {
+            if let Some(store) = store.as_ref() {
+                pages::manage::clear_history(&mut app.manage, store);
+            }
+        }
+        _ => {}
+    }
+    push_manage(window, &mut app);
+    refresh(window, &mut app, false);
+}
+
+fn handle_link_builder_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &str) {
+    let Ok(mut app) = app_arc.lock() else {
+        return;
+    };
+    let indonesian = window.get_indonesian();
+    pull_link_builder(window, &mut app);
+    match action {
+        "link-example" => {
+            let specs = pages::link_builder::field_specs(
+                &app.link_builder.site_key,
+                &app.link_builder.mode_key,
+                indonesian,
+            );
+            for (i, spec) in specs.iter().enumerate().take(3) {
+                app.link_builder.fields[i] = spec.2.clone();
+            }
+            if app.link_builder.batch && !specs.is_empty() {
+                app.link_builder.batch_text = specs
+                    .iter()
+                    .map(|s| s.2.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+            }
+            pages::link_builder::store_draft(&mut app.link_builder);
+        }
+        "link-clear" => {
+            app.link_builder.fields = Default::default();
+            app.link_builder.batch = false;
+            app.link_builder.batch_text.clear();
+            pages::link_builder::store_draft(&mut app.link_builder);
+        }
+        "link-paste" => {
+            // No direct clipboard in this layer; show guidance.
+            window.set_message_title(
+                if indonesian {
+                    "Tempel tautan"
+                } else {
+                    "Paste links"
+                }
+                .into(),
+            );
+            window.set_message_text(if indonesian { "Salin tautan lengkap terlebih dahulu, lalu tempelkan ke kolom input atau mode batch." } else { "Copy a complete URL first, then paste it into the input field or batch mode." }.into());
+            window.set_show_message(true);
+        }
+        "link-copy" => {
+            if !app.link_builder.preview.trim().is_empty() {
+                window.set_message_title(
+                    if indonesian {
+                        "Salin tautan"
+                    } else {
+                        "Copy links"
+                    }
+                    .into(),
+                );
+                window.set_message_text(app.link_builder.preview.clone().into());
+                window.set_show_message(true);
+                app.controller.append_log("[link-builder] copy requested.");
+            }
+        }
+        "link-add" => {
+            if !app.link_builder.preview.trim().is_empty() {
+                let mut added = 0usize;
+                let mut lines: Vec<String> = app
+                    .controller
+                    .editor_text
+                    .lines()
+                    .map(str::to_owned)
+                    .filter(|l| !l.trim().is_empty())
+                    .collect();
+                for line in app.link_builder.preview.lines() {
+                    let line = line.trim();
+                    if line.is_empty() {
+                        continue;
+                    }
+                    if !lines.iter().any(|existing| existing.trim() == line) {
+                        lines.push(line.to_owned());
+                        added += 1;
+                    }
+                }
+                let new_text = lines.join("\n");
+                app.controller.editor_text = new_text.clone();
+                window.set_commands_text(new_text.into());
+                app.controller.rebuild_from_text();
+                app.models_dirty = true;
+                app.link_builder.note = if indonesian {
+                    format!(
+                        "Ditambahkan {added} tautan baru ke daftar unduhan. Tautan yang sudah ada dilewati. Atur unduhan, lalu tambahkan job ke antrean."
+                    )
+                } else {
+                    format!(
+                        "Added {added} new link(s) to the download list. Existing links were skipped. Choose your download settings, then add the jobs to the queue."
+                    )
+                };
+            }
+        }
+        "link-import" => {
+            if let Some(path) = rfd::FileDialog::new()
+                .add_filter("Text", &["txt"])
+                .pick_file()
+            {
+                match std::fs::read_to_string(&path) {
+                    Ok(text) => {
+                        let rows: Vec<(usize, String)> = text
+                            .lines()
+                            .enumerate()
+                            .filter_map(|(i, line)| {
+                                let v = line.trim();
+                                (!v.is_empty()).then(|| (i + 1, v.to_owned()))
+                            })
+                            .collect();
+                        if rows.is_empty() {
+                            app.link_builder.note = if indonesian {
+                                "File tidak berisi tautan.".to_owned()
+                            } else {
+                                "The file contains no links.".to_owned()
+                            };
+                        } else if rows.len() > 200 {
+                            app.link_builder.note = if indonesian {
+                                "Gunakan paling banyak 200 target per batch".to_owned()
+                            } else {
+                                "Use at most 200 targets per batch".to_owned()
+                            };
+                        } else {
+                            let mut links = Vec::new();
+                            let mut err = None;
+                            for (index, value) in &rows {
+                                match gdl_links::validate_url_shape(value) {
+                                    Ok(url) => {
+                                        if !links.contains(&url) {
+                                            links.push(url);
+                                        }
+                                    }
+                                    Err(e) => {
+                                        let prefix = if indonesian {
+                                            format!("Baris {index}: ")
+                                        } else {
+                                            format!("Line {index}: ")
+                                        };
+                                        err = Some(prefix + &e.to_string());
+                                        break;
+                                    }
+                                }
+                            }
+                            if let Some(e) = err {
+                                app.link_builder.note = if indonesian {
+                                    format!("Tidak dapat mengimpor tautan: {e}")
+                                } else {
+                                    format!("Could not import links: {e}")
+                                };
+                            } else {
+                                app.link_builder.site_key.clear();
+                                app.link_builder.mode_key = "url".to_owned();
+                                app.link_builder.batch = links.len() > 1;
+                                app.link_builder.batch_text = links.join("\n");
+                                app.link_builder.fields[0] = if links.len() == 1 {
+                                    links[0].clone()
+                                } else {
+                                    String::new()
+                                };
+                                pages::link_builder::store_draft(&mut app.link_builder);
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        let msg = gdl_core::redact_sensitive_text(&e.to_string());
+                        app.link_builder.note = if indonesian {
+                            format!("Tidak dapat mengimpor tautan: {msg}")
+                        } else {
+                            format!("Could not import links: {msg}")
+                        };
+                    }
+                }
+            }
+        }
+        "link-export" => {
+            if !app.link_builder.preview.trim().is_empty() {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_file_name("links.txt")
+                    .save_file()
+                {
+                    let content = app.link_builder.preview.clone() + "\n";
+                    match gdl_core::atomic_write_text(&path, &content) {
+                        Ok(()) => {
+                            let count = app
+                                .link_builder
+                                .preview
+                                .lines()
+                                .filter(|l| !l.trim().is_empty())
+                                .count();
+                            app.link_builder.note = if indonesian {
+                                format!("{count} tautan unik berhasil diekspor.")
+                            } else {
+                                format!("Exported {count} unique link(s).")
+                            };
+                        }
+                        Err(e) => {
+                            let msg = gdl_core::redact_sensitive_text(&e.to_string());
+                            app.link_builder.note = if indonesian {
+                                format!("Tidak dapat mengekspor tautan: {msg}")
+                            } else {
+                                format!("Could not export links: {msg}")
+                            };
+                        }
+                    }
+                }
+            }
+        }
+        "link-configure" => {
+            window.set_message_title(
+                if indonesian {
+                    "Config situs"
+                } else {
+                    "Site config"
+                }
+                .into(),
+            );
+            window.set_message_text(if indonesian {
+                "Buka Config Maker dari tab Config untuk mengedit config situs terdeteksi.".to_owned()
+            } else {
+                "Open Config Maker from the Config tab to edit the detected site's saved config.".to_owned()
+            }.into());
+            window.set_show_message(true);
+        }
+        _ => {}
+    }
+    push_link_builder(window, &mut app);
+    refresh(window, &mut app, false);
+}
+
 fn handle_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &str) {
     handle_action_inner(window, app_arc, action);
     if let Ok(app) = app_arc.lock() {
@@ -744,12 +1388,45 @@ fn handle_action_inner(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &s
     if action == "manage" {
         let _labels = pages::manage::management_tabs(window.get_indonesian());
         let _site_validation = pages::manage::validate_account_site("", &[]);
+        if let Ok(mut app) = app_arc.lock() {
+            if let Some(store) = app.store.clone() {
+                pages::manage::refresh_accounts(&mut app.manage, &store);
+                pages::manage::refresh_schedules(&mut app.manage, &store);
+                pages::manage::refresh_library(&mut app.manage, &store);
+                pages::manage::refresh_history(&mut app.manage, &store);
+            }
+            push_manage(window, &mut app);
+        }
         window.set_show_manage(true);
         return;
     }
+    if action.starts_with("manage-") {
+        handle_manage_action(window, app_arc, action);
+        return;
+    }
     if action == "link-builder" {
-        let _initial_validation = pages::link_builder::build_link("", "url", "");
+        if let Ok(mut app) = app_arc.lock() {
+            push_link_builder(window, &mut app);
+        }
         window.set_show_link_builder(true);
+        return;
+    }
+    if action.starts_with("link-") {
+        handle_link_builder_action(window, app_arc, action);
+        return;
+    }
+    // Download Composer (ADD DOWNLOADS) and Config Builder (dashboard
+    // CONFIG) share one dialog; CONFIG opens it in config-only mode.
+    if action == "composer" {
+        pages::composer::open_composer(window, app_arc, false);
+        return;
+    }
+    if action == "config" {
+        pages::composer::open_composer(window, app_arc, true);
+        return;
+    }
+    if action.starts_with("composer-") {
+        pages::composer::handle_composer_action(window, app_arc, action);
         return;
     }
     if action == "focus-editor" {
@@ -1169,6 +1846,115 @@ fn run_gui() -> Result<(), slint::PlatformError> {
                 return;
             }
             pages::transfers::select_row(&app_cb, visible_index);
+        });
+    }
+    {
+        let app_cb = Arc::clone(&app_arc);
+        let weak = window.as_weak();
+        window.on_composer_changed(move || {
+            // Recipe changes arrive through the composer-recipe action
+            // instead, so this callback only refreshes the preview.
+            if let Some(window) = weak.upgrade()
+                && let Ok(mut app) = app_cb.lock()
+            {
+                pages::composer::refresh_preview(&window, &mut app);
+            }
+        });
+    }
+    {
+        let app_cb = Arc::clone(&app_arc);
+        let weak = window.as_weak();
+        window.on_composer_site_toggled(move |key, checked| {
+            if let Some(window) = weak.upgrade() {
+                pages::composer::on_site_toggled(&window, &app_cb, &key, checked);
+            }
+        });
+    }
+    {
+        let app_cb = Arc::clone(&app_arc);
+        let weak = window.as_weak();
+        window.on_composer_studio_changed(move |site| {
+            if let Some(window) = weak.upgrade() {
+                pages::composer::on_studio_changed(&window, &app_cb, &site);
+            }
+        });
+    }
+    {
+        let app_cb = Arc::clone(&app_arc);
+        let weak = window.as_weak();
+        window.on_link_site_selected(move |value| {
+            if let Some(window) = weak.upgrade() {
+                window.set_link_site_value(value.clone());
+                if let Ok(mut app) = app_cb.lock() {
+                    pull_link_builder(&window, &mut app);
+                    app.link_builder.mode_key.clear();
+                    app.link_builder.fields = Default::default();
+                    app.link_builder.batch_text.clear();
+                    app.link_builder.batch = false;
+                    push_link_builder(&window, &mut app);
+                }
+            }
+        });
+    }
+    {
+        let app_cb = Arc::clone(&app_arc);
+        let weak = window.as_weak();
+        window.on_link_mode_selected(move |value| {
+            if let Some(window) = weak.upgrade() {
+                window.set_link_mode_value(value.clone());
+                if let Ok(mut app) = app_cb.lock() {
+                    pull_link_builder(&window, &mut app);
+                    push_link_builder(&window, &mut app);
+                }
+            }
+        });
+    }
+    {
+        let app_cb = Arc::clone(&app_arc);
+        let weak = window.as_weak();
+        window.on_link_form_changed(move || {
+            if let Some(window) = weak.upgrade() {
+                if let Ok(mut app) = app_cb.lock() {
+                    pull_link_builder(&window, &mut app);
+                    push_link_builder(&window, &mut app);
+                }
+            }
+        });
+    }
+    {
+        let app_cb = Arc::clone(&app_arc);
+        let weak = window.as_weak();
+        window.on_manage_account_select(move |index| {
+            if let Some(window) = weak.upgrade() {
+                if let Ok(mut app) = app_cb.lock() {
+                    pages::manage::select_account(&mut app.manage, index);
+                    push_manage(&window, &mut app);
+                }
+            }
+        });
+    }
+    {
+        let app_cb = Arc::clone(&app_arc);
+        let weak = window.as_weak();
+        window.on_manage_schedule_select(move |index| {
+            if let Some(window) = weak.upgrade() {
+                if let Ok(mut app) = app_cb.lock() {
+                    pages::manage::select_schedule(&mut app.manage, index);
+                    push_manage(&window, &mut app);
+                }
+            }
+        });
+    }
+    {
+        let app_cb = Arc::clone(&app_arc);
+        let weak = window.as_weak();
+        window.on_manage_library_select(move |index| {
+            if let Some(window) = weak.upgrade() {
+                if let Ok(mut app) = app_cb.lock() {
+                    app.manage.selected_library = index;
+                    push_manage(&window, &mut app);
+                }
+            }
         });
     }
 

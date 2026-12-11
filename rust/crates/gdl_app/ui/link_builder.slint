@@ -4,8 +4,37 @@ import { LineEdit, ComboBox, CheckBox, TextEdit } from "std-widgets.slint";
 
 export component LinkBuilderDialog inherits Rectangle {
     in property <bool> indonesian: false;
+    in-out property <[string]> site-model: ["Detect website from URL"];
+    in-out property <string> site-value: "Detect website from URL";
+    in-out property <[string]> mode-model: ["Paste a complete link"];
+    in-out property <string> mode-value: "Paste a complete link";
+    in-out property <string> field1-label: "Complete URL";
+    in-out property <string> field2-label: "";
+    in-out property <string> field3-label: "";
+    in-out property <string> field1-placeholder: "Example: https://site.example/user/name";
+    in-out property <string> field2-placeholder: "";
+    in-out property <string> field3-placeholder: "";
+    in-out property <bool> field2-visible: false;
+    in-out property <bool> field3-visible: false;
+    in-out property <string> field1-text: "";
+    in-out property <string> field2-text: "";
+    in-out property <string> field3-text: "";
+    in-out property <bool> batch-mode: false;
+    in-out property <string> batch-text: "";
+    in-out property <string> batch-placeholder: "One username, ID, search query, or complete URL per line";
+    in-out property <string> preview-text: "";
+    in-out property <string> note-text: "";
+    in-out property <string> help-text: "";
+    in-out property <string> detected-site-text: "";
+    in-out property <bool> can-add: false;
+    in-out property <bool> can-copy: false;
+    in-out property <bool> can-export: false;
+    in-out property <bool> can-configure: false;
     callback ui-action(string);
     callback closed();
+    callback site-selected(string);
+    callback mode-selected(string);
+    callback form-changed();
     background: #00000099;
     Rectangle {
         x: parent.width * 0.07; y: parent.height * 0.07; width: parent.width * 0.86; height: parent.height * 0.86;
@@ -14,16 +43,87 @@ export component LinkBuilderDialog inherits Rectangle {
             padding: 18px; spacing: 8px;
             Text { text: root.indonesian ? "Pembuat Tautan — pilih situs dan konten yang diunduh" : "Link Builder — choose a website and what to download"; color: Theme.section-fg; font-size: 18px; font-weight: 800; }
             SubtleText { text: root.indonesian ? "Sudah punya tautan? Pakai Tempel tautan lengkap. Untuk membuatnya, pilih situs dan jenis konten, lalu isi pengguna atau ID. Isian tetap tersimpan saat berganti pilihan." : "Already have a link? Use Paste complete links. To build one, choose a website and content type, then fill in the username or ID. Your entries are kept when switching choices."; }
-            HorizontalLayout { spacing: 8px; ComboBox { model: ["Detect website from URL", "bluesky", "deviantart", "flickr", "instagram", "pixiv", "reddit", "twitter"]; } ComboBox { model: ["Profile", "Posts", "Search", "URL"]; } }
-            HorizontalLayout { spacing: 8px; LineEdit { placeholder-text: "Username or ID"; } LineEdit { placeholder-text: "Detail"; } LineEdit { placeholder-text: "Post ID"; } }
-            HorizontalLayout { spacing: 6px; GdlButton { text: root.indonesian ? "Isi contoh" : "Fill an example"; } GdlButton { text: root.indonesian ? "Tempel tautan lengkap" : "Paste complete links"; } GdlButton { text: root.indonesian ? "Impor tautan TXT…" : "Import links TXT…"; } GdlButton { text: root.indonesian ? "Kosongkan formulir ini" : "Clear this form"; } }
-            CheckBox { text: root.indonesian ? "Beberapa target (satu per baris)" : "Several targets (one per line)"; }
-            TextEdit { placeholder-text: "One username, ID, search query, or complete URL per line"; height: 70px; }
-            SubtleText { text: "For several targets, use one row per link. Separate multiple fields with | in the same order as the form. A wrong row blocks the whole batch."; }
-            TextEdit { read-only: true; height: 70px; }
-            HorizontalLayout { spacing: 8px; GdlButton { text: "Copy links"; } GdlButton { text: "Export links TXT…"; } GdlButton { text: "Keep these links to prepare more"; } }
-            SubtleText { text: "Ready? Click Add to Queue below to include the current link. Start Download in the main window when the queue is ready."; }
-            HorizontalLayout { GdlButton { text: "Open saved config for this website…"; } Rectangle { horizontal-stretch: 1; } GdlButton { text: root.indonesian ? "Tutup" : "Close"; clicked => { root.closed(); } } }
+            HorizontalLayout {
+                spacing: 8px;
+                ComboBox {
+                    model: root.site-model;
+                    current-value <=> root.site-value;
+                    selected(value) => { root.site-selected(value); }
+                }
+                ComboBox {
+                    model: root.mode-model;
+                    current-value <=> root.mode-value;
+                    selected(value) => { root.mode-selected(value); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout {
+                    horizontal-stretch: 1; spacing: 2px;
+                    Text { text: root.field1-label; color: Theme.label-fg; font-size: Theme.font-size-eyebrow; }
+                    LineEdit {
+                        placeholder-text: root.field1-placeholder;
+                        text <=> root.field1-text;
+                        enabled: !root.batch-mode;
+                        edited(_) => { root.form-changed(); }
+                    }
+                }
+                if root.field2-visible : VerticalLayout {
+                    horizontal-stretch: 1; spacing: 2px;
+                    Text { text: root.field2-label; color: Theme.label-fg; font-size: Theme.font-size-eyebrow; }
+                    LineEdit {
+                        placeholder-text: root.field2-placeholder;
+                        text <=> root.field2-text;
+                        enabled: !root.batch-mode;
+                        edited(_) => { root.form-changed(); }
+                    }
+                }
+                if root.field3-visible : VerticalLayout {
+                    horizontal-stretch: 1; spacing: 2px;
+                    Text { text: root.field3-label; color: Theme.label-fg; font-size: Theme.font-size-eyebrow; }
+                    LineEdit {
+                        placeholder-text: root.field3-placeholder;
+                        text <=> root.field3-text;
+                        enabled: !root.batch-mode;
+                        edited(_) => { root.form-changed(); }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                GdlButton { text: root.indonesian ? "Isi contoh" : "Fill an example"; clicked => { root.ui-action("link-example"); } }
+                GdlButton { text: root.indonesian ? "Tempel tautan lengkap" : "Paste complete links"; clicked => { root.ui-action("link-paste"); } }
+                GdlButton { text: root.indonesian ? "Impor tautan TXT..." : "Import links TXT..."; clicked => { root.ui-action("link-import"); } }
+                GdlButton { text: root.indonesian ? "Kosongkan formulir ini" : "Clear this form"; clicked => { root.ui-action("link-clear"); } }
+            }
+            CheckBox {
+                text: root.indonesian ? "Beberapa target (satu per baris)" : "Several targets (one per line)";
+                checked <=> root.batch-mode;
+                toggled => { root.form-changed(); }
+            }
+            if root.batch-mode : TextEdit {
+                text <=> root.batch-text;
+                placeholder-text: root.batch-placeholder;
+                height: 78px;
+                edited(_) => { root.form-changed(); }
+            }
+            SubtleText { text: root.help-text; }
+            SubtleText { text: root.note-text; }
+            TextEdit { text: root.preview-text; read-only: true; height: 78px; }
+            HorizontalLayout {
+                spacing: 8px;
+                GdlButton { text: root.indonesian ? "Salin tautan" : "Copy links"; clicked => { root.ui-action("link-copy"); } }
+                GdlButton { text: root.indonesian ? "Ekspor tautan TXT..." : "Export links TXT..."; clicked => { root.ui-action("link-export"); } }
+                GdlButton { text: root.indonesian ? "Simpan tautan ini untuk menyiapkan lainnya" : "Keep these links to prepare more"; clicked => { root.ui-action("link-add"); } }
+            }
+            SubtleText { text: root.indonesian ? "Sudah siap? Klik Tambah ke Antrean di bawah untuk menyertakan tautan saat ini. Untuk mengumpulkan beberapa tautan berbeda, pakai Simpan tautan ini lalu ubah formulir. Mulai Download di halaman utama ketika antrean siap." : "Ready? Click Add to Queue below to include the current link. To collect several different links first, use Keep these links and change the form. Start Download in the main window when the queue is ready."; }
+            HorizontalLayout {
+                spacing: 8px;
+                if root.detected-site-text != "" : Text { text: (root.indonesian ? "Situs terdeteksi: " : "Detected site: ") + root.detected-site-text; color: Theme.label-fg; vertical-alignment: center; }
+                GdlButton { text: root.indonesian ? "Buka config tersimpan untuk situs ini..." : "Open saved config for this website..."; clicked => { root.ui-action("link-configure"); } }
+                Rectangle { horizontal-stretch: 1; }
+                GdlButton { text: root.indonesian ? "Tutup" : "Close"; clicked => { root.closed(); } }
+            }
         }
     }
 }

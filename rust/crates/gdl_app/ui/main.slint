@@ -11,9 +11,10 @@ import { HeaderBar, LeftRail, DashboardView, StatusBar } from "dashboard.slint";
 import { FeatureHubDialog, HelpCenterDialog, MessageDialog, ConfirmDialog } from "dialogs.slint";
 import { ManageDialog } from "manage.slint";
 import { LinkBuilderDialog } from "link_builder.slint";
+import { ComposerDialog, ComposerProps, ComposerSiteRow, ComposerStudioRow } from "composer.slint";
 import { VerticalBox, HorizontalBox } from "std-widgets.slint";
 
-export { Theme, QueueRow, WorkerRowData, HistoryRow }
+export { Theme, QueueRow, WorkerRowData, HistoryRow, ComposerSiteRow, ComposerStudioRow, ComposerProps }
 
 export component AppWindow inherits Window {
     title: "GdlScrape " + root.version-text;
@@ -33,6 +34,8 @@ export component AppWindow inherits Window {
     in-out property <bool> show-help-center: false;
     in-out property <bool> show-manage: false;
     in-out property <bool> show-link-builder: false;
+    in-out property <bool> show-composer: false;
+    in-out property <bool> composer-config-only: false;
     in-out property <bool> show-message: false;
     in-out property <bool> show-queue-menu: false;
     in-out property <bool> compact-mode: false;
@@ -86,6 +89,67 @@ export component AppWindow inherits Window {
     in-out property <string> pause-text: "Pause";
     in-out property <bool> audit-on: false;
 
+    in-out property <[string]> link-site-model: ["Detect website from URL"];
+    in-out property <string> link-site-value: "Detect website from URL";
+    in-out property <[string]> link-mode-model: ["Paste a complete link"];
+    in-out property <string> link-mode-value: "Paste a complete link";
+    in-out property <string> link-field1-label: "Complete URL";
+    in-out property <string> link-field2-label: "";
+    in-out property <string> link-field3-label: "";
+    in-out property <string> link-field1-placeholder: "Example: https://site.example/user/name";
+    in-out property <string> link-field2-placeholder: "";
+    in-out property <string> link-field3-placeholder: "";
+    in-out property <bool> link-field2-visible: false;
+    in-out property <bool> link-field3-visible: false;
+    in-out property <string> link-field1-text: "";
+    in-out property <string> link-field2-text: "";
+    in-out property <string> link-field3-text: "";
+    in-out property <bool> link-batch-mode: false;
+    in-out property <string> link-batch-text: "";
+    in-out property <string> link-batch-placeholder: "One username, ID, search query, or complete URL per line";
+    in-out property <string> link-preview-text: "";
+    in-out property <string> link-note-text: "";
+    in-out property <string> link-help-text: "";
+    in-out property <string> link-detected-site-text: "";
+    in-out property <bool> link-can-add: false;
+    in-out property <bool> link-can-copy: false;
+    in-out property <bool> link-can-export: false;
+    in-out property <bool> link-can-configure: false;
+
+    in-out property <int> manage-active-tab: 0;
+    in-out property <[string]> manage-account-rows: [];
+    in-out property <int> manage-selected-account: -1;
+    in-out property <string> manage-account-name: "";
+    in-out property <string> manage-account-site: "pixiv";
+    in-out property <[string]> manage-account-site-model: ["pixiv"];
+    in-out property <string> manage-account-auth: "Browser cookies";
+    in-out property <string> manage-account-username: "";
+    in-out property <string> manage-account-password: "";
+    in-out property <string> manage-account-browser: "chrome";
+    in-out property <string> manage-account-browser-profile: "";
+    in-out property <string> manage-account-cookie-file: "";
+    in-out property <string> manage-account-secret-key: "api-key";
+    in-out property <string> manage-account-oauth-instance: "";
+    in-out property <string> manage-account-cache-path: "";
+    in-out property <string> manage-account-status: "";
+    in-out property <[string]> manage-schedule-rows: [];
+    in-out property <int> manage-selected-schedule: -1;
+    in-out property <string> manage-schedule-name: "Daily archive check";
+    in-out property <string> manage-schedule-command: "";
+    in-out property <string> manage-schedule-mode: "interval";
+    in-out property <int> manage-schedule-interval: 60;
+    in-out property <string> manage-schedule-daily: "09:00";
+    in-out property <string> manage-schedule-weekly: "mon";
+    in-out property <string> manage-schedule-weekly-time: "09:00";
+    in-out property <bool> manage-schedule-enabled: true;
+    in-out property <string> manage-schedule-status: "";
+    in-out property <[string]> manage-library-rows: [];
+    in-out property <int> manage-selected-library: -1;
+    in-out property <string> manage-library-search: "";
+    in-out property <string> manage-library-status: "";
+    in-out property <[string]> manage-history-rows: [];
+    in-out property <string> manage-history-status: "";
+
     callback ui-action(string);
     callback editor-edited(string);
     callback output-edited(string);
@@ -94,8 +158,17 @@ export component AppWindow inherits Window {
     callback spin-changed(string, int);
     callback toggle-changed(string, bool);
     callback row-selected(int);
+    callback composer-changed();
+    callback composer-site-toggled(string, bool);
+    callback composer-studio-changed(string);
     callback confirm-confirmed();
     callback confirm-cancelled();
+    callback link-site-selected(string);
+    callback link-mode-selected(string);
+    callback link-form-changed();
+    callback manage-account-select(int);
+    callback manage-schedule-select(int);
+    callback manage-library-select(int);
 
     VerticalBox {
         spacing: 0px;
@@ -213,15 +286,91 @@ export component AppWindow inherits Window {
         width: root.width;
         height: root.height;
         indonesian: root.indonesian;
+        active-tab <=> root.manage-active-tab;
+        account-rows: root.manage-account-rows;
+        selected-account <=> root.manage-selected-account;
+        account-name <=> root.manage-account-name;
+        account-site <=> root.manage-account-site;
+        account-site-model: root.manage-account-site-model;
+        account-auth <=> root.manage-account-auth;
+        account-username <=> root.manage-account-username;
+        account-password <=> root.manage-account-password;
+        account-browser <=> root.manage-account-browser;
+        account-browser-profile <=> root.manage-account-browser-profile;
+        account-cookie-file <=> root.manage-account-cookie-file;
+        account-secret-key <=> root.manage-account-secret-key;
+        account-oauth-instance <=> root.manage-account-oauth-instance;
+        account-cache-path <=> root.manage-account-cache-path;
+        account-status: root.manage-account-status;
+        schedule-rows: root.manage-schedule-rows;
+        selected-schedule <=> root.manage-selected-schedule;
+        schedule-name <=> root.manage-schedule-name;
+        schedule-command <=> root.manage-schedule-command;
+        schedule-mode <=> root.manage-schedule-mode;
+        schedule-interval <=> root.manage-schedule-interval;
+        schedule-daily <=> root.manage-schedule-daily;
+        schedule-weekly <=> root.manage-schedule-weekly;
+        schedule-weekly-time <=> root.manage-schedule-weekly-time;
+        schedule-enabled <=> root.manage-schedule-enabled;
+        schedule-status: root.manage-schedule-status;
+        library-rows: root.manage-library-rows;
+        selected-library <=> root.manage-selected-library;
+        library-search <=> root.manage-library-search;
+        library-status: root.manage-library-status;
+        history-rows: root.manage-history-rows;
+        history-status: root.manage-history-status;
         ui-action(a) => { root.ui-action(a); }
+        account-select(i) => { root.manage-account-select(i); }
+        schedule-select(i) => { root.manage-schedule-select(i); }
+        library-select(i) => { root.manage-library-select(i); }
         closed => { root.show-manage = false; }
     }
     if root.show-link-builder : LinkBuilderDialog {
         width: root.width;
         height: root.height;
         indonesian: root.indonesian;
+        site-model: root.link-site-model;
+        site-value <=> root.link-site-value;
+        mode-model: root.link-mode-model;
+        mode-value <=> root.link-mode-value;
+        field1-label: root.link-field1-label;
+        field2-label: root.link-field2-label;
+        field3-label: root.link-field3-label;
+        field1-placeholder: root.link-field1-placeholder;
+        field2-placeholder: root.link-field2-placeholder;
+        field3-placeholder: root.link-field3-placeholder;
+        field2-visible: root.link-field2-visible;
+        field3-visible: root.link-field3-visible;
+        field1-text <=> root.link-field1-text;
+        field2-text <=> root.link-field2-text;
+        field3-text <=> root.link-field3-text;
+        batch-mode <=> root.link-batch-mode;
+        batch-text <=> root.link-batch-text;
+        batch-placeholder: root.link-batch-placeholder;
+        preview-text: root.link-preview-text;
+        note-text: root.link-note-text;
+        help-text: root.link-help-text;
+        detected-site-text: root.link-detected-site-text;
+        can-add: root.link-can-add;
+        can-copy: root.link-can-copy;
+        can-export: root.link-can-export;
+        can-configure: root.link-can-configure;
         ui-action(a) => { root.ui-action(a); }
+        site-selected(v) => { root.link-site-selected(v); }
+        mode-selected(v) => { root.link-mode-selected(v); }
+        form-changed() => { root.link-form-changed(); }
         closed => { root.show-link-builder = false; }
+    }
+    if root.show-composer : ComposerDialog {
+        width: root.width;
+        height: root.height;
+        indonesian: root.indonesian;
+        config-only: root.composer-config-only;
+        field-changed => { root.composer-changed(); }
+        ui-action(a) => { root.ui-action(a); }
+        site-toggled(key, checked) => { root.composer-site-toggled(key, checked); }
+        studio-changed(site) => { root.composer-studio-changed(site); }
+        closed => { root.show-composer = false; }
     }
     if root.show-message : MessageDialog {
         width: root.width;

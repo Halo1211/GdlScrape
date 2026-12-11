@@ -1,6 +1,131 @@
 //! GUI-facing management helpers; persistence and policy live in `gdl_manage`
 //! and `gdl_store`, with blocking operations kept out of Slint callbacks.
 
+use gdl_manage::accounts::{
+    self, AccountEditorState, ActivateProfileOutcome, DeleteProfileOutcome, ForgetSecretOutcome,
+    ProfileForm, SaveProfileOutcome,
+};
+use gdl_store::FeatureStore;
+use serde_json::{Map, Value};
+
+fn now_seconds() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64()
+}
+
+fn next_run_for(state: &ManageState) -> f64 {
+    let now = now_seconds();
+    match state.schedule_mode.as_str() {
+        "daily" => {
+            let (h, m) = parse_hhmm(&state.schedule_daily).unwrap_or((9, 0));
+            // simple: schedule for today at h:m, if passed then +24h
+            let day = (now / 86400.0).floor() * 86400.0;
+            let mut candidate = day + (h as f64) * 3600.0 + (m as f64) * 60.0;
+            if candidate <= now {
+                candidate += 86400.0;
+            }
+            candidate
+        }
+        "weekly" => {
+            // simple: next occurrence in 7 days window
+            let (h, m) = parse_hhmm(&state.schedule_weekly_time).unwrap_or((9, 0));
+            let days = parse_weekdays(&state.schedule_weekly);
+            let day_base = (now / 86400.0).floor() as i64;
+            for offset in 0..8 {
+                let day = day_base + offset;
+                // 1970-01-01 was Thursday (4) in Python/chrono weekday mapping? Use chrono-like: Mon=0..Sun=6; epoch day 0 was Thursday.
+                let weekday = ((day + 3).rem_euclid(7)) as u8; // 0=Mon..6=Sun
+                if days.contains(&weekday) {
+                    let candidate =
+                        (day as f64) * 86400.0 + (h as f64) * 3600.0 + (m as f64) * 60.0;
+                    if candidate > now {
+                        return candidate;
+                    }
+                }
+            }
+            now + 86400.0
+        }
+        _ => now + (state.schedule_interval.max(1) as f64) * 60.0,
+    }
+}
+
+fn parse_hhmm(value: &str) -> Option<(u32, u32)> {
+    let (h, m) = value.trim().split_once(':')?;
+    let h = h.parse().ok()?;
+    let m = m.parse().ok()?;
+    if h < 24 && m < 60 { Some((h, m)) } else { None }
+}
+
+fn parse_weekdays(value: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    for part in value.split(',') {
+        let p = part.trim().to_lowercase();
+        let day = match p.as_str() {
+            "mon" | "monday" | "1" => Some(0),
+            "tue" | "tuesday" | "2" => Some(1),
+            "wed" | "wednesday" | "3" => Some(2),
+            "thu" | "thursday" | "4" => Some(3),
+            "fri" | "friday" | "5" => Some(4),
+            "sat" | "saturday" | "6" => Some(5),
+            "sun" | "sunday" | "0" | "7" => Some(6),
+            _ => None,
+        };
+        if let Some(d) = day {
+            if !out.contains(&d) {
+                out.push(d);
+            }
+        }
+    }
+    if out.is_empty() {
+        out.push(0);
+    }
+    out
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ManageState {
+    pub active_tab: i32,
+    pub accounts: Vec<Value>,
+    pub selected_account: i32,
+    pub account_editor: AccountEditorState,
+    pub account_form: ProfileForm,
+    pub account_status: String,
+    pub schedules: Vec<Value>,
+    pub selected_schedule: i32,
+    pub schedule_name: String,
+    pub schedule_command: String,
+    pub schedule_mode: String,
+    pub schedule_interval: i32,
+    pub schedule_daily: String,
+    pub schedule_weekly: String,
+    pub schedule_weekly_time: String,
+    pub schedule_enabled: bool,
+    pub schedule_status: String,
+    pub library: Vec<Value>,
+    pub selected_library: i32,
+    pub library_search: String,
+    pub library_status: String,
+    pub history: Vec<Value>,
+    pub history_status: String,
+}
+
+impl ManageState {
+    pub fn new() -> Self {
+        Self {
+            schedule_name: "Daily archive check".to_owned(),
+            schedule_mode: "interval".to_owned(),
+            schedule_interval: 60,
+            schedule_daily: "09:00".to_owned(),
+            schedule_weekly: "mon".to_owned(),
+            schedule_weekly_time: "09:00".to_owned(),
+            schedule_enabled: true,
+            ..Self::default()
+        }
+    }
+}
+
 /// Account and schedule table headings, kept in the same order as Python.
 pub fn management_tabs(indonesian: bool) -> [&'static str; 5] {
     if indonesian {
@@ -27,9 +152,625 @@ pub fn validate_account_site(site: &str, catalog: &[String]) -> String {
     gdl_manage::account_site_error(site, catalog)
 }
 
+pub fn account_site_model() -> Vec<String> {
+    let mut sites = gdl_manage::installed_extractor_categories(None);
+    sites.sort();
+    sites.dedup();
+    if !sites.iter().any(|s| s == "pixiv") {
+        sites.insert(0, "pixiv".to_owned());
+    }
+    sites
+}
+
+pub fn auth_label_to_kind(label: &str) -> String {
+    match label {
+        "cookies.txt" => "cookies_file",
+        "Username + password" => "username_password",
+        "API key / token" => "api_key",
+        "OAuth" => "oauth",
+        _ => "browser",
+    }
+    .to_owned()
+}
+
+pub fn auth_kind_to_label(kind: &str) -> String {
+    match kind {
+        "cookies_file" => "cookies.txt",
+        "username_password" => "Username + password",
+        "api_key" => "API key / token",
+        "oauth" => "OAuth",
+        _ => "Browser cookies",
+    }
+    .to_owned()
+}
+
+pub fn refresh_accounts(state: &mut ManageState, store: &FeatureStore) {
+    state.accounts = store.list_accounts().unwrap_or_default();
+    if state.selected_account < 0 || state.selected_account as usize >= state.accounts.len() {
+        state.selected_account = -1;
+    }
+}
+
+pub fn account_rows(state: &ManageState, active_id: Option<i64>) -> Vec<String> {
+    state
+        .accounts
+        .iter()
+        .map(|row| {
+            let r = accounts::account_row(row, active_id);
+            let active = if r.active { " [active]" } else { "" };
+            format!(
+                "#{}{}  {}  {}  {}  {}",
+                r.id, active, r.name, r.site, r.method, r.detail
+            )
+        })
+        .collect()
+}
+
+pub fn select_account(state: &mut ManageState, index: i32) {
+    state.selected_account = index;
+    let Some(record) = state.accounts.get(index as usize).cloned() else {
+        return;
+    };
+    accounts::load_profile(&record, &mut state.account_editor, &mut state.account_form);
+}
+
+pub fn new_account(state: &mut ManageState) {
+    state.selected_account = -1;
+    state.account_editor = AccountEditorState::default();
+    state.account_form = ProfileForm::default();
+    state.account_form.site = "pixiv".to_owned();
+    state.account_form.browser = "chrome".to_owned();
+    state.account_status = String::new();
+}
+
+pub fn pull_account_form(
+    state: &mut ManageState,
+    name: &str,
+    site: &str,
+    auth: &str,
+    username: &str,
+    password: &str,
+    browser: &str,
+    browser_profile: &str,
+    cookie_file: &str,
+    secret_key: &str,
+    oauth_instance: &str,
+    cache_path: &str,
+) {
+    state.account_form.name = name.to_owned();
+    state.account_form.site = site.trim().to_lowercase();
+    state.account_form.auth_kind = auth_label_to_kind(auth);
+    state.account_form.username = username.to_owned();
+    state.account_form.api_username = username.to_owned();
+    state.account_form.password = password.to_owned();
+    state.account_form.api_secret = password.to_owned();
+    state.account_form.browser = browser.to_owned();
+    state.account_form.browser_profile = browser_profile.to_owned();
+    state.account_form.cookie_file = cookie_file.to_owned();
+    state.account_form.secret_key = secret_key.to_owned();
+    state.account_form.oauth_instance = oauth_instance.to_owned();
+    state.account_form.cache_file = cache_path.to_owned();
+}
+
+pub fn save_account(state: &mut ManageState, store: &FeatureStore, vault: &gdl_store::SecretVault) {
+    let catalog = account_site_model();
+    let cache_dir = gdl_manage::paths::account_cache_dir()
+        .unwrap_or_else(|_| std::env::temp_dir().join("gdl_accounts"));
+    let mut confirm = |_title: &str, _msg: &str| true;
+    match accounts::save_profile(
+        store,
+        vault,
+        &mut state.account_editor,
+        &mut state.account_form,
+        &catalog,
+        &cache_dir,
+        &mut confirm,
+    ) {
+        SaveProfileOutcome::Saved {
+            account_id,
+            profile_name,
+            warnings,
+            ..
+        } => {
+            state.account_status = format!("Saved profile #{account_id}: {profile_name}");
+            if let Some(w) = warnings.first() {
+                state.account_status.push_str(&format!(" ({})", w.message));
+            }
+            state.account_form.password.clear();
+            state.account_form.api_secret.clear();
+            refresh_accounts(state, store);
+            if let Some(pos) = state
+                .accounts
+                .iter()
+                .position(|r| r.get("id").and_then(Value::as_i64) == Some(account_id))
+            {
+                state.selected_account = pos as i32;
+            }
+        }
+        SaveProfileOutcome::Rejected(msg) => {
+            state.account_status = format!("{}: {}", msg.title, msg.message);
+        }
+        SaveProfileOutcome::Cancelled => {
+            state.account_status = "Cancelled.".to_owned();
+        }
+    }
+}
+
+pub fn activate_account(
+    state: &mut ManageState,
+    store: &FeatureStore,
+    vault: &gdl_store::SecretVault,
+) -> Option<i64> {
+    match accounts::activate_profile(store, vault, &state.account_editor) {
+        ActivateProfileOutcome::Activated { account_id } => {
+            state.account_status = format!("Active profile: #{account_id}");
+            Some(account_id)
+        }
+        ActivateProfileOutcome::Warning(msg) => {
+            state.account_status = format!("{}: {}", msg.title, msg.message);
+            None
+        }
+        ActivateProfileOutcome::Ignored => {
+            state.account_status = "No account selected.".to_owned();
+            None
+        }
+    }
+}
+
+pub fn forget_account_secret(
+    state: &mut ManageState,
+    store: &FeatureStore,
+    vault: &gdl_store::SecretVault,
+) {
+    let mut confirm = |_title: &str, _msg: &str| true;
+    match accounts::forget_secret(
+        store,
+        vault,
+        &mut state.account_editor,
+        &mut state.account_form,
+        &mut confirm,
+    ) {
+        ForgetSecretOutcome::Removed => {
+            state.account_status = "Stored password/token was removed.".to_owned()
+        }
+        ForgetSecretOutcome::Information(msg) | ForgetSecretOutcome::Warning(msg) => {
+            state.account_status = format!("{}: {}", msg.title, msg.message)
+        }
+        ForgetSecretOutcome::Ignored => state.account_status = "Cancelled.".to_owned(),
+    }
+}
+
+pub fn delete_account(
+    state: &mut ManageState,
+    store: &FeatureStore,
+    vault: &gdl_store::SecretVault,
+    active_id: &mut Option<i64>,
+) {
+    let mut confirm = |_title: &str, _msg: &str| true;
+    let cache_dir = gdl_manage::paths::account_cache_dir()
+        .unwrap_or_else(|_| std::env::temp_dir().join("gdl_accounts"));
+    match accounts::delete_profile(
+        store,
+        vault,
+        &mut state.account_editor,
+        &mut state.account_form,
+        active_id,
+        &cache_dir,
+        &mut confirm,
+    ) {
+        DeleteProfileOutcome::Deleted { warnings, .. } => {
+            state.account_status = "Profile deleted.".to_owned();
+            if let Some(w) = warnings.first() {
+                state.account_status.push_str(&format!(" {}", w.message));
+            }
+            refresh_accounts(state, store);
+            state.selected_account = -1;
+        }
+        DeleteProfileOutcome::Warning(msg) => {
+            state.account_status = format!("{}: {}", msg.title, msg.message)
+        }
+        DeleteProfileOutcome::Ignored => {
+            state.account_status = "No profile selected / cancelled.".to_owned()
+        }
+    }
+}
+
+pub fn refresh_schedules(state: &mut ManageState, store: &FeatureStore) {
+    state.schedules = store.list_schedules().unwrap_or_default();
+    if state.selected_schedule < 0 || state.selected_schedule as usize >= state.schedules.len() {
+        state.selected_schedule = -1;
+    }
+}
+
+pub fn schedule_rows(state: &ManageState) -> Vec<String> {
+    state
+        .schedules
+        .iter()
+        .map(|row| {
+            let id = row.get("id").and_then(Value::as_i64).unwrap_or_default();
+            let enabled = row.get("enabled").and_then(Value::as_i64).unwrap_or(0) != 0;
+            let name = row.get("name").and_then(Value::as_str).unwrap_or("");
+            let mode = row
+                .get("schedule_mode")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let next = row
+                .get("next_run_at")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0);
+            let next_text = gdl_manage::format_schedule_timestamp(&Value::from(next));
+            format!(
+                "#{}  {}  {}  {}  next: {}",
+                id,
+                if enabled { "on" } else { "off" },
+                name,
+                mode,
+                next_text
+            )
+        })
+        .collect()
+}
+
+pub fn select_schedule(state: &mut ManageState, index: i32) {
+    state.selected_schedule = index;
+    let Some(row) = state.schedules.get(index as usize) else {
+        return;
+    };
+    state.schedule_name = row
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    state.schedule_command = row
+        .get("command_text")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    state.schedule_mode = row
+        .get("schedule_mode")
+        .and_then(Value::as_str)
+        .unwrap_or("interval")
+        .to_owned();
+    state.schedule_interval = row
+        .get("interval_minutes")
+        .and_then(Value::as_i64)
+        .unwrap_or(60) as i32;
+    state.schedule_daily = row
+        .get("daily_time")
+        .and_then(Value::as_str)
+        .unwrap_or("09:00")
+        .to_owned();
+    state.schedule_weekly = row
+        .get("weekly_days")
+        .and_then(Value::as_str)
+        .unwrap_or("mon")
+        .to_owned();
+    state.schedule_weekly_time = row
+        .get("weekly_time")
+        .and_then(Value::as_str)
+        .unwrap_or("09:00")
+        .to_owned();
+    state.schedule_enabled = row.get("enabled").and_then(Value::as_i64).unwrap_or(0) != 0;
+}
+
+pub fn new_schedule(state: &mut ManageState) {
+    state.selected_schedule = -1;
+    state.schedule_name = "Daily archive check".to_owned();
+    state.schedule_command.clear();
+    state.schedule_mode = "interval".to_owned();
+    state.schedule_interval = 60;
+    state.schedule_daily = "09:00".to_owned();
+    state.schedule_weekly = "mon".to_owned();
+    state.schedule_weekly_time = "09:00".to_owned();
+    state.schedule_enabled = true;
+    state.schedule_status = String::new();
+}
+
+pub fn save_schedule(state: &mut ManageState, store: &FeatureStore) {
+    let command = state.schedule_command.trim().to_owned();
+    if command.is_empty() {
+        state.schedule_status = "Schedule command is empty.".to_owned();
+        return;
+    }
+    let existing = state.selected_schedule_index_id();
+    let mut values = Map::new();
+    values.insert(
+        "name".to_owned(),
+        Value::String(if state.schedule_name.trim().is_empty() {
+            "Schedule".to_owned()
+        } else {
+            state.schedule_name.trim().to_owned()
+        }),
+    );
+    values.insert("command_text".to_owned(), Value::String(command));
+    values.insert(
+        "schedule_mode".to_owned(),
+        Value::String(state.schedule_mode.clone()),
+    );
+    values.insert(
+        "interval_minutes".to_owned(),
+        Value::from(state.schedule_interval.max(1)),
+    );
+    values.insert(
+        "daily_time".to_owned(),
+        Value::String(state.schedule_daily.clone()),
+    );
+    values.insert(
+        "weekly_days".to_owned(),
+        Value::String(state.schedule_weekly.clone()),
+    );
+    values.insert(
+        "weekly_time".to_owned(),
+        Value::String(state.schedule_weekly_time.clone()),
+    );
+    values.insert("enabled".to_owned(), Value::from(state.schedule_enabled));
+    // preserve account_profile_id if editing
+    if let Some(id) = existing {
+        if let Some(row) = state
+            .schedules
+            .iter()
+            .find(|r| r.get("id").and_then(Value::as_i64) == Some(id))
+        {
+            if let Some(v) = row.get("account_profile_id") {
+                values.insert("account_profile_id".to_owned(), v.clone());
+            }
+        }
+    }
+    // compute next_run_at
+    let next = next_run_for(state);
+    values.insert("next_run_at".to_owned(), Value::from(next));
+    match store.save_schedule(&Value::Object(values), existing) {
+        Ok(id) => {
+            state.schedule_status = format!("Saved schedule #{id}.");
+            refresh_schedules(state, store);
+            if let Some(pos) = state
+                .schedules
+                .iter()
+                .position(|r| r.get("id").and_then(Value::as_i64) == Some(id))
+            {
+                state.selected_schedule = pos as i32;
+            }
+        }
+        Err(err) => {
+            state.schedule_status = format!(
+                "Schedule save failed: {}",
+                gdl_core::redact_sensitive_text(&err.to_string())
+            )
+        }
+    }
+}
+
+impl ManageState {
+    pub fn selected_schedule_index_id(&self) -> Option<i64> {
+        self.schedules
+            .get(self.selected_schedule as usize)
+            .and_then(|r| r.get("id").and_then(Value::as_i64))
+    }
+    pub fn selected_library_id(&self) -> Option<i64> {
+        self.library
+            .get(self.selected_library as usize)
+            .and_then(|r| r.get("id").and_then(Value::as_i64))
+    }
+}
+
+pub fn toggle_schedule(state: &mut ManageState, store: &FeatureStore) {
+    let Some(id) = state.selected_schedule_index_id() else {
+        state.schedule_status = "No schedule selected.".to_owned();
+        return;
+    };
+    let Some(row) = state
+        .schedules
+        .iter()
+        .find(|r| r.get("id").and_then(Value::as_i64) == Some(id))
+    else {
+        return;
+    };
+    let enabled = row.get("enabled").and_then(Value::as_i64).unwrap_or(0) != 0;
+    match store.set_schedule_enabled(id, !enabled) {
+        Ok(()) => {
+            state.schedule_status = format!(
+                "Schedule #{id} {}.",
+                if enabled { "disabled" } else { "enabled" }
+            );
+            refresh_schedules(state, store);
+        }
+        Err(err) => {
+            state.schedule_status = format!(
+                "Schedule update failed: {}",
+                gdl_core::redact_sensitive_text(&err.to_string())
+            )
+        }
+    }
+}
+
+pub fn delete_schedule(state: &mut ManageState, store: &FeatureStore) {
+    let Some(id) = state.selected_schedule_index_id() else {
+        state.schedule_status = "No schedule selected.".to_owned();
+        return;
+    };
+    match store.delete_schedules(&[id]) {
+        Ok(()) => {
+            state.schedule_status = format!("Schedule #{id} deleted.");
+            state.selected_schedule = -1;
+            refresh_schedules(state, store);
+        }
+        Err(err) => {
+            state.schedule_status = format!(
+                "Schedule delete failed: {}",
+                gdl_core::redact_sensitive_text(&err.to_string())
+            )
+        }
+    }
+}
+
+pub fn advance_schedule(state: &mut ManageState, store: &FeatureStore) {
+    let Some(id) = state.selected_schedule_index_id() else {
+        state.schedule_status = "No schedule selected.".to_owned();
+        return;
+    };
+    let next = next_run_for(state);
+    match store.advance_schedule(id, next, Some(now_seconds())) {
+        Ok(()) => {
+            state.schedule_status = format!("Schedule #{id} advanced.");
+            refresh_schedules(state, store);
+        }
+        Err(err) => {
+            state.schedule_status = format!(
+                "Schedule advance failed: {}",
+                gdl_core::redact_sensitive_text(&err.to_string())
+            )
+        }
+    }
+}
+
+pub fn defer_schedule(state: &mut ManageState, store: &FeatureStore) {
+    let Some(id) = state.selected_schedule_index_id() else {
+        state.schedule_status = "No schedule selected.".to_owned();
+        return;
+    };
+    let next = now_seconds() + 5.0 * 60.0;
+    match store.defer_schedule(id, next) {
+        Ok(()) => {
+            state.schedule_status = format!("Schedule #{id} deferred by 5 minutes.");
+            refresh_schedules(state, store);
+        }
+        Err(err) => {
+            state.schedule_status = format!(
+                "Schedule defer failed: {}",
+                gdl_core::redact_sensitive_text(&err.to_string())
+            )
+        }
+    }
+}
+
+pub fn refresh_library(state: &mut ManageState, store: &FeatureStore) {
+    state.library = store
+        .list_library(&state.library_search)
+        .unwrap_or_default();
+    if state.selected_library < 0 || state.selected_library as usize >= state.library.len() {
+        state.selected_library = -1;
+    }
+}
+
+pub fn library_rows(state: &ManageState) -> Vec<String> {
+    state
+        .library
+        .iter()
+        .map(|row| {
+            let id = row.get("id").and_then(Value::as_i64).unwrap_or_default();
+            let url = row.get("url").and_then(Value::as_str).unwrap_or("");
+            let tag = row.get("tag").and_then(Value::as_str).unwrap_or("");
+            let status = row.get("last_status").and_then(Value::as_str).unwrap_or("");
+            format!("#{id}  [{status}]  {tag}  {url}")
+        })
+        .collect()
+}
+
+pub fn add_library_from_queue(
+    state: &mut ManageState,
+    store: &FeatureStore,
+    jobs: &[gdl_core::DownloadJob],
+) {
+    let import = gdl_manage::library_entries_from_jobs(jobs, None);
+    match store.add_library_entries(&import.entries) {
+        Ok(ids) => {
+            state.library_status = format!("Added {} library entr(y/ies).", ids.len());
+            refresh_library(state, store);
+        }
+        Err(err) => {
+            state.library_status = format!(
+                "Library add failed: {}",
+                gdl_core::redact_sensitive_text(&err.to_string())
+            )
+        }
+    }
+}
+
+pub fn queue_selected_library(
+    state: &mut ManageState,
+    controller: &mut gdl_queue::QueueController,
+) -> usize {
+    let Some(row) = state.library.get(state.selected_library as usize) else {
+        state.library_status = "No library row selected.".to_owned();
+        return 0;
+    };
+    let url = row.get("url").and_then(Value::as_str).unwrap_or("").trim();
+    if url.is_empty() {
+        state.library_status = "Selected row has no URL.".to_owned();
+        return 0;
+    }
+    let before = controller.jobs.len();
+    controller.editor_text.push_str(
+        if controller.editor_text.ends_with('\n') || controller.editor_text.is_empty() {
+            ""
+        } else {
+            "\n"
+        },
+    );
+    controller.editor_text.push_str(url);
+    controller.editor_text.push('\n');
+    controller.rebuild_from_text();
+    let added = controller.jobs.len().saturating_sub(before);
+    state.library_status = format!("Queued {added} item(s) from library.");
+    added
+}
+
+pub fn delete_selected_library(state: &mut ManageState, store: &FeatureStore) {
+    let Some(id) = state.selected_library_id() else {
+        state.library_status = "No library row selected.".to_owned();
+        return;
+    };
+    match store.delete_library_entries(&[id]) {
+        Ok(()) => {
+            state.library_status = format!("Deleted library #{id}.");
+            state.selected_library = -1;
+            refresh_library(state, store);
+        }
+        Err(err) => {
+            state.library_status = format!(
+                "Library delete failed: {}",
+                gdl_core::redact_sensitive_text(&err.to_string())
+            )
+        }
+    }
+}
+
+pub fn refresh_history(state: &mut ManageState, store: &FeatureStore) {
+    state.history = store.list_history(200, "").unwrap_or_default();
+}
+
+pub fn history_rows(state: &ManageState) -> Vec<String> {
+    state
+        .history
+        .iter()
+        .map(|row| {
+            let time = row.get("time").and_then(Value::as_str).unwrap_or("");
+            let status = row.get("status").and_then(Value::as_str).unwrap_or("");
+            let service = row.get("service").and_then(Value::as_str).unwrap_or("");
+            let url = row.get("url").and_then(Value::as_str).unwrap_or("");
+            format!("{time}  [{status}]  {service}  {url}")
+        })
+        .collect()
+}
+
+pub fn clear_history(state: &mut ManageState, store: &FeatureStore) {
+    match store.clear_history() {
+        Ok(()) => {
+            state.history_status = "History cleared.".to_owned();
+            state.history.clear();
+        }
+        Err(err) => {
+            state.history_status = format!(
+                "History clear failed: {}",
+                gdl_core::redact_sensitive_text(&err.to_string())
+            )
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{management_tabs, validate_account_site};
+    use super::*;
 
     #[test]
     fn tab_labels_keep_python_order() {
@@ -43,5 +784,19 @@ mod tests {
     #[test]
     fn unknown_account_site_has_guidance() {
         assert!(validate_account_site("pixv", &["pixiv".to_owned()]).contains("pixiv"));
+    }
+
+    #[test]
+    fn auth_kind_round_trip() {
+        assert_eq!(auth_label_to_kind("OAuth"), "oauth");
+        assert_eq!(auth_kind_to_label("api_key"), "API key / token");
+    }
+
+    #[test]
+    fn state_defaults_are_usable() {
+        let state = ManageState::new();
+        assert_eq!(state.schedule_mode, "interval");
+        assert_eq!(state.schedule_interval, 60);
+        assert!(state.schedule_enabled);
     }
 }
