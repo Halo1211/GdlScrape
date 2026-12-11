@@ -33,5 +33,6 @@ ui_preview.png
 Thumbs.db
 
 # Rust
-/target/
+target/
 
+/.oc-logs/

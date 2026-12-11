@@ -33,7 +33,14 @@ Konfigurasi agent: `opencode.jsonc` di root proyek.
 
 gallery-dl tetap program Python eksternal yang dipanggil sebagai subprocess.
 
-## Keputusan yang masih terbuka
+## Keputusan
 
-- Framework GUI Rust (misalnya Slint, egui/eframe, Tauri, atau Qt binding).
-- Bentuk distribusi gallery-dl (saat ini dibundel di `GdlScrape.exe`).
+- GUI: **Slint**, meniru tampilan PySide6 semirip mungkin (tata letak, urutan panel, teks,
+  tema terang/gelap dari `themes.py`, aset dari `gallery_dl_app/assets/`).
+- gallery-dl tetap dipanggil sebagai subprocess eksternal.
+
+## Fase akhir: bug-fix menyeluruh
+
+Setelah semua modul ter-port: `reviewer` dan para penulis ditugaskan mendeteksi bug di
+seluruh kode Rust (per area, paralel), plus `cargo audit`. Ketua (Claude Code) memutuskan
+temuan mana yang valid dan **memperbaikinya sendiri**, lalu verifikasi ulang penuh.

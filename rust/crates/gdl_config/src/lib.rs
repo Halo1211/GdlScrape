@@ -1,14 +1,6 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+//! Configuration transformations and starter data ported from `gallery_dl_app`.
+pub mod config_examples;
+pub mod postprocessor_config;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+pub use config_examples::{ConfigExample, EXAMPLES, OFFICIAL_EXAMPLE};
+pub use postprocessor_config::{postprocessor_options, resolved_postprocessor_action};
