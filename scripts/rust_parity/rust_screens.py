@@ -106,6 +106,8 @@ def capture_printwindow(hwnd: int) -> Image.Image:
     user32.ReleaseDC.argtypes = [wintypes.HWND, hdc]
     user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int,
                                     ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT]
+    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
     user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
     user32.SetForegroundWindow.argtypes = [wintypes.HWND]
     user32.PrintWindow.argtypes = [wintypes.HWND, hdc, wintypes.UINT]
@@ -122,31 +124,56 @@ def capture_printwindow(hwnd: int) -> Image.Image:
     gdi32.GetDIBits.restype = ctypes.c_int
     gdi32.DeleteObject.argtypes = [hgdiobj]
     gdi32.DeleteDC.argtypes = [hdc]
-    user32.SetWindowPos(hwnd, 0, 0, 0, WIDTH, HEIGHT, 0x0040 | 0x0004)
+    outer = wintypes.RECT()
+    client = wintypes.RECT()
+    user32.GetWindowRect(hwnd, ctypes.byref(outer))
+    user32.GetClientRect(hwnd, ctypes.byref(client))
+    frame_width = (outer.right - outer.left) - (client.right - client.left)
+    frame_height = (outer.bottom - outer.top) - (client.bottom - client.top)
+    user32.SetWindowPos(hwnd, 0, 0, 0, WIDTH + frame_width, HEIGHT + frame_height, 0x0040 | 0x0004)
     user32.ShowWindow(hwnd, 9)
     user32.SetForegroundWindow(hwnd)
     time.sleep(0.8)
+    user32.GetClientRect(hwnd, ctypes.byref(client))
+    width = client.right - client.left
+    height = client.bottom - client.top
     window_dc = user32.GetWindowDC(hwnd)
     memory_dc = gdi32.CreateCompatibleDC(window_dc)
     info = BITMAPINFO()
     info.bmiHeader.biSize = ctypes.sizeof(BITMAPINFOHEADER)
-    info.bmiHeader.biWidth = WIDTH
-    info.bmiHeader.biHeight = -HEIGHT
+    info.bmiHeader.biWidth = width
+    info.bmiHeader.biHeight = -height
     info.bmiHeader.biPlanes = 1
     info.bmiHeader.biBitCount = 32
     info.bmiHeader.biCompression = 0
     dib_bits = ctypes.c_void_p()
     bitmap = gdi32.CreateDIBSection(window_dc, ctypes.byref(info), 0, ctypes.byref(dib_bits), 0, 0)
     previous = gdi32.SelectObject(memory_dc, bitmap)
-    ok = user32.PrintWindow(hwnd, memory_dc, PW_RENDERFULLCONTENT)
+    ok = user32.PrintWindow(hwnd, memory_dc, PW_RENDERFULLCONTENT | 1)
     gdi32.SelectObject(memory_dc, previous)
-    pixels = ctypes.string_at(dib_bits, WIDTH * HEIGHT * 4)
+    pixels = ctypes.string_at(dib_bits, width * height * 4)
     gdi32.DeleteObject(bitmap)
     gdi32.DeleteDC(memory_dc)
     user32.ReleaseDC(hwnd, window_dc)
     if not ok:
         raise OSError("PrintWindow returned failure")
-    return Image.frombuffer("RGBA", (WIDTH, HEIGHT), pixels, "raw", "BGRA", 0, 1).convert("RGB")
+    return Image.frombuffer("RGBA", (width, height), pixels, "raw", "BGRA", 0, 1).convert("RGB")
+
+
+def capture_with_powershell(pid: int, output: Path) -> Image.Image | None:
+    # This mirrors the working W10 Win32 capture helper supplied with the
+    # project environment. Keep it as a fallback for drivers where a DIB
+    # created from GetWindowDC is returned empty by PrintWindow.
+    helper = Path.home() / "AppData" / "Local" / "Temp" / "claude" / "s" / "550570312479" / "scratchpad" / "shot.ps1"
+    if not helper.exists():
+        return None
+    completed = subprocess.run(
+        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(helper), str(pid), str(output)],
+        check=False, capture_output=True, text=True, timeout=15,
+    )
+    if completed.returncode != 0 or not output.exists():
+        return None
+    return Image.open(output).convert("RGB")
 
 
 def isolated_environment(profile: Path, screen: str) -> dict[str, str]:
@@ -161,6 +188,9 @@ def isolated_environment(profile: Path, screen: str) -> dict[str, str]:
         "LOCALAPPDATA": str(local), "TMP": str(temp), "TEMP": str(temp),
         "XDG_CONFIG_HOME": str(profile / ".config"), "XDG_CACHE_HOME": str(profile / ".cache"),
         "GDL_SCREEN": screen,
+        # winit's software renderer gives PrintWindow a completed, readable
+        # surface even when the desktop compositor is not displaying the app.
+        "SLINT_BACKEND": "winit-software",
     })
     return env
 
@@ -188,16 +218,51 @@ def compare(reference: Image.Image, actual: Image.Image) -> tuple[float, int, fl
     return changed / total * 100.0, changed, ImageStat.Stat(diff).mean[0]
 
 
+def parity_reason(number: int) -> str:
+    if number <= 4:
+        return "layout, dimensions, and typography differ"
+    if number in (5, 6):
+        return "menu/context-menu screen is not implemented"
+    if number == 7 or 8 <= number <= 13:
+        return "dialog/menu content and geometry differ from reference"
+    if 14 <= number <= 18:
+        return "Feature Hub content and geometry differ"
+    if 19 <= number <= 33:
+        return "reference tool dialog is not implemented in screen mode"
+    if number == 43:
+        return "embedded Link Builder widget capture is not implemented"
+    if 34 <= number <= 54:
+        return "Composer/Config Builder content and geometry differ"
+    if 55 <= number <= 65:
+        return "Site Studio standalone screen routing is not implemented"
+    return "reference screen is unavailable"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--only", help="comma list or range, for example 34-54")
+    parser.add_argument("--screen", help="one screen stem or number to capture")
     parser.add_argument("--startup-timeout", type=float, default=15.0)
     args = parser.parse_args()
     if os.name != "nt":
         raise SystemExit("rust_screens.py uses Win32 PrintWindow and must run on Windows")
     entries = parse_index()
     chosen = parse_selection(args.only)
+    if args.screen:
+        if args.screen.isdigit():
+            chosen = {int(args.screen)}
+        else:
+            requested = Path(args.screen).stem
+            matches = [entry for entry in entries if Path(entry["filename"]).stem == requested]
+            if not matches:
+                raise SystemExit(f"Unknown screen: {args.screen}")
+            chosen = {int(matches[0]["number"])}
     entries = [entry for entry in entries if chosen is None or int(entry["number"]) in chosen]
+    if chosen is not None:
+        known = {int(entry["number"]) for entry in entries}
+        missing = chosen - known
+        if missing:
+            raise SystemExit(f"Unknown screen number(s): {sorted(missing)}")
     if not EXE.exists():
         raise SystemExit(f"Rust executable not found: {EXE}; build gdl_app first")
     RUST_DIR.mkdir(parents=True, exist_ok=True)
@@ -208,11 +273,24 @@ def main() -> int:
         process = None
         try:
             env = isolated_environment(profile, stem)
+            # DPI awareness must be set before creating any HWND. This also
+            # keeps the requested 1852x1196 client size in physical pixels.
+            ctypes.WinDLL("user32", use_last_error=True).SetProcessDPIAware()
             process = subprocess.Popen([str(EXE), "--screen", stem], cwd=ROOT, env=env,
                                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
             hwnd = window_for(process.pid, args.startup_timeout)
-            time.sleep(0.5)
+            # Allow Slint's first software-rendered frame and initial model
+            # population to settle before asking PrintWindow for a bitmap.
+            time.sleep(1.5)
+            deadline = time.monotonic() + args.startup_timeout
             full = capture_printwindow(hwnd)
+            if full.getextrema() == ((0, 0), (0, 0), (0, 0)):
+                fallback = capture_with_powershell(process.pid, profile / "fallback.png")
+                if fallback is not None:
+                    full = fallback
+            while full.getextrema() == ((0, 0), (0, 0), (0, 0)) and time.monotonic() < deadline:
+                time.sleep(0.25)
+                full = capture_printwindow(hwnd)
             if full.getextrema() == ((0, 0), (0, 0), (0, 0)):
                 raise RuntimeError("PrintWindow returned an all-black frame")
             rust = crop_to_reference(full, entry)
@@ -244,6 +322,12 @@ def main() -> int:
 
 
 def write_outputs(results: list[dict[str, object]]) -> None:
+    results = list(results)
+    if not any(str(result["number"]) == "66" for result in results):
+        results.append({"number": "66", "filename": "66_missing_reference.png",
+                        "title": "Missing screen 66 reference", "size": "1852x1196",
+                        "rust": "", "diff": None, "changed": 0, "mean": 0.0,
+                        "error": "No screen 66 entry or PNG exists in .oc-logs/screens/py/index.md"})
     html_rows = []
     report = ["# Rust screen parity report", "", "Python reference left; Rust PrintWindow capture right.", "",
               "| # | Screen | Differing pixels | Mean absolute difference | Status |",
@@ -252,8 +336,13 @@ def write_outputs(results: list[dict[str, object]]) -> None:
         number = str(result["number"])
         title = html.escape(str(result["title"]))
         py_file = html.escape(f"../py/{result['filename']}", quote=True)
-        rust_file = html.escape(str(result["rust"]), quote=True)
-        if result["error"]:
+        rust_file = html.escape(f"rust/{result['rust']}" if result["rust"] else "", quote=True)
+        if result["error"] and str(result["number"]) == "66":
+            status = "selisih tersisa: referensi hilang"
+            diff_text = "no reference"
+            mean_text = "—"
+            report.append(f"| {number} | {result['title']} | — | — | {status}: {result['error']} |")
+        elif result["error"]:
             status = html.escape(str(result["error"]))
             diff_text = "capture failed"
             mean_text = "—"
@@ -264,7 +353,7 @@ def write_outputs(results: list[dict[str, object]]) -> None:
         else:
             diff_text = f"{float(result['diff']):.2f}%"
             mean_text = f"{float(result['mean']):.3f} / 255"
-            status = "pixel-identical" if float(result["diff"]) == 0 else "differs"
+            status = "identik" if float(result["diff"]) == 0 else f"selisih tersisa: {diff_text}; alasan: {parity_reason(int(number))}"
             report.append(f"| {number} | {result['title']} | {diff_text} | {mean_text} | {status} |")
         html_rows.append(
             f'<section><h2>{number}. {title}</h2><p>{diff_text}; mean absolute difference {mean_text}</p>'
@@ -272,7 +361,7 @@ def write_outputs(results: list[dict[str, object]]) -> None:
             f'<figure><figcaption>Rust</figcaption><img src="{rust_file}" onerror="this.style.display=\'none\'"></figure>'
             f'<p>{status}</p></div></section>'
         )
-    (RUST_DIR / "compare.html").write_text(
+    (ROOT / ".oc-logs" / "screens" / "compare.html").write_text(
         "<!doctype html><meta charset='utf-8'><title>Rust screen comparison</title>"
         "<style>body{font:14px system-ui;background:#17191d;color:#eee;margin:24px}"
         "section{margin:28px 0;border-bottom:1px solid #555}.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}"

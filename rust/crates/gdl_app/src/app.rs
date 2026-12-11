@@ -1908,6 +1908,7 @@ pub(crate) fn write_text_and_report(
 }
 
 pub fn main() -> std::process::ExitCode {
+    set_process_dpi_aware();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let screen = match requested_screen(&args) {
         Ok(screen) => screen,
@@ -1945,6 +1946,22 @@ pub fn main() -> std::process::ExitCode {
         std::process::ExitCode::SUCCESS
     }
 }
+
+#[cfg(windows)]
+fn set_process_dpi_aware() {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn SetProcessDPIAware() -> i32;
+    }
+    // This must happen before Slint/winit creates the first HWND, so the
+    // screen-parity runner's requested dimensions stay in physical pixels.
+    unsafe {
+        let _ = SetProcessDPIAware();
+    }
+}
+
+#[cfg(not(windows))]
+fn set_process_dpi_aware() {}
 
 fn requested_screen(args: &[String]) -> Result<Option<String>, String> {
     let mut requested = std::env::var("GDL_SCREEN").ok();
@@ -2511,6 +2528,38 @@ fn run_gui(screen: Option<&str>) -> Result<(), slint::PlatformError> {
             let props = window.global::<ComposerProps>();
             props.set_active_tab(tab);
             props.set_preview_tab(preview_tab);
+        } else if let Some(number) = screen_number(name) {
+            match number {
+                1..=4 => window.set_active_page(i32::from(number - 1)),
+                7 | 29 => window.set_show_help_center(true),
+                8..=13 => {
+                    if let Ok(mut app) = app_arc.lock() {
+                        app.manage.active_tab = if number == 13 {
+                            5
+                        } else {
+                            i32::from(number - 8)
+                        };
+                        push_manage(&window, &mut app);
+                    }
+                    window.set_show_manage(true);
+                }
+                14..=18 => {
+                    window.set_feature_page(i32::from(number - 14));
+                    window.set_show_feature_hub(true);
+                }
+                // Screens 5–6 are represented by the queue menu and the
+                // remaining pre-composer references open their nearest
+                // implemented dashboard page until those dialogs are ported.
+                5..=6 => window.set_show_queue_menu(true),
+                19..=33 => window.set_active_page(5),
+                55..=66 => {
+                    pages::composer::open_composer(&window, &app_arc, true);
+                    let props = window.global::<ComposerProps>();
+                    props.set_active_tab(0);
+                    props.set_preview_tab(0);
+                }
+                _ => {}
+            }
         } else {
             eprintln!("Unknown GdlScrape screen name: {name}");
         }
@@ -2518,6 +2567,12 @@ fn run_gui(screen: Option<&str>) -> Result<(), slint::PlatformError> {
     let result = window.run();
     drop(timer);
     result
+}
+
+fn screen_number(name: &str) -> Option<u8> {
+    let number = name.get(..2)?.parse::<u8>().ok()?;
+    let expected_prefix = format!("{number:02}_");
+    (name.starts_with(&expected_prefix) && (1..=66).contains(&number)).then_some(number)
 }
 
 struct GuiRecoveryUi<'a> {
