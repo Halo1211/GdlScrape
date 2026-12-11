@@ -1624,6 +1624,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gdl_manage"
+version = "0.0.0"
+dependencies = [
+ "gdl_core",
+ "gdl_logic",
+ "gdl_store",
+]
+
+[[package]]
 name = "gdl_queue"
 version = "0.0.0"
 dependencies = [

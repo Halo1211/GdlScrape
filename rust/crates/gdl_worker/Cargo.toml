@@ -1,0 +1,20 @@
+[package]
+name = "gdl_worker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+gdl_core = { path = "../gdl_core" }
+gdl_queue = { path = "../gdl_queue" }
+image = { version = "0.25", default-features = false, features = ["png", "webp"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_System_Console"] }
+
+[target."cfg(unix)".dependencies]
+libc = "0.2"
+
+[lints]
+workspace = true
