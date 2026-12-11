@@ -373,6 +373,13 @@ impl App {
         controller.gdl_cmd = gdl_core::find_gallery_dl().unwrap_or_default();
         controller.config_path = gdl_core::detect_config_path();
         controller.output_dir = "./downloads".to_owned();
+        // Python starts Dark (`window.py`: `current_theme = "dark"`,
+        // `application.py` installs the dark palette first; a saved theme
+        // from the autosave then overrides it).  The queue controller's
+        // own default is Light, so seed it here: an autosave written
+        // before the first settings sync would otherwise persist
+        // `theme: false` and reopen Light on the next launch.
+        controller.dark_theme_enabled = true;
         controller.autosave_path = QueueController::default_autosave_path();
         // Replay the Python `AppWindow.__init__` order: env probe, then
         // counts.  (`_load_autosave_silently` runs on a worker thread from
@@ -759,6 +766,18 @@ pub(crate) fn show_report_messages(
         window.set_message_text(gdl_core::redact_sensitive_text(&first.message).into());
         window.set_show_message(true);
     }
+}
+
+/// Apply a user-chosen theme (header combo / Feature Hub toggle), mirror
+/// it into the controller, and persist it right away — Python's
+/// `set_theme(..., persist=True)` autosaves on every change, so the choice
+/// survives even if the app never closes cleanly.
+pub(crate) fn apply_theme_choice(window: &AppWindow, app_arc: &Arc<Mutex<App>>, dark: bool) {
+    window.global::<Theme>().set_dark(dark);
+    if let Ok(mut app) = app_arc.lock() {
+        app.controller.dark_theme_enabled = dark;
+    }
+    pages::run::autosave_full_session(window, app_arc);
 }
 
 pub(crate) fn sync_settings_from_window(window: &AppWindow, app: &mut App) {
@@ -1474,8 +1493,8 @@ fn handle_action_inner(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &s
         return;
     }
     if action == "toggle-theme-action" {
-        let theme = window.global::<Theme>();
-        theme.set_dark(!theme.get_dark());
+        let dark = !window.global::<Theme>().get_dark();
+        apply_theme_choice(window, app_arc, dark);
         return;
     }
     if action == "help" {
@@ -1752,6 +1771,10 @@ pub fn main() -> std::process::ExitCode {
 }
 fn run_gui() -> Result<(), slint::PlatformError> {
     let window = AppWindow::new()?;
+    // Dark first, like Python (`application.py` sets the dark palette/QSS
+    // before the window exists); a theme saved in the autosave overrides
+    // this when `apply_session_json` runs on the startup thread post.
+    window.global::<Theme>().set_dark(true);
     window.set_version_text(format!("v{}", env!("GDL_PUBLIC_VERSION")).into());
 
     let app_arc = Arc::new(Mutex::new(App::new()));
@@ -1870,7 +1893,7 @@ fn run_gui() -> Result<(), slint::PlatformError> {
                 "theme" => {
                     let dark = !value.as_str().to_ascii_lowercase().starts_with("light")
                         && !value.as_str().eq_ignore_ascii_case("Terang");
-                    window.global::<Theme>().set_dark(dark);
+                    apply_theme_choice(&window, &app_cb, dark);
                 }
                 "language" => {
                     let indonesian = value.as_str().eq_ignore_ascii_case("Indonesia");

@@ -40,7 +40,7 @@ export component RunPage inherits ScrollView {
                                         HorizontalBox {
                                             spacing: 6px;
                                             LineEdit { horizontal-stretch: 1; text <=> root.output-dir-text; read-only: root.running; edited(new-text) => { root.output-edited(new-text); } }
-                                            GdlButton { text: "…"; kind: "mini"; width: 34px; clicked => { root.ui-action("choose-output"); } }
+                                            GdlButton { text: ""; width: 38px; height: 32px; icon-kind: "folder"; clicked => { root.ui-action("choose-output"); } }
                                         }
                                     }
                                     Row { FieldLabel { text: root.indonesian ? "Coba ulang" : "Retries"; } FieldLabel { text: root.indonesian ? "Tunda" : "Delay"; } }

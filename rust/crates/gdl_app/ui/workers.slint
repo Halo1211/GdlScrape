@@ -5,8 +5,12 @@ import { VerticalBox, HorizontalBox, ScrollView } from "std-widgets.slint";
 export component WorkersPage inherits VerticalBox {
     in property <bool> indonesian: false;
     in property <[WorkerRowData]> worker-model;
-                        padding: 14px;
-                        spacing: 8px;
+    min-height: 0px;
+    padding-left: 4px;
+    padding-right: 4px;
+    padding-top: 8px;
+    padding-bottom: 4px;
+    spacing: 6px;
                         TableHeader {
                             labels: root.indonesian ? ["Worker", "Status", "Link Aktif"] : ["Worker", "Status", "Current Link"];
                             w0: 120px; w1: 140px; w2: 200px;
@@ -26,11 +30,6 @@ export component WorkersPage inherits VerticalBox {
                                         Text { text: row.status; color: row.status-color; width: 140px; font-weight: 700; vertical-alignment: center; }
                                         Text { text: row.link; color: Theme.table-fg; horizontal-stretch: 1; vertical-alignment: center; }
                                     }
-                                }
-                                if root.worker-model.length == 0 : Text {
-                                    text: "No workers yet.";
-                                    color: Theme.subtle-fg;
-                                    horizontal-alignment: center;
                                 }
                             }
                         }

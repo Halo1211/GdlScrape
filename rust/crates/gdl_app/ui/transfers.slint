@@ -1,5 +1,5 @@
 import { Theme, QueueRow } from "theme.slint";
-import { Eyebrow, SectionLabel, SubtleText, GdlButton, TableHeader } from "widgets.slint";
+import { Eyebrow } from "widgets.slint";
 import { VerticalBox, HorizontalBox, ScrollView, ComboBox, LineEdit } from "std-widgets.slint";
 
 export component TransfersPage inherits VerticalBox {
@@ -11,58 +11,91 @@ export component TransfersPage inherits VerticalBox {
     callback search-edited(string);
     callback combo-selected(string, string);
     callback row-selected(int);
-                        padding: 14px;
-                        spacing: 8px;
-                        HorizontalBox {
-                            spacing: 8px;
-                            SectionLabel { text: "TRANSFERS"; vertical-alignment: center; }
-                            Rectangle { horizontal-stretch: 1; }
-                            LineEdit {
-                                width: 260px;
-                                placeholder-text: "Filter transfers";
-                                text <=> root.search-text;
-                                edited(new-text) => { root.search-edited(new-text); }
-                            }
-                            ComboBox {
-                                width: 130px;
-                                model: root.indonesian ? ["Semua", "Antre", "Berjalan", "Selesai", "Gagal", "Dihentikan", "Dibatalkan"] : Theme.queue-filter-items;
-                                current-value: root.queue-filter-value;
-                                selected(value) => { root.combo-selected("queue-filter", value); }
-                            }
+    min-height: 0px;
+    padding-left: 4px;
+    padding-right: 4px;
+    padding-top: 8px;
+    padding-bottom: 4px;
+    spacing: 6px;
+    HorizontalBox {
+        spacing: 8px;
+        Eyebrow { text: "TRANSFERS"; height: 32px; vertical-alignment: center; }
+        Rectangle { horizontal-stretch: 1; }
+        LineEdit {
+            width: 200px;
+            height: 32px;
+            placeholder-text: root.indonesian ? "Cari URL, layanan, ID, tujuan, tag..." : "Search URL, service, ID, destination, tag...";
+            text <=> root.search-text;
+            edited(new-text) => { root.search-edited(new-text); }
+        }
+        ComboBox {
+            width: 118px;
+            height: 32px;
+            model: root.indonesian ? ["Semua", "Antre", "Berjalan", "Selesai", "Gagal", "Dihentikan", "Dibatalkan"] : Theme.queue-filter-items;
+            current-value: root.queue-filter-value;
+            selected(value) => { root.combo-selected("queue-filter", value); }
+        }
+    }
+    // One bordered table surface (header + rows) that stretches to the
+    // bottom of the card, like the Python QTableWidget: with an empty
+    // queue the table background still fills the remaining card height.
+    Rectangle {
+        vertical-stretch: 1;
+        min-height: 0px;
+        background: Theme.table-bg;
+        border-color: Theme.table-border;
+        border-width: 1px;
+        border-radius: Theme.radius-table;
+        clip: true;
+        VerticalLayout {
+            spacing: 0px;
+            Rectangle {
+                height: 34px;
+                background: Theme.table-header-bg;
+                HorizontalLayout {
+                    padding-left: 6px;
+                    padding-right: 6px;
+                    spacing: 6px;
+                    Text { text: "#"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 36px; vertical-alignment: center; }
+                    Text { text: root.indonesian ? "Layanan" : "Service"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 96px; vertical-alignment: center; }
+                    Text { text: "ID"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 118px; vertical-alignment: center; }
+                    Text { text: root.indonesian ? "Tujuan" : "Destination"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; horizontal-stretch: 1; vertical-alignment: center; }
+                    Text { text: "Tag"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 88px; vertical-alignment: center; }
+                    Text { text: "Status"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 88px; vertical-alignment: center; }
+                    Text { text: root.indonesian ? "Statistik" : "Stats"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 96px; vertical-alignment: center; }
+                }
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: Theme.table-header-border;
+                }
+            }
+            ScrollView {
+                vertical-stretch: 1;
+                min-height: 0px;
+                VerticalLayout {
+                    spacing: 0px;
+                    for row[idx] in root.queue-model : Rectangle {
+                        height: Theme.table-row-height;
+                        background: root.selected-row == idx ? Theme.table-selection-bg : Math.mod(idx, 2) == 0 ? Theme.table-bg : Theme.table-alt-bg;
+                        border-color: Theme.table-row-border;
+                        border-width: 1px;
+                        HorizontalLayout {
+                            padding-left: 6px;
+                            padding-right: 6px;
+                            spacing: 6px;
+                            Text { text: row.num; color: Theme.table-fg; width: 36px; vertical-alignment: center; }
+                            Text { text: row.service; color: row.service-color; width: 96px; vertical-alignment: center; }
+                            Text { text: row.ident; color: Theme.table-fg; width: 118px; vertical-alignment: center; }
+                            Text { text: row.dest; color: Theme.table-fg; horizontal-stretch: 1; vertical-alignment: center; }
+                            Text { text: row.tag; color: Theme.table-fg; width: 88px; vertical-alignment: center; }
+                            Text { text: row.status; color: row.status-color; width: 88px; font-weight: 700; vertical-alignment: center; }
+                            Text { text: row.stats; color: Theme.table-fg; width: 96px; vertical-alignment: center; }
                         }
-                        TableHeader {
-                            labels: root.indonesian ? ["#", "Layanan", "ID", "Tujuan", "Tag", "Status", "Statistik"] : ["#", "Service", "ID", "Destination", "Tag", "Status", "Files"];
-                            w0: 38px; w1: 100px; w2: 125px; w3: 250px; w4: 95px; w5: 92px;
-                        }
-                        ScrollView {
-                            vertical-stretch: 1;
-                            min-height: 0px;
-                            VerticalLayout {
-                                spacing: 0px;
-                                for row[idx] in root.queue-model : Rectangle {
-                                    height: Theme.table-row-height;
-                                    background: root.selected-row == idx ? Theme.table-selection-bg : Math.mod(idx, 2) == 0 ? Theme.table-bg : Theme.table-alt-bg;
-                                    border-color: Theme.table-row-border;
-                                    border-width: 1px;
-                                    HorizontalLayout {
-                                        padding-left: 6px;
-                                        padding-right: 6px;
-                                        spacing: 6px;
-                                        Text { text: row.num; color: Theme.table-fg; width: 38px; vertical-alignment: center; }
-                                        Text { text: row.service; color: row.service-color; width: 100px; vertical-alignment: center; }
-                                        Text { text: row.ident; color: Theme.table-fg; width: 125px; vertical-alignment: center; }
-                                        Text { text: row.dest; color: Theme.table-fg; horizontal-stretch: 1; vertical-alignment: center; }
-                                        Text { text: row.tag; color: Theme.table-fg; width: 95px; vertical-alignment: center; }
-                                        Text { text: row.status; color: row.status-color; width: 92px; font-weight: 700; vertical-alignment: center; }
-                                        Text { text: row.stats; color: Theme.table-fg; width: 105px; vertical-alignment: center; }
-                                    }
-                                    TouchArea { clicked => { root.selected-row = idx; root.row-selected(idx); } }
-                                }
-                                if root.queue-model.length == 0 : Text {
-                                    text: "No transfers yet.";
-                                    color: Theme.subtle-fg;
-                                    horizontal-alignment: center;
-                                }
-                            }
-                        }
+                        TouchArea { clicked => { root.selected-row = idx; root.row-selected(idx); } }
                     }
+                }
+            }
+        }
+    }
+}

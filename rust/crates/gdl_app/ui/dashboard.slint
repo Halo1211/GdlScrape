@@ -10,7 +10,7 @@ import { SystemPage } from "system.slint";
 import { VerticalBox, HorizontalBox, ScrollView, ComboBox, LineEdit, TextEdit } from "std-widgets.slint";
 
 export component HeaderBar inherits Rectangle {
-    height: 78px;
+    height: 64px;
     background: Theme.topbar-bg;
     in property <bool> indonesian: false;
     in property <bool> compact-mode: false;
@@ -21,28 +21,40 @@ export component HeaderBar inherits Rectangle {
             HorizontalBox {
                 padding-left: 24px;
                 padding-right: 26px;
-                padding-top: 12px;
+                padding-top: 10px;
                 padding-bottom: 10px;
                 spacing: 12px;
-                if Theme.dark : Image {
-                    source: @image-url("../assets/gdlscrape-logo-dark.png");
+                Rectangle {
                     width: 38px;
-                    height: 38px;
+                    height: 44px;
+                    if Theme.dark : Image {
+                        source: @image-url("../assets/gdlscrape-logo-dark.png");
+                        x: 2px;
+                        y: 5px;
+                        width: 34px;
+                        height: 34px;
+                    }
+                    if !Theme.dark : Image {
+                        source: @image-url("../assets/gdlscrape-logo-light.png");
+                        x: 2px;
+                        y: 5px;
+                        width: 34px;
+                        height: 34px;
+                    }
                 }
-                if !Theme.dark : Image {
-                    source: @image-url("../assets/gdlscrape-logo-light.png");
-                    width: 38px;
-                    height: 38px;
-                }
-                VerticalBox {
-                    alignment: center;
-                    spacing: 0px;
+                Rectangle {
+                    width: 190px;
+                    height: 44px;
                     HorizontalBox {
+                        x: 0px;
+                        y: 2px;
                         spacing: 7px;
                         Text { text: "GDL"; color: Theme.brand-soft-fg; font-size: Theme.font-size-brand; font-weight: 400; }
                         Text { text: "SCRAPE"; color: Theme.brand-strong-fg; font-size: Theme.font-size-brand; font-weight: 800; }
                     }
                     if !root.compact-mode : Text {
+                        x: 0px;
+                        y: 29px;
                         text: root.indonesian ? "GALLERY-DL  •  ALUR BATCH" : "GALLERY-DL  •  BATCH PIPELINE";
                         color: Theme.tagline-fg;
                         font-size: 10px;
@@ -50,25 +62,69 @@ export component HeaderBar inherits Rectangle {
                     }
                 }
                 Rectangle { horizontal-stretch: 1; }
-                Eyebrow { text: root.indonesian ? "TEMA" : "THEME"; vertical-alignment: center; }
-                ComboBox {
-                    width: 84px;
-                    height: 28px;
-                    model: root.indonesian ? ["Gelap", "Terang"] : ["Dark", "Light"];
-                    current-index: Theme.dark ? 0 : 1;
-                    selected(value) => { root.combo-selected("theme", value); }
-                }
-                Eyebrow { text: root.indonesian ? "BAHASA" : "LANG"; vertical-alignment: center; }
-                ComboBox {
-                    width: 108px;
-                    height: 28px;
-                    model: ["English", "Indonesia"];
-                    current-index: root.indonesian ? 1 : 0;
-                    selected(value) => { root.combo-selected("language", value); }
+                Eyebrow {
+                    text: root.indonesian ? "TEMA" : "THEME";
+                    height: 44px;
+                    vertical-alignment: center;
                 }
                 Rectangle {
-                    width: 78px;
-                    height: 24px;
+                    width: 84px;
+                    height: 44px;
+                    background: #00000000;
+                    Rectangle {
+                        x: 0px;
+                        y: 6px;
+                        width: 84px;
+                        height: 32px;
+                        border-radius: Theme.radius-input;
+                        border-width: 1px;
+                        border-color: theme-combo.has-focus ? Theme.focus-border : #00000000;
+                        background: #00000000;
+                        theme-combo := ComboBox {
+                            x: 1px;
+                            y: 1px;
+                            width: 82px;
+                            height: 30px;
+                            model: root.indonesian ? ["Gelap", "Terang"] : ["Dark", "Light"];
+                            current-index: Theme.dark ? 0 : 1;
+                            selected(value) => { root.combo-selected("theme", value); }
+                        }
+                    }
+                }
+                Text {
+                    text: root.indonesian ? "Bahasa" : "Lang";
+                    color: Theme.subtle-fg;
+                    font-size: Theme.font-size-base;
+                    height: 44px;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    width: 108px;
+                    height: 44px;
+                    background: #00000000;
+                    Rectangle {
+                        x: 0px;
+                        y: 6px;
+                        width: 108px;
+                        height: 32px;
+                        border-radius: Theme.radius-input;
+                        border-width: 1px;
+                        border-color: lang-combo.has-focus ? Theme.focus-border : #00000000;
+                        background: #00000000;
+                        lang-combo := ComboBox {
+                            x: 1px;
+                            y: 1px;
+                            width: 106px;
+                            height: 30px;
+                            model: ["English", "Indonesia"];
+                            current-index: root.indonesian ? 1 : 0;
+                            selected(value) => { root.combo-selected("language", value); }
+                        }
+                    }
+                }
+                Rectangle {
+                    width: 80px;
+                    height: 44px;
                     border-radius: 12px;
                     border-width: 1px;
                     border-color: root.ready-good ? Theme.pill-good-border : Theme.pill-bad-border;
@@ -89,16 +145,16 @@ export component HeaderBar inherits Rectangle {
                     color: Theme.tagline-fg;
                     font-size: 10px;
                     font-weight: 700;
+                    height: 44px;
                     vertical-alignment: center;
                 }
             }
 }
 
 export component LeftRail inherits Rectangle {
-    width: 340px;
+    width: 330px;
     background: Theme.rail-bg;
-    border-color: Theme.rail-border;
-    border-width: 1px;
+    property <bool> editor-user-edited: false;
     in property <bool> indonesian: false;
     in property <string> entry-count-text: "0 LINKS";
     in property <string> loaded-file-text: "No file loaded";
@@ -127,6 +183,10 @@ export component LeftRail inherits Rectangle {
                         // LINKS / COMMANDS
                         Panel {
                             show-title: false;
+                            pad-top: 12px;
+                            pad-bottom: 14px;
+                            pad-left: 14px;
+                            pad-right: 14px;
                             VerticalBox {
                                 spacing: 8px;
                                 HorizontalBox {
@@ -140,34 +200,45 @@ export component LeftRail inherits Rectangle {
                                     border-color: Theme.editor-border;
                                     border-width: 1px;
                                     border-radius: Theme.radius-editor;
-                                    TextEdit {
-                                        width: parent.width;
-                                        height: parent.height;
-                                        text <=> root.commands-text;
-                                        placeholder-text: root.indonesian ? "Tempel URL atau full command gallery-dl. Satu entri per baris." : "Paste URL or full gallery-dl command\nOne entry per line…";
-                                        read-only: root.running;
-                                        font-family: Theme.font-mono-family;
-                                        font-size: Theme.font-size-mono;
-                                        edited(new-text) => { root.editor-edited(new-text); }
+                                    VerticalLayout {
+                                        padding: 8px;
+                                        TextEdit {
+                                            text <=> root.commands-text;
+                                            placeholder-text: root.indonesian ? "Tempel URL atau full command\ngallery-dl. Satu entri per baris.\nContoh: gallery-dl -d \"F:\n\\Rips\\Download\\Creator\" https://\nexample.com/post/123 --range 1-10" : "Paste URL or full gallery-dl command\nhere. One entry per line.\nExample: gallery-dl -d \"F:\n\\Rips\\Download\\Creator\" https://\nexample.com/post/123 --range 1-10";
+                                            read-only: root.running;
+                                            font-family: Theme.font-mono-family;
+                                            font-size: Theme.font-size-mono;
+                                            edited(new-text) => {
+                                                root.editor-user-edited = true;
+                                                root.editor-edited(new-text);
+                                            }
+                                        }
                                     }
                                 }
                                 GridLayout {
                                     spacing: 6px;
                                     Row {
-                                        GdlButton { text: root.indonesian ? "Impor" : "Import"; kind: "mini"; is-enabled: !root.running; clicked => { root.ui-action("import"); } }
-                                        GdlButton { text: root.indonesian ? "Tempel" : "Paste"; kind: "mini"; is-enabled: !root.running; clicked => { root.ui-action("paste"); } }
+                                        GdlButton { text: root.indonesian ? "Impor" : "Import"; height: 34px; icon-kind: "open"; is-enabled: !root.running; clicked => { root.ui-action("import"); } }
+                                        GdlButton { text: root.indonesian ? "Tempel" : "Paste"; height: 34px; icon-kind: "paste"; is-enabled: !root.running; clicked => { root.ui-action("paste"); } }
                                     }
                                     Row {
-                                        GdlButton { text: root.indonesian ? "Bersihkan" : "Clear"; kind: "mini"; is-enabled: !root.running; clicked => { root.ui-action("clear-input"); }
+                                        GdlButton { text: root.indonesian ? "Bersihkan" : "Clear"; height: 34px; icon-kind: "trash"; is-enabled: !root.running; clicked => { root.ui-action("clear-input"); }
                                             col: 0; colspan: 2; }
                                     }
                                 }
-                                SubtleText { text: root.loaded-file-text; wrap: word-wrap; }
+                                SubtleText {
+                                    text: (root.loaded-file-text == "No file loaded" || root.loaded-file-text == "Belum ada file") && !root.editor-user-edited && root.commands-text != "" ? (root.indonesian ? "Autosave dipulihkan" : "Autosave restored") : root.loaded-file-text;
+                                    wrap: word-wrap;
+                                }
                             }
                         }
                         // DESTINATION
                         Panel {
                             show-title: false;
+                            pad-top: 12px;
+                            pad-bottom: 14px;
+                            pad-left: 14px;
+                            pad-right: 14px;
                             VerticalBox {
                                 spacing: 8px;
                                 Eyebrow { text: root.indonesian ? "TUJUAN" : "DESTINATION"; }
@@ -175,6 +246,7 @@ export component LeftRail inherits Rectangle {
                                     spacing: 6px;
                                     LineEdit {
                                         horizontal-stretch: 1;
+                                        height: 32px;
                                         text <=> root.output-dir-text;
                                         read-only: root.running;
                                         edited(new-text) => { root.output-edited(new-text); }
@@ -182,20 +254,24 @@ export component LeftRail inherits Rectangle {
                                     GdlButton {
                                         text: "";
                                         width: 38px;
-                                        has-icon: true;
-                                        icon: @image-url("../assets/control-down-dark.png");
+                                        height: 32px;
+                                        icon-kind: "folder";
                                         clicked => { root.ui-action("choose-output"); }
                                     }
                                 }
                                 SubtleText {
                                     text: root.indonesian ? "Tujuan khusus pada command/database menggantikan folder default ini." : "A command or database row's custom destination overrides this default folder.";
                                 }
-                                GdlButton { text: "Open output folder"; kind: "ghost"; clicked => { root.ui-action("open-output"); } }
+                                GdlButton { text: "Open output folder"; kind: "ghost"; height: 34px; clicked => { root.ui-action("open-output"); } }
                             }
                         }
                         // COMMON SETTINGS
                         Panel {
                             show-title: false;
+                            pad-top: 12px;
+                            pad-bottom: 14px;
+                            pad-left: 14px;
+                            pad-right: 14px;
                             VerticalBox {
                                 spacing: 7px;
                                 Eyebrow { text: root.indonesian ? "PENGATURAN UMUM" : "COMMON SETTINGS"; }
@@ -231,6 +307,10 @@ export component LeftRail inherits Rectangle {
                         // Controls (dashboard: no card title)
                         Panel {
                             show-title: false;
+                            pad-top: 12px;
+                            pad-bottom: 14px;
+                            pad-left: 14px;
+                            pad-right: 14px;
                             VerticalBox {
                                 spacing: 7px;
                                 GdlButton { text: root.indonesian ? "UNDUH" : "DOWNLOAD"; kind: "primary"; is-enabled: !root.running; clicked => { root.ui-action("download"); } }
@@ -245,6 +325,12 @@ export component LeftRail inherits Rectangle {
                         }
                         Rectangle { vertical-stretch: 1; }
                     }
+                }
+                Rectangle {
+                    x: parent.width - 1px;
+                    width: 1px;
+                    height: parent.height;
+                    background: Theme.rail-border;
                 }
 }
 
@@ -296,6 +382,10 @@ export component DashboardView inherits VerticalBox {
                 // Metrics panel
                 Panel {
                     show-title: false;
+                    pad-top: 10px;
+                    pad-bottom: 8px;
+                    pad-left: 14px;
+                    pad-right: 14px;
                     VerticalBox {
                         spacing: 4px;
                         HorizontalBox {
@@ -311,86 +401,137 @@ export component DashboardView inherits VerticalBox {
                 // Pipeline panel
                 Panel {
                     show-title: false;
+                    pad-top: 10px;
+                    pad-bottom: 12px;
+                    pad-left: 14px;
+                    pad-right: 14px;
                     VerticalBox {
                         spacing: 6px;
                         HorizontalBox {
                             spacing: 10px;
-                            Eyebrow { text: "PIPELINE"; }
+                            Eyebrow { text: "PIPELINE"; width: 112px; }
                             Text { text: root.pipeline-summary-text; color: Theme.pipeline-fg; font-size: Theme.font-size-pipeline; }
                         }
                         HorizontalBox {
                             spacing: 10px;
-                            Eyebrow { text: "COMPLETION"; width: 110px; vertical-alignment: center; }
-                            ProgressTrack { fraction: root.completion-fraction; horizontal-stretch: 1; }
-                            Text { text: root.eta-text; color: Theme.foreground; font-weight: 700; width: 90px; }
+                            Text { text: "COMPLETION"; color: Theme.label-fg; font-size: 11px; font-weight: 600; width: 112px; vertical-alignment: center; }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                VerticalLayout {
+                                    alignment: center;
+                                    ProgressTrack { fraction: root.completion-fraction; }
+                                }
+                            }
+                            Text { text: root.eta-text; color: Theme.foreground; font-weight: 700; width: 84px; vertical-alignment: center; }
                         }
                         HorizontalBox {
                             spacing: 10px;
-                            Eyebrow { text: "ACTIVE WORKERS"; width: 110px; vertical-alignment: center; }
-                            ProgressTrack { fraction: root.active-fraction; horizontal-stretch: 1; }
-                            Text { text: root.active-workers-text; color: Theme.subtle-fg; width: 90px; }
-                        }
-                    }
-                }
-                // Action bar (dashboard) + queue-tools menu items (dashboard QMenu)
-                VerticalBox {
-                    spacing: 4px;
-                    HorizontalBox {
-                        spacing: 6px;
-                        GdlButton { text: root.indonesian ? "TAMBAH UNDUHAN" : "ADD DOWNLOADS"; horizontal-stretch: 1; clicked => { root.ui-action("composer"); } }
-                        GdlButton { text: "CONFIG"; horizontal-stretch: 1; clicked => { root.ui-action("config"); } }
-                        GdlButton { text: root.indonesian ? "ALAT ANTREAN" : "QUEUE TOOLS"; horizontal-stretch: 1; clicked => { root.show-queue-menu = !root.show-queue-menu; } }
-                        GdlButton { text: root.indonesian ? "KELOLA" : "MANAGE"; horizontal-stretch: 1; clicked => { root.ui-action("manage"); } }
-                        GdlButton { text: root.indonesian ? "BANTUAN" : "HELP"; horizontal-stretch: 1; clicked => { root.ui-action("help"); } }
-                    }
-                    if root.show-queue-menu : Rectangle {
-                        background: Theme.menu-bg;
-                        border-color: Theme.menu-border;
-                        border-width: 1px;
-                        border-radius: 6px;
-                        VerticalBox {
-                            padding: 6px;
-                            spacing: 2px;
-                            GdlButton { text: root.indonesian ? "Periksa command antrean" : "Preview queued commands"; kind: "ghost"; clicked => { root.show-queue-menu = false; root.ui-action("preview"); } }
-                            GdlButton { text: root.indonesian ? "Hapus job yang persis sama" : "Remove exact duplicate jobs"; kind: "ghost"; clicked => { root.show-queue-menu = false; root.ui-action("dedupe"); } }
-                            GdlButton { text: root.indonesian ? "Edit opsi dan filter antrean…" : "Edit queue options and filters…"; kind: "ghost"; clicked => { root.show-queue-menu = false; root.ui-action("queue-options"); } }
-                        }
-                    }
-                }
-                // Transfer tabs (dashboard TRANSFERS/LOG/WORKERS/HISTORY + ui_shell side tabs RUN/TOOLS/SYSTEM)
-                HorizontalBox {
-                    spacing: 2px;
-                    for page[idx] in [root.indonesian ? "TRANSFER" : "TRANSFERS", "LOG", root.indonesian ? "WORKER" : "WORKERS", root.indonesian ? "RIWAYAT" : "HISTORY", root.indonesian ? "JALANKAN" : "RUN", root.indonesian ? "ALAT" : "TOOLS", root.indonesian ? "SISTEM" : "SYSTEM"] : Rectangle {
-                        height: 34px;
-                        horizontal-stretch: 1;
-                        background: #00000000;
-                        VerticalBox {
-                            spacing: 0px;
-                            Text {
-                                text: page;
-                                color: root.active-page == idx ? Theme.tab-selected-fg : Theme.tab-fg;
-                                font-size: 10px;
-                                font-weight: 800;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                                height: 32px;
-                            }
+                            Text { text: "ACTIVE WORKERS"; color: Theme.label-fg; font-size: 11px; font-weight: 600; width: 112px; vertical-alignment: center; }
                             Rectangle {
-                                height: 2px;
-                                background: root.active-page == idx ? Theme.tab-selected-border : #00000000;
+                                horizontal-stretch: 1;
+                                VerticalLayout {
+                                    alignment: center;
+                                    ProgressTrack { fraction: root.active-fraction; }
+                                }
                             }
+                            Text { text: root.active-workers-text; color: Theme.subtle-fg; width: 84px; vertical-alignment: center; }
                         }
-                        TouchArea { clicked => { root.active-page = idx; } }
                     }
                 }
-                // Pages
-                Rectangle {
+                // Transfer panel: action bar + queue-tools menu + tabs + pages
+                // (dashboard transfer_panel; RUN/TOOLS/SYSTEM live in the
+                // QUEUE TOOLS menu / CONFIG dialog, not in the tab bar).
+                Panel {
+                    show-title: false;
+                    pad-top: 6px;
+                    pad-bottom: 10px;
+                    pad-left: 10px;
+                    pad-right: 10px;
+                    inner-spacing: 4px;
                     vertical-stretch: 1;
-                    min-height: 0px;
-                    background: Theme.panel-bg;
-                    border-color: Theme.panel-border;
-                    border-width: 1px;
-                    border-radius: Theme.radius-card;
+                    Rectangle {
+                        height: 38px;
+                        HorizontalBox {
+                            spacing: 6px;
+                            GdlButton { text: root.indonesian ? "TAMBAH UNDUHAN" : "ADD DOWNLOADS"; height: 38px; horizontal-stretch: 1; clicked => { root.ui-action("composer"); } }
+                            GdlButton { text: "CONFIG"; height: 38px; horizontal-stretch: 1; clicked => { root.ui-action("config"); } }
+                            qt-button := GdlButton {
+                                text: root.indonesian ? "ALAT ANTREAN" : "QUEUE TOOLS";
+                                height: 38px;
+                                trailing-icon-kind: "chevron-down";
+                                horizontal-stretch: 1;
+                                clicked => {
+                                    if (root.show-queue-menu) {
+                                        queue-popup.close();
+                                        root.show-queue-menu = false;
+                                    } else {
+                                        queue-popup.show();
+                                        root.show-queue-menu = true;
+                                    }
+                                }
+                                queue-popup := PopupWindow {
+                                    x: parent.width - 330px;
+                                    y: parent.height + 4px;
+                                    width: 330px;
+                                    height: 176px;
+                                    close-policy: PopupClosePolicy.no-auto-close;
+                                    Rectangle {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        background: Theme.menu-bg;
+                                        border-color: Theme.menu-border;
+                                        border-width: 1px;
+                                        border-radius: 6px;
+                                        VerticalBox {
+                                            padding: 6px;
+                                            spacing: 2px;
+                                            GdlButton { text: root.indonesian ? "Periksa command antrean" : "Preview queued commands"; kind: "ghost"; height: 30px; clicked => { queue-popup.close(); root.show-queue-menu = false; root.ui-action("preview"); } }
+                                            GdlButton { text: root.indonesian ? "Hapus job yang persis sama" : "Remove exact duplicate jobs"; kind: "ghost"; height: 30px; clicked => { queue-popup.close(); root.show-queue-menu = false; root.ui-action("dedupe"); } }
+                                            GdlButton { text: root.indonesian ? "Edit opsi dan filter antrean…" : "Edit queue options and filters…"; kind: "ghost"; height: 30px; clicked => { queue-popup.close(); root.show-queue-menu = false; root.ui-action("queue-options"); } }
+                                            Rectangle { height: 1px; background: Theme.menu-separator-bg; }
+                                            GdlButton { text: root.indonesian ? "Alat" : "Tools"; kind: "ghost"; height: 30px; clicked => { queue-popup.close(); root.show-queue-menu = false; root.active-page = 5; } }
+                                            GdlButton { text: root.indonesian ? "Sistem" : "System"; kind: "ghost"; height: 30px; clicked => { queue-popup.close(); root.show-queue-menu = false; root.active-page = 6; } }
+                                        }
+                                    }
+                                }
+                            }
+                            GdlButton { text: root.indonesian ? "KELOLA" : "MANAGE"; height: 38px; horizontal-stretch: 1; clicked => { root.ui-action("manage"); } }
+                            GdlButton { text: root.indonesian ? "BANTUAN" : "HELP"; height: 38px; horizontal-stretch: 1; clicked => { root.ui-action("help"); } }
+                        }
+                    }
+                    // Transfer tabs: TRANSFER/LOG/WORKERS/HISTORY only, left-aligned.
+                    HorizontalBox {
+                        spacing: 0px;
+                        for page[idx] in ["TRANSFER", "LOG", root.indonesian ? "WORKER" : "WORKERS", root.indonesian ? "RIWAYAT" : "HISTORY"] : Rectangle {
+                            background: #00000000;
+                            VerticalBox {
+                                spacing: 0px;
+                                HorizontalLayout {
+                                    padding-left: 14px;
+                                    padding-right: 14px;
+                                    Text {
+                                        text: page;
+                                        color: root.active-page == idx ? Theme.tab-selected-fg : Theme.tab-fg;
+                                        font-size: 10px;
+                                        font-weight: 800;
+                                        vertical-alignment: center;
+                                        height: 30px;
+                                    }
+                                }
+                                Rectangle {
+                                    height: 2px;
+                                    background: root.active-page == idx ? Theme.tab-selected-border : #00000000;
+                                }
+                            }
+                            TouchArea { clicked => { root.active-page = idx; } }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    // Pages
+                    Rectangle {
+                        vertical-stretch: 1;
+                        min-height: 0px;
+                        background: #00000000;
                     if root.active-page == 0 : TransfersPage {
                         width: parent.width;
                         height: parent.height;
@@ -406,6 +547,7 @@ export component DashboardView inherits VerticalBox {
                     if root.active-page == 1 : LogPage {
                         width: parent.width;
                         height: parent.height;
+                        indonesian: root.indonesian;
                         log-filter-items: root.log-filter-items;
                         log-filter-value: root.log-filter-value;
                         log-text: root.log-text;
@@ -459,6 +601,7 @@ export component DashboardView inherits VerticalBox {
                         config-path-text <=> root.config-path-text;
                         ui-action(a) => { root.ui-action(a); }
                     }
+                    }
                 }
             }
 
@@ -470,6 +613,12 @@ export component StatusBar inherits Rectangle {
     in property <string> status-text: "Ready";
             HorizontalBox {
                 padding-left: 12px;
-                Text { text: root.status-text; color: Theme.statusbar-fg; font-size: 10px; vertical-alignment: center; }
+                Text {
+                    text: root.status-text;
+                    color: Theme.statusbar-fg;
+                    font-size: 10px;
+                    height: root.height;
+                    vertical-alignment: center;
+                }
             }
 }

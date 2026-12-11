@@ -212,6 +212,30 @@ pub(crate) fn handle_run_action(
     true
 }
 
+/// Interpret a saved session `theme` value.  Python's `session_data`
+/// (`system_tools.py`) writes the theme name `"dark"`/`"light"` — the
+/// canonical format, also written by `session_json` here — and the
+/// Indonesian header labels are accepted too.  Earlier Rust autosaves
+/// wrote a bool from `dark_theme_enabled`, whose pre-fix default was
+/// `false` and which the old theme toggle never synced; a legacy bool
+/// `false` is therefore not reliable evidence of a Light choice (it made
+/// fresh installs reopen Light), so only bool `true` is honoured and
+/// `false` keeps the current theme.  Anything unrecognised returns `None`
+/// and the caller keeps the current theme (Dark by default, like Python
+/// `window.py` / `application.py`).
+pub(crate) fn theme_dark_from_session_value(value: &serde_json::Value) -> Option<bool> {
+    match value {
+        serde_json::Value::Bool(true) => Some(true),
+        serde_json::Value::Bool(false) => None,
+        serde_json::Value::String(text) => match text.trim().to_ascii_lowercase().as_str() {
+            "dark" | "gelap" => Some(true),
+            "light" | "terang" => Some(false),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 pub(crate) fn session_json(
     window: &AppWindow,
     app_arc: &Arc<Mutex<App>>,
@@ -241,7 +265,13 @@ pub(crate) fn session_json(
             "retry_strategy": app.controller.retry_strategy,
             "active_account_profile_id": app.active_account_profile_id,
             "compact_mode": window.get_compact_mode(),
-            "theme": window.global::<crate::app::Theme>().get_dark(),
+            // Python `session_data` writes the theme name ("dark"/"light"),
+            // so autosaves stay interchangeable between the two apps.
+            "theme": if window.global::<crate::app::Theme>().get_dark() {
+                "dark"
+            } else {
+                "light"
+            },
         })
     };
     let _ = window;
@@ -331,8 +361,11 @@ pub(crate) fn apply_session_json(window: &AppWindow, app: &mut App, text: &str) 
     {
         window.set_compact_mode(compact);
     }
-    if let Some(dark) = value.get("theme").and_then(serde_json::Value::as_bool) {
+    if let Some(theme) = value.get("theme")
+        && let Some(dark) = theme_dark_from_session_value(theme)
+    {
         window.global::<crate::app::Theme>().set_dark(dark);
+        app.controller.dark_theme_enabled = dark;
     }
     if let Some(id) = value
         .get("active_account_profile_id")
@@ -355,4 +388,50 @@ pub(crate) fn apply_session_json(window: &AppWindow, app: &mut App, text: &str) 
         app.controller.retry_strategy = parsed;
     }
     app.controller.rebuild_from_text();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::theme_dark_from_session_value;
+    use serde_json::json;
+
+    #[test]
+    fn saved_theme_accepts_python_names() {
+        assert_eq!(
+            theme_dark_from_session_value(&json!("dark")),
+            Some(true),
+            "Python default theme name"
+        );
+        assert_eq!(theme_dark_from_session_value(&json!("light")), Some(false));
+        assert_eq!(
+            theme_dark_from_session_value(&json!(" Light ")),
+            Some(false),
+            "names are trimmed and case-insensitive"
+        );
+        assert_eq!(theme_dark_from_session_value(&json!("GELAP")), Some(true));
+        assert_eq!(
+            theme_dark_from_session_value(&json!("Terang")),
+            Some(false),
+            "Indonesian header labels"
+        );
+    }
+
+    #[test]
+    fn saved_theme_ignores_legacy_rust_bool_false() {
+        // Pre-fix Rust autosaves wrote `dark_theme_enabled`, which
+        // defaulted to false without ever being synced from the window —
+        // honouring it reopened fresh installs in Light.  Bool true maps
+        // to the Dark default either way.
+        assert_eq!(theme_dark_from_session_value(&json!(true)), Some(true));
+        assert_eq!(theme_dark_from_session_value(&json!(false)), None);
+    }
+
+    #[test]
+    fn saved_theme_rejects_unknown_values() {
+        assert_eq!(theme_dark_from_session_value(&json!("system")), None);
+        assert_eq!(theme_dark_from_session_value(&json!("")), None);
+        assert_eq!(theme_dark_from_session_value(&json!(1)), None);
+        assert_eq!(theme_dark_from_session_value(&json!(null)), None);
+        assert_eq!(theme_dark_from_session_value(&json!(["dark"])), None);
+    }
 }

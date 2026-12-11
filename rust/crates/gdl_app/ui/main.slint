@@ -16,7 +16,7 @@ import { ConfigValueProps } from "editor_config_value.slint";
 import { ContentFilterProps } from "editor_content_filter.slint";
 import { PathRulesProps } from "editor_path_rules.slint";
 import { PostprocessorProps } from "editor_postprocessor.slint";
-import { VerticalBox, HorizontalBox } from "std-widgets.slint";
+import { VerticalBox, HorizontalBox, Palette } from "std-widgets.slint";
 
 export { Theme, QueueRow, WorkerRowData, HistoryRow, ComposerSiteRow, ComposerStudioRow, ComposerProps }
 export { ConfigValueProps, ContentFilterProps, PathRulesProps, PostprocessorProps }
@@ -31,6 +31,23 @@ export component AppWindow inherits Window {
     background: Theme.app-bg;
     default-font-family: Theme.font-body-family;
     default-font-size: Theme.font-size-base;
+    // W7b: the std-widgets (ComboBox/LineEdit/TextEdit/...) take their text
+    // and background colours from the Slint Palette, which follows the OS
+    // colour scheme by default — not the app Theme.  Keep the Palette
+    // scheme synced to Theme.dark (Slint 1.19 has no qualified-name
+    // binding, so this goes through a `changed` callback on a derived
+    // property) so every std widget stays readable in the Dark and Light
+    // app themes on both dark and light OS settings.  Previously, OS dark
+    // + app Light rendered white Palette text on white panels: the header
+    // THEME/Lang combos, the links editor, the destination input and the
+    // Transfers search/filter all appeared empty.
+    property <bool> std-dark: Theme.dark;
+    changed std-dark => {
+        Palette.color-scheme = root.std-dark ? ColorScheme.dark : ColorScheme.light;
+    }
+    init => {
+        Palette.color-scheme = root.std-dark ? ColorScheme.dark : ColorScheme.light;
+    }
 
     shortcut-scope := FocusScope {
         width: 0px; height: 0px;
@@ -205,9 +222,11 @@ export component AppWindow inherits Window {
             height: 2px;
             HorizontalLayout {
                 spacing: 0px;
-                Rectangle { horizontal-stretch: 34; background: Theme.accent-stop-1; }
-                Rectangle { horizontal-stretch: 32; background: Theme.accent-stop-2; }
-                Rectangle { horizontal-stretch: 34; background: Theme.accent-stop-3; }
+                Rectangle { horizontal-stretch: 1; background: Theme.accent-grad-1; }
+                Rectangle { horizontal-stretch: 1; background: Theme.accent-grad-2; }
+                Rectangle { horizontal-stretch: 1; background: Theme.accent-grad-3; }
+                Rectangle { horizontal-stretch: 1; background: Theme.accent-grad-4; }
+                Rectangle { horizontal-stretch: 1; background: Theme.accent-grad-5; }
             }
         }
         HorizontalBox {

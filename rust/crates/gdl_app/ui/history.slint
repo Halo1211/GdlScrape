@@ -1,16 +1,20 @@
 import { Theme, HistoryRow } from "theme.slint";
-import { SectionLabel, GdlButton, TableHeader } from "widgets.slint";
+import { Eyebrow, GdlButton, TableHeader } from "widgets.slint";
 import { VerticalBox, HorizontalBox, ScrollView } from "std-widgets.slint";
 
 export component HistoryPage inherits VerticalBox {
     in property <bool> indonesian: false;
     in property <[HistoryRow]> history-model;
     callback ui-action(string);
-                        padding: 14px;
-                        spacing: 8px;
+    min-height: 0px;
+    padding-left: 4px;
+    padding-right: 4px;
+    padding-top: 8px;
+    padding-bottom: 4px;
+    spacing: 6px;
                         HorizontalBox {
                             spacing: 8px;
-                            SectionLabel { text: root.indonesian ? "RIWAYAT" : "HISTORY"; vertical-alignment: center; }
+                            Eyebrow { text: root.indonesian ? "RIWAYAT" : "HISTORY"; height: 32px; vertical-alignment: center; }
                             Rectangle { horizontal-stretch: 1; }
                             GdlButton { text: root.indonesian ? "Muat ulang" : "Refresh"; kind: "mini"; clicked => { root.ui-action("history-refresh"); } }
                             GdlButton { text: root.indonesian ? "Bersihkan" : "Clear"; kind: "mini"; clicked => { root.ui-action("history-clear"); } }
@@ -36,11 +40,6 @@ export component HistoryPage inherits VerticalBox {
                                         Text { text: row.ident; color: Theme.table-fg; width: 130px; vertical-alignment: center; }
                                         Text { text: row.url; color: Theme.table-fg; horizontal-stretch: 1; vertical-alignment: center; }
                                     }
-                                }
-                                if root.history-model.length == 0 : Text {
-                                    text: "No history yet.";
-                                    color: Theme.subtle-fg;
-                                    horizontal-alignment: center;
                                 }
                             }
                         }

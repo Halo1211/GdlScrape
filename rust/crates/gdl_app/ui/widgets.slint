@@ -25,13 +25,150 @@ export component SubtleText inherits Text {
     wrap: word-wrap;
 }
 
+// Small line icons drawn from rectangles, mirroring the procedural
+// `action_icon` drawings in themes.py (open/folder, paste, trash) at 16px.
+export component ActionIcon inherits Rectangle {
+    in property <string> kind: "";
+    in property <color> icon-color: Theme.button-fg;
+    width: 16px;
+    height: 16px;
+    if root.kind == "open" || root.kind == "folder" : Rectangle {
+        x: 1px;
+        y: 3px;
+        width: 7px;
+        height: 4px;
+        background: #00000000;
+        border-width: 1px;
+        border-color: root.icon-color;
+        border-radius: 1px;
+    }
+    if root.kind == "open" || root.kind == "folder" : Rectangle {
+        x: 1px;
+        y: 6px;
+        width: 14px;
+        height: 9px;
+        background: #00000000;
+        border-width: 1px;
+        border-color: root.icon-color;
+        border-radius: 1px;
+    }
+    if root.kind == "paste" : Rectangle {
+        x: 4px;
+        y: 3px;
+        width: 9px;
+        height: 12px;
+        background: #00000000;
+        border-width: 1px;
+        border-color: root.icon-color;
+        border-radius: 1px;
+    }
+    if root.kind == "paste" : Rectangle {
+        x: 6px;
+        y: 1px;
+        width: 5px;
+        height: 3px;
+        background: #00000000;
+        border-width: 1px;
+        border-color: root.icon-color;
+        border-radius: 1px;
+    }
+    if root.kind == "paste" : Rectangle {
+        x: 6px;
+        y: 6px;
+        width: 5px;
+        height: 1.5px;
+        background: root.icon-color;
+    }
+    if root.kind == "paste" : Rectangle {
+        x: 6px;
+        y: 9px;
+        width: 5px;
+        height: 1.5px;
+        background: root.icon-color;
+    }
+    if root.kind == "trash" : Rectangle {
+        x: 5px;
+        y: 2px;
+        width: 6px;
+        height: 2px;
+        background: #00000000;
+        border-width: 1px;
+        border-color: root.icon-color;
+        border-radius: 1px;
+    }
+    if root.kind == "trash" : Rectangle {
+        x: 2px;
+        y: 4px;
+        width: 12px;
+        height: 2px;
+        background: root.icon-color;
+        border-radius: 1px;
+    }
+    if root.kind == "trash" : Rectangle {
+        x: 4px;
+        y: 6px;
+        width: 8px;
+        height: 9px;
+        background: #00000000;
+        border-width: 1px;
+        border-color: root.icon-color;
+        border-radius: 1px;
+    }
+    if root.kind == "trash" : Rectangle {
+        x: 6.5px;
+        y: 8px;
+        width: 1.5px;
+        height: 5px;
+        background: root.icon-color;
+    }
+    if root.kind == "trash" : Rectangle {
+        x: 9px;
+        y: 8px;
+        width: 1.5px;
+        height: 5px;
+        background: root.icon-color;
+    }
+    if root.kind == "chevron-down" : Rectangle {
+        x: 0px;
+        y: 4px;
+        width: 6px;
+        height: 2.5px;
+        background: root.icon-color;
+        border-radius: 1px;
+    }
+    if root.kind == "chevron-down" : Rectangle {
+        x: 5px;
+        y: 8px;
+        width: 7px;
+        height: 2.5px;
+        background: root.icon-color;
+        border-radius: 1px;
+    }
+    if root.kind == "chevron-down" : Rectangle {
+        x: 10px;
+        y: 4px;
+        width: 6px;
+        height: 2.5px;
+        background: root.icon-color;
+        border-radius: 1px;
+    }
+}
+
 export component GdlButton inherits Rectangle {
     in property <string> text;
     in property <string> kind: "normal";
     in property <bool> is-enabled: true;
     in property <image> icon;
     in property <bool> has-icon: false;
+    in property <string> icon-kind: "";
+    in property <string> trailing-icon-kind: "";
     callback clicked();
+    property <color> fg: !root.is-enabled && root.kind != "ghost" && root.kind != "nav" ? Theme.disabled-fg
+        : root.kind == "primary" ? Theme.primary-fg
+        : root.kind == "danger" ? Theme.danger-fg
+        : root.kind == "warn" ? Theme.warn-fg
+        : root.kind == "ghost" || root.kind == "nav" ? Theme.ghost-fg
+        : ta.has-hover ? Theme.button-hover-fg : Theme.button-fg;
     min-height: root.kind == "primary" || root.kind == "danger" ? Theme.button-strong-min-height : root.kind == "mini" ? Theme.btn-min-height : Theme.button-min-height;
     min-width: root.kind == "mini" ? Theme.mini-min-width : 0px;
     border-radius: root.kind == "mini" ? Theme.radius-button-base : Theme.radius-button;
@@ -61,19 +198,28 @@ export component GdlButton inherits Rectangle {
             height: 16px;
             vertical-alignment: center;
         }
-        Text {
+        if root.icon-kind != "" : VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                alignment: center;
+                ActionIcon { kind: root.icon-kind; icon-color: root.fg; }
+            }
+        }
+        if root.text != "" : Text {
             text: root.text;
             horizontal-stretch: 1;
             horizontal-alignment: center;
             vertical-alignment: center;
             font-size: root.kind == "nav" ? 10px : root.kind == "primary" && Theme.dark ? 11px : Theme.font-size-base;
             font-weight: root.kind == "primary" || root.kind == "danger" ? 900 : root.kind == "normal" || root.kind == "mini" ? 700 : 600;
-            color: !root.is-enabled && root.kind != "ghost" && root.kind != "nav" ? Theme.disabled-fg
-                : root.kind == "primary" ? Theme.primary-fg
-                : root.kind == "danger" ? Theme.danger-fg
-                : root.kind == "warn" ? Theme.warn-fg
-                : root.kind == "ghost" || root.kind == "nav" ? Theme.ghost-fg
-                : ta.has-hover ? Theme.button-hover-fg : Theme.button-fg;
+            color: root.fg;
+        }
+        if root.trailing-icon-kind != "" : VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                alignment: center;
+                ActionIcon { kind: root.trailing-icon-kind; icon-color: root.fg; }
+            }
         }
     }
     ta := TouchArea {
@@ -88,14 +234,22 @@ export component GdlButton inherits Rectangle {
 export component Panel inherits Rectangle {
     in property <string> title: "";
     in property <bool> show-title: false;
+    in property <length> pad-top: Theme.pad-card;
+    in property <length> pad-bottom: Theme.pad-card;
+    in property <length> pad-left: Theme.pad-card;
+    in property <length> pad-right: Theme.pad-card;
+    in property <length> inner-spacing: 8px;
     vertical-stretch: 0;
     background: Theme.panel-bg;
     border-color: Theme.panel-border;
     border-width: 1px;
     border-radius: Theme.radius-card;
     VerticalBox {
-        padding: Theme.pad-card;
-        spacing: 8px;
+        padding-top: root.pad-top;
+        padding-bottom: root.pad-bottom;
+        padding-left: root.pad-left;
+        padding-right: root.pad-right;
+        spacing: root.inner-spacing;
         if root.show-title : SectionLabel { text: root.title; }
         @children
     }
@@ -140,10 +294,11 @@ export component ProgressTrack inherits Rectangle {
 
 
 export component ActivityGraph inherits Rectangle {
-    // No fake samples: bars are drawn only from the live `level`.
-    // `level == 0.0` (no data yet / idle) renders completely empty.
+    // Bars are drawn only from the live `level`; at idle (`level == 0.0`)
+    // the Python trace sits as a flat teal line along the bottom with its
+    // endpoint dot at the right (ActivityGraph default samples are 0.08).
     in property <float> level: 0.0;
-    height: 52px;
+    height: 40px;
     HorizontalLayout {
         spacing: 2px;
         for idx in 48 : Rectangle {
@@ -152,12 +307,27 @@ export component ActivityGraph inherits Rectangle {
             if root.level > 0.0 : Rectangle {
                 x: 0px;
                 width: parent.width;
-                height: root.level * 44px;
-                y: parent.height - self.height;
+                height: root.level * 36px;
+                y: parent.height - 2px - self.height;
                 background: Theme.accent;
                 border-radius: 2px;
             }
         }
+    }
+    Rectangle {
+        x: 0px;
+        y: root.height - 2px;
+        width: root.width;
+        height: 2px;
+        background: Theme.dark ? #32e6d1 : #087f7b;
+    }
+    Rectangle {
+        x: root.width - 7px;
+        y: root.height - 9px;
+        width: 7px;
+        height: 7px;
+        border-radius: 3.5px;
+        background: Theme.dark ? #c8fff7 : #176e70;
     }
 }
 

@@ -1,41 +1,49 @@
 import { Theme } from "theme.slint";
-import { SectionLabel } from "widgets.slint";
+import { Eyebrow } from "widgets.slint";
 import { VerticalBox, HorizontalBox, ComboBox, TextEdit } from "std-widgets.slint";
 
 export component LogPage inherits VerticalBox {
+    in property <bool> indonesian: false;
     in property <[string]> log-filter-items;
     in property <string> log-filter-value: "All";
     in property <string> log-text: "";
     in property <string> log-counts-text: "";
     callback combo-selected(string, string);
-                        padding: 14px;
-                        spacing: 8px;
-                        HorizontalBox {
-                            spacing: 8px;
-                            SectionLabel { text: "LIVE LOG"; vertical-alignment: center; }
-                            Rectangle { horizontal-stretch: 1; }
-                            ComboBox {
-                                width: 200px;
-                                model: root.log-filter-items;
-                                current-value: root.log-filter-value;
-                                selected(value) => { root.combo-selected("log-filter", value); }
-                            }
-                            Text { text: root.log-counts-text; color: Theme.foreground; font-weight: 700; vertical-alignment: center; }
-                        }
-                        Rectangle {
-                            background: Theme.editor-bg;
-                            border-color: Theme.editor-border;
-                            border-width: 1px;
-                            border-radius: Theme.radius-editor;
-                            vertical-stretch: 1;
-                            TextEdit {
-                                width: parent.width;
-                                height: parent.height;
-                                text: root.log-text;
-                                read-only: true;
-                                font-family: Theme.font-mono-family;
-                                font-size: Theme.font-size-mono;
-                                placeholder-text: "Combined logs will appear here.";
-                            }
-                        }
-                    }
+    min-height: 0px;
+    padding-left: 4px;
+    padding-right: 4px;
+    padding-top: 8px;
+    padding-bottom: 4px;
+    spacing: 6px;
+    HorizontalBox {
+        spacing: 8px;
+        Eyebrow { text: "LIVE LOG"; height: 32px; vertical-alignment: center; }
+        Rectangle { horizontal-stretch: 1; }
+        ComboBox {
+            width: 200px;
+            height: 32px;
+            model: root.log-filter-items;
+            current-value: root.log-filter-value;
+            selected(value) => { root.combo-selected("log-filter", value); }
+        }
+        Text { text: root.log-counts-text; color: Theme.foreground; font-weight: 700; height: 32px; vertical-alignment: center; }
+    }
+    Rectangle {
+        background: Theme.editor-bg;
+        border-color: Theme.editor-border;
+        border-width: 1px;
+        border-radius: Theme.radius-editor;
+        vertical-stretch: 1;
+        min-height: 0px;
+        VerticalLayout {
+            padding: 8px;
+            TextEdit {
+                text: root.log-text;
+                read-only: true;
+                font-family: Theme.font-mono-family;
+                font-size: Theme.font-size-mono;
+                placeholder-text: root.indonesian ? "Log gabungan akan muncul di sini." : "Combined logs will appear here.";
+            }
+        }
+    }
+}
