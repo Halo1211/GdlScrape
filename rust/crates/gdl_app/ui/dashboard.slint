@@ -1,0 +1,475 @@
+import { Theme, QueueRow, WorkerRowData, HistoryRow } from "theme.slint";
+import { Eyebrow, SectionLabel, GdlButton, Panel, MetricBlock, ProgressTrack, ActivityGraph, CheckControl, SpinControl, FieldLabel, SubtleText } from "widgets.slint";
+import { TransfersPage } from "transfers.slint";
+import { LogPage } from "log.slint";
+import { WorkersPage } from "workers.slint";
+import { HistoryPage } from "history.slint";
+import { RunPage } from "run.slint";
+import { ToolsPage } from "tools.slint";
+import { SystemPage } from "system.slint";
+import { VerticalBox, HorizontalBox, ScrollView, ComboBox, LineEdit, TextEdit } from "std-widgets.slint";
+
+export component HeaderBar inherits Rectangle {
+    height: 78px;
+    background: Theme.topbar-bg;
+    in property <bool> indonesian: false;
+    in property <bool> compact-mode: false;
+    in property <string> version-text: "";
+    in property <string> ready-text: "READY";
+    in property <bool> ready-good: true;
+    callback combo-selected(string, string);
+            HorizontalBox {
+                padding-left: 24px;
+                padding-right: 26px;
+                padding-top: 12px;
+                padding-bottom: 10px;
+                spacing: 12px;
+                if Theme.dark : Image {
+                    source: @image-url("../assets/gdlscrape-logo-dark.png");
+                    width: 38px;
+                    height: 38px;
+                }
+                if !Theme.dark : Image {
+                    source: @image-url("../assets/gdlscrape-logo-light.png");
+                    width: 38px;
+                    height: 38px;
+                }
+                VerticalBox {
+                    alignment: center;
+                    spacing: 0px;
+                    HorizontalBox {
+                        spacing: 7px;
+                        Text { text: "GDL"; color: Theme.brand-soft-fg; font-size: Theme.font-size-brand; font-weight: 400; }
+                        Text { text: "SCRAPE"; color: Theme.brand-strong-fg; font-size: Theme.font-size-brand; font-weight: 800; }
+                    }
+                    if !root.compact-mode : Text {
+                        text: root.indonesian ? "GALLERY-DL  •  ALUR BATCH" : "GALLERY-DL  •  BATCH PIPELINE";
+                        color: Theme.tagline-fg;
+                        font-size: 10px;
+                        font-weight: 700;
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Eyebrow { text: root.indonesian ? "TEMA" : "THEME"; vertical-alignment: center; }
+                ComboBox {
+                    width: 84px;
+                    height: 28px;
+                    model: root.indonesian ? ["Gelap", "Terang"] : ["Dark", "Light"];
+                    current-index: Theme.dark ? 0 : 1;
+                    selected(value) => { root.combo-selected("theme", value); }
+                }
+                Eyebrow { text: root.indonesian ? "BAHASA" : "LANG"; vertical-alignment: center; }
+                ComboBox {
+                    width: 108px;
+                    height: 28px;
+                    model: ["English", "Indonesia"];
+                    current-index: root.indonesian ? 1 : 0;
+                    selected(value) => { root.combo-selected("language", value); }
+                }
+                Rectangle {
+                    width: 78px;
+                    height: 24px;
+                    border-radius: 12px;
+                    border-width: 1px;
+                    border-color: root.ready-good ? Theme.pill-good-border : Theme.pill-bad-border;
+                    background: root.ready-good ? Theme.pill-good-bg : Theme.pill-bad-bg;
+                    Text {
+                        text: root.ready-text;
+                        color: root.ready-good ? Theme.pill-good-fg : Theme.pill-bad-fg;
+                        font-size: 10px;
+                        font-weight: 900;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        width: parent.width;
+                        height: parent.height;
+                    }
+                }
+                if !root.compact-mode : Text {
+                    text: root.version-text + "  •  DESKTOP";
+                    color: Theme.tagline-fg;
+                    font-size: 10px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+            }
+}
+
+export component LeftRail inherits Rectangle {
+    width: 340px;
+    background: Theme.rail-bg;
+    border-color: Theme.rail-border;
+    border-width: 1px;
+    in property <bool> indonesian: false;
+    in property <string> entry-count-text: "0 LINKS";
+    in property <string> loaded-file-text: "No file loaded";
+    in-out property <string> commands-text: "";
+    in-out property <string> output-dir-text: "./downloads";
+    in-out property <int> workers-value: 3;
+    in-out property <int> retries-value: 0;
+    in-out property <int> delay-value: 0;
+    in property <string> cookies-value: "none";
+    in property <string> archive-value: "zip";
+    in-out property <bool> compress-checked: false;
+    in-out property <bool> webp-checked: false;
+    in property <bool> running: false;
+    in property <bool> retry-enabled-prop: false;
+    in property <string> pause-text: "Pause";
+    callback ui-action(string);
+    callback editor-edited(string);
+    callback output-edited(string);
+    callback spin-changed(string, int);
+    callback combo-selected(string, string);
+    callback toggle-changed(string, bool);
+                ScrollView {
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+                        // LINKS / COMMANDS
+                        Panel {
+                            show-title: false;
+                            VerticalBox {
+                                spacing: 8px;
+                                HorizontalBox {
+                                    Eyebrow { text: root.indonesian ? "TAUTAN / PERINTAH" : "LINKS / COMMANDS"; }
+                                    Rectangle { horizontal-stretch: 1; }
+                                    Text { text: root.entry-count-text; color: Theme.count-badge-fg; font-size: 10px; font-weight: 800; }
+                                }
+                                Rectangle {
+                                    min-height: 190px;
+                                    background: Theme.editor-bg;
+                                    border-color: Theme.editor-border;
+                                    border-width: 1px;
+                                    border-radius: Theme.radius-editor;
+                                    TextEdit {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        text <=> root.commands-text;
+                                        placeholder-text: root.indonesian ? "Tempel URL atau full command gallery-dl. Satu entri per baris." : "Paste URL or full gallery-dl command\nOne entry per line…";
+                                        read-only: root.running;
+                                        font-family: Theme.font-mono-family;
+                                        font-size: Theme.font-size-mono;
+                                        edited(new-text) => { root.editor-edited(new-text); }
+                                    }
+                                }
+                                GridLayout {
+                                    spacing: 6px;
+                                    Row {
+                                        GdlButton { text: root.indonesian ? "Impor" : "Import"; kind: "mini"; is-enabled: !root.running; clicked => { root.ui-action("import"); } }
+                                        GdlButton { text: root.indonesian ? "Tempel" : "Paste"; kind: "mini"; is-enabled: !root.running; clicked => { root.ui-action("paste"); } }
+                                    }
+                                    Row {
+                                        GdlButton { text: root.indonesian ? "Bersihkan" : "Clear"; kind: "mini"; is-enabled: !root.running; clicked => { root.ui-action("clear-input"); }
+                                            col: 0; colspan: 2; }
+                                    }
+                                }
+                                SubtleText { text: root.loaded-file-text; wrap: word-wrap; }
+                            }
+                        }
+                        // DESTINATION
+                        Panel {
+                            show-title: false;
+                            VerticalBox {
+                                spacing: 8px;
+                                Eyebrow { text: root.indonesian ? "TUJUAN" : "DESTINATION"; }
+                                HorizontalBox {
+                                    spacing: 6px;
+                                    LineEdit {
+                                        horizontal-stretch: 1;
+                                        text <=> root.output-dir-text;
+                                        read-only: root.running;
+                                        edited(new-text) => { root.output-edited(new-text); }
+                                    }
+                                    GdlButton {
+                                        text: "";
+                                        width: 38px;
+                                        has-icon: true;
+                                        icon: @image-url("../assets/control-down-dark.png");
+                                        clicked => { root.ui-action("choose-output"); }
+                                    }
+                                }
+                                SubtleText {
+                                    text: root.indonesian ? "Tujuan khusus pada command/database menggantikan folder default ini." : "A command or database row's custom destination overrides this default folder.";
+                                }
+                                GdlButton { text: "Open output folder"; kind: "ghost"; clicked => { root.ui-action("open-output"); } }
+                            }
+                        }
+                        // COMMON SETTINGS
+                        Panel {
+                            show-title: false;
+                            VerticalBox {
+                                spacing: 7px;
+                                Eyebrow { text: root.indonesian ? "PENGATURAN UMUM" : "COMMON SETTINGS"; }
+                                GridLayout {
+                                    spacing: 7px;
+                                    Row {
+                                        FieldLabel { text: root.indonesian ? "Worker" : "Workers"; }
+                                        FieldLabel { text: "Cookies"; }
+                                    }
+                                    Row {
+                                        SpinControl { value <=> root.workers-value; minimum: 1; maximum: 32; is-enabled: !root.running; changed(v) => { root.spin-changed("workers", v); } }
+                                        ComboBox { model: Theme.cookies-items; current-value: root.cookies-value; selected(value) => { root.combo-selected("cookies", value); } }
+                                    }
+                                    Row {
+                                        FieldLabel { text: root.indonesian ? "Coba ulang" : "Retries"; }
+                                        FieldLabel { text: root.indonesian ? "Tunda" : "Delay"; }
+                                    }
+                                    Row {
+                                        SpinControl { value <=> root.retries-value; minimum: 0; maximum: 20; is-enabled: !root.running; changed(v) => { root.spin-changed("retries", v); } }
+                                        SpinControl { value <=> root.delay-value; minimum: 0; maximum: 1440; suffix: " min"; is-enabled: !root.running; changed(v) => { root.spin-changed("delay", v); } }
+                                    }
+                                    Row {
+                                        CheckControl { text: root.indonesian ? "Kompres" : "Compress"; checked <=> root.compress-checked; is-enabled: !root.running; toggled(v) => { root.toggle-changed("compress", v); } }
+                                        ComboBox { model: Theme.archive-items; current-value: root.archive-value; selected(value) => { root.combo-selected("archive", value); } }
+                                    }
+                                    Row {
+                                        CheckControl { text: "PNG → WebP"; checked <=> root.webp-checked; is-enabled: !root.running; toggled(v) => { root.toggle-changed("webp", v); }
+                                            col: 0; colspan: 2; }
+                                    }
+                                }
+                            }
+                        }
+                        // Controls (dashboard: no card title)
+                        Panel {
+                            show-title: false;
+                            VerticalBox {
+                                spacing: 7px;
+                                GdlButton { text: root.indonesian ? "UNDUH" : "DOWNLOAD"; kind: "primary"; is-enabled: !root.running; clicked => { root.ui-action("download"); } }
+                                HorizontalBox {
+                                    spacing: 7px;
+                                    GdlButton { text: root.pause-text; is-enabled: root.running; horizontal-stretch: 1; clicked => { root.ui-action("pause"); } }
+                                    GdlButton { text: root.indonesian ? "Ulangi" : "Retry"; is-enabled: root.retry-enabled-prop; horizontal-stretch: 1; clicked => { root.ui-action("retry"); } }
+                                }
+                                GdlButton { text: root.indonesian ? "Batal Baris" : "Cancel Row"; is-enabled: root.running; clicked => { root.ui-action("cancel-row"); } }
+                                GdlButton { text: root.indonesian ? "HENTIKAN" : "STOP"; kind: "danger"; is-enabled: root.running; clicked => { root.ui-action("stop"); } }
+                            }
+                        }
+                        Rectangle { vertical-stretch: 1; }
+                    }
+                }
+}
+
+export component DashboardView inherits VerticalBox {
+    in property <bool> indonesian: false;
+    in-out property <int> active-page: 0;
+    in-out property <bool> show-queue-menu: false;
+    in-out property <string> output-dir-text: "./downloads";
+    in-out property <string> gdl-cmd-text: "";
+    in-out property <string> config-path-text: "";
+    in property <int> workers-value: 3;
+    in property <int> retries-value: 0;
+    in property <int> delay-value: 0;
+    in property <string> cookies-value: "none";
+    in-out property <string> search-text: "";
+    in property <string> queue-filter-value: "All";
+    in property <string> log-filter-value: "All";
+    in property <[string]> log-filter-items;
+    in property <[QueueRow]> queue-model;
+    in property <[WorkerRowData]> worker-model;
+    in property <[HistoryRow]> history-model;
+    in-out property <int> selected-row: -1;
+    in property <string> metric-rate-text: "0.0 jobs/min";
+    in property <string> metric-completed-text: "0 / 0";
+    in property <string> metric-files-text: "0";
+    in property <string> metric-eta-text: "—";
+    in property <string> pipeline-summary-text: "";
+    in property <string> eta-text: "";
+    in property <string> active-workers-text: "0 / 3";
+    in property <float> completion-fraction: 0.0;
+    in property <float> active-fraction: 0.0;
+    in property <float> activity-level: 0.0;
+    in property <string> log-text: "";
+    in property <string> log-counts-text: "";
+    in property <bool> running: false;
+    in property <bool> retry-enabled-prop: false;
+    in property <string> pause-text: "Pause";
+    callback ui-action(string);
+    callback combo-selected(string, string);
+    callback spin-changed(string, int);
+    callback output-edited(string);
+    callback search-edited(string);
+    callback row-selected(int);
+                padding-left: 14px;
+                padding-right: 18px;
+                padding-top: 14px;
+                padding-bottom: 16px;
+                spacing: 11px;
+                // Metrics panel
+                Panel {
+                    show-title: false;
+                    VerticalBox {
+                        spacing: 4px;
+                        HorizontalBox {
+                            spacing: 10px;
+                            MetricBlock { caption: "THROUGHPUT"; value: root.metric-rate-text; horizontal-stretch: 2; }
+                            MetricBlock { caption: "COMPLETED"; value: root.metric-completed-text; }
+                            MetricBlock { caption: "FILES"; value: root.metric-files-text; purple: true; }
+                            MetricBlock { caption: "ETA"; value: root.metric-eta-text; }
+                        }
+                        ActivityGraph { level: root.activity-level; }
+                    }
+                }
+                // Pipeline panel
+                Panel {
+                    show-title: false;
+                    VerticalBox {
+                        spacing: 6px;
+                        HorizontalBox {
+                            spacing: 10px;
+                            Eyebrow { text: "PIPELINE"; }
+                            Text { text: root.pipeline-summary-text; color: Theme.pipeline-fg; font-size: Theme.font-size-pipeline; }
+                        }
+                        HorizontalBox {
+                            spacing: 10px;
+                            Eyebrow { text: "COMPLETION"; width: 110px; vertical-alignment: center; }
+                            ProgressTrack { fraction: root.completion-fraction; horizontal-stretch: 1; }
+                            Text { text: root.eta-text; color: Theme.foreground; font-weight: 700; width: 90px; }
+                        }
+                        HorizontalBox {
+                            spacing: 10px;
+                            Eyebrow { text: "ACTIVE WORKERS"; width: 110px; vertical-alignment: center; }
+                            ProgressTrack { fraction: root.active-fraction; horizontal-stretch: 1; }
+                            Text { text: root.active-workers-text; color: Theme.subtle-fg; width: 90px; }
+                        }
+                    }
+                }
+                // Action bar (dashboard) + queue-tools menu items (dashboard QMenu)
+                VerticalBox {
+                    spacing: 4px;
+                    HorizontalBox {
+                        spacing: 6px;
+                        GdlButton { text: root.indonesian ? "TAMBAH UNDUHAN" : "ADD DOWNLOADS"; horizontal-stretch: 1; clicked => { root.ui-action("composer"); } }
+                        GdlButton { text: "CONFIG"; horizontal-stretch: 1; clicked => { root.ui-action("config"); } }
+                        GdlButton { text: root.indonesian ? "ALAT ANTREAN" : "QUEUE TOOLS"; horizontal-stretch: 1; clicked => { root.show-queue-menu = !root.show-queue-menu; } }
+                        GdlButton { text: root.indonesian ? "KELOLA" : "MANAGE"; horizontal-stretch: 1; clicked => { root.ui-action("manage"); } }
+                        GdlButton { text: root.indonesian ? "BANTUAN" : "HELP"; horizontal-stretch: 1; clicked => { root.ui-action("help"); } }
+                    }
+                    if root.show-queue-menu : Rectangle {
+                        background: Theme.menu-bg;
+                        border-color: Theme.menu-border;
+                        border-width: 1px;
+                        border-radius: 6px;
+                        VerticalBox {
+                            padding: 6px;
+                            spacing: 2px;
+                            GdlButton { text: root.indonesian ? "Periksa command antrean" : "Preview queued commands"; kind: "ghost"; clicked => { root.show-queue-menu = false; root.ui-action("preview"); } }
+                            GdlButton { text: root.indonesian ? "Hapus job yang persis sama" : "Remove exact duplicate jobs"; kind: "ghost"; clicked => { root.show-queue-menu = false; root.ui-action("dedupe"); } }
+                            GdlButton { text: root.indonesian ? "Edit opsi dan filter antrean…" : "Edit queue options and filters…"; kind: "ghost"; clicked => { root.show-queue-menu = false; root.ui-action("queue-options"); } }
+                        }
+                    }
+                }
+                // Transfer tabs (dashboard TRANSFERS/LOG/WORKERS/HISTORY + ui_shell side tabs RUN/TOOLS/SYSTEM)
+                HorizontalBox {
+                    spacing: 2px;
+                    for page[idx] in [root.indonesian ? "TRANSFER" : "TRANSFERS", "LOG", root.indonesian ? "WORKER" : "WORKERS", root.indonesian ? "RIWAYAT" : "HISTORY", root.indonesian ? "JALANKAN" : "RUN", root.indonesian ? "ALAT" : "TOOLS", root.indonesian ? "SISTEM" : "SYSTEM"] : Rectangle {
+                        height: 34px;
+                        horizontal-stretch: 1;
+                        background: #00000000;
+                        VerticalBox {
+                            spacing: 0px;
+                            Text {
+                                text: page;
+                                color: root.active-page == idx ? Theme.tab-selected-fg : Theme.tab-fg;
+                                font-size: 10px;
+                                font-weight: 800;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                height: 32px;
+                            }
+                            Rectangle {
+                                height: 2px;
+                                background: root.active-page == idx ? Theme.tab-selected-border : #00000000;
+                            }
+                        }
+                        TouchArea { clicked => { root.active-page = idx; } }
+                    }
+                }
+                // Pages
+                Rectangle {
+                    vertical-stretch: 1;
+                    min-height: 0px;
+                    background: Theme.panel-bg;
+                    border-color: Theme.panel-border;
+                    border-width: 1px;
+                    border-radius: Theme.radius-card;
+                    if root.active-page == 0 : TransfersPage {
+                        width: parent.width;
+                        height: parent.height;
+                        indonesian: root.indonesian;
+                        search-text <=> root.search-text;
+                        queue-filter-value: root.queue-filter-value;
+                        queue-model: root.queue-model;
+                        selected-row <=> root.selected-row;
+                        search-edited(t) => { root.search-edited(t); }
+                        combo-selected(w, v) => { root.combo-selected(w, v); }
+                        row-selected(i) => { root.row-selected(i); }
+                    }
+                    if root.active-page == 1 : LogPage {
+                        width: parent.width;
+                        height: parent.height;
+                        log-filter-items: root.log-filter-items;
+                        log-filter-value: root.log-filter-value;
+                        log-text: root.log-text;
+                        log-counts-text: root.log-counts-text;
+                        combo-selected(w, v) => { root.combo-selected(w, v); }
+                    }
+                    if root.active-page == 2 : WorkersPage {
+                        width: parent.width;
+                        height: parent.height;
+                        indonesian: root.indonesian;
+                        worker-model: root.worker-model;
+                    }
+                    if root.active-page == 3 : HistoryPage {
+                        width: parent.width;
+                        height: parent.height;
+                        indonesian: root.indonesian;
+                        history-model: root.history-model;
+                        ui-action(a) => { root.ui-action(a); }
+                    }
+                    if root.active-page == 4 : RunPage {
+                        width: parent.width;
+                        height: parent.height;
+                        indonesian: root.indonesian;
+                        workers-value: root.workers-value;
+                        retries-value: root.retries-value;
+                        delay-value: root.delay-value;
+                        cookies-value: root.cookies-value;
+                        output-dir-text <=> root.output-dir-text;
+                        completion-fraction: root.completion-fraction;
+                        pipeline-summary-text: root.pipeline-summary-text;
+                        eta-text: root.eta-text;
+                        running: root.running;
+                        pause-text: root.pause-text;
+                        retry-enabled-prop: root.retry-enabled-prop;
+                        ui-action(a) => { root.ui-action(a); }
+                        spin-changed(w, v) => { root.spin-changed(w, v); }
+                        combo-selected(w, v) => { root.combo-selected(w, v); }
+                        output-edited(t) => { root.output-edited(t); }
+                    }
+                    if root.active-page == 5 : ToolsPage {
+                        width: parent.width;
+                        height: parent.height;
+                        indonesian: root.indonesian;
+                        ui-action(a) => { root.ui-action(a); }
+                    }
+                    if root.active-page == 6 : SystemPage {
+                        width: parent.width;
+                        height: parent.height;
+                        indonesian: root.indonesian;
+                        gdl-cmd-text <=> root.gdl-cmd-text;
+                        config-path-text <=> root.config-path-text;
+                        ui-action(a) => { root.ui-action(a); }
+                    }
+                }
+            }
+
+export component StatusBar inherits Rectangle {
+    height: 24px;
+    background: Theme.statusbar-bg;
+    border-color: Theme.statusbar-border;
+    border-width: 1px;
+    in property <string> status-text: "Ready";
+            HorizontalBox {
+                padding-left: 12px;
+                Text { text: root.status-text; color: Theme.statusbar-fg; font-size: 10px; vertical-alignment: center; }
+            }
+}

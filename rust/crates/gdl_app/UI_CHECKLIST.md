@@ -9,9 +9,9 @@ jendela utama mengikuti `dashboard_ui.py`; halaman Run/Tools/System dari
 Semua baris terisi: tidak ada item kosong. Kolom "Status" menerangkan
 pemetaan/implementasi atau batasan Slint 1.19 yang diketahui.
 
-## Tema (themes.py -> global `Theme` di ui/main.slint)
+## Tema (themes.py -> global `Theme` di ui/theme.slint; layout terpecah per berkas di ui/, akar `AppWindow` hanya di ui/main.slint)
 
-Tabel perbandingan nilai lengkap ada di komentar header `ui/main.slint`
+Tabel perbandingan nilai lengkap ada di komentar header `ui/theme.slint`
 (setiap selector QSS, dark & light, base & dashboard overlay).
 Ringkasan cakupan:
 
@@ -59,7 +59,7 @@ sesuai tugas (2).
 | Header 78px: logo 38px, `GDL` soft + `SCRAPE` strong, tagline `GALLERY-DL • BATCH PIPELINE` | header Rectangle 78px + logo kondisional tema + teks brand/tagline (ID: `ALUR BATCH`) | terhubung |
 | `LANG` + combo English/Indonesia (108px), `THEME` + combo Dark/Light (84px) | ComboBox header; bahasa mengganti label utama + teks bantuan | terhubung |
 | Pill `READY`/`RUNNING`/`GALLERY-DL MISSING` (statusPill/good/bad) | pill kustom dari `refresh_env()`/`running_ready_label()` crate | terhubung |
-| Versi `v{version} • DESKTOP` | teks header dari `CARGO_PKG_VERSION` | terhubung |
+| Versi `v{version} • DESKTOP` | teks header dari versi publik `pyproject.toml` (`[project] version`), dibaca `build.rs` saat build ke `GDL_PUBLIC_VERSION` (bukan `CARGO_PKG_VERSION` workspace `0.0.0`) | terhubung |
 | Accent line 2px gradient | 3 segmen `accent-stop-1/2/3` | terhubung |
 | Mode compact menyembunyikan tagline+versi saat sempit | properti `compact-mode` (toggle dari Feature Hub) menyembunyikan tagline/versi + rail | terhubung |
 | Splitter kiri 330 / kanan stretch | HorizontalBox: rail 340px tetap + dashboard stretch | terhubung (splitter drag tidak ada di Slint) |
@@ -82,7 +82,7 @@ sesuai tugas (2).
 | Elemen Python | Slint | Status |
 | --- | --- | --- |
 | Metrik THROUGHPUT `0.0 jobs/min`, COMPLETED `0 / 0`, FILES `0` (purple), ETA `—` | MetricBlock x4 dari controller (rate dihitung seperti `_update_counts`) | terhubung |
-| ActivityGraph 48 sampel, tinggi 46..58 | `ActivityGraph` batang dari `activity-level` (formula dashboard) | terhubung (batang, bukan polyline) |
+| ActivityGraph 48 sampel, tinggi 46..58 | `ActivityGraph` batang dari `activity-level` (formula dashboard); tanpa data (`total==0 && active==0`) level `0.0` sehingga grafik kosong — tidak ada sampel palsu | terhubung (batang, bukan polyline) |
 | PIPELINE + ringkasan `0/0 · Done 0 · Failed 0 · Stopped 0`, COMPLETION progress + `ETA: —`, ACTIVE WORKERS progress + `0 / 3` | Panel pipeline + ProgressTrack x2 + teks dari `QueueCounts`/controller lokal | terhubung |
 | Action bar: ADD DOWNLOADS, CONFIG, QUEUE TOOLS, MANAGE, HELP (Preview/Dedupe hidden) | GdlButton sebaris; QUEUE TOOLS membuka dropdown menu 3 item (Preview queued commands / Remove exact duplicate jobs / Edit queue options and filters…) | terhubung |
 | Tab TRANSFERS/LOG/WORKERS/HISTORY | tab bar kustom + 4 halaman di bawah | terhubung |
@@ -162,6 +162,7 @@ sesuai tugas (2).
 | Elemen Python | Slint | Status |
 | --- | --- | --- |
 | Dialog info/warning/error dengan teks panjang + Close | overlay pesan generik (judul+TextEdit+Close) untuk preview, health, version, validate, analyze, group/sort, dry-run, archive help, manage, composer, dll. | terhubung |
+| `QMessageBox.question` (Clear/Dedupe/Target warning/Delayed start) | modal `PopupWindow` (`no-auto-close`) di `ui/dialogs.slint`: `QueueServices::confirm` tidak lagi auto-yes — ia mencatat permintaan dan menjawab "no" sehingga aksi batal bersih; tombol Confirm mengaktifkan token persetujuan satu kali lalu aksi asal dijalankan ulang, tombol Cancel membuang permintaan tanpa aksi apa pun | terhubung |
 | Tooltip/status-tip per kontrol (`_describe`) | Slint 1.19 tidak menyediakan tooltip kustom; deskripsi yang sama ditampilkan sebagai teks hint tetap di halaman Tools/Feature Hub dan di dialog pesan | terhubung sebagai hint |
 
 ## window.py — state & shortcut

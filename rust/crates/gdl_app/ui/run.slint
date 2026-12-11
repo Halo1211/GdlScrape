@@ -1,0 +1,118 @@
+import { Theme } from "theme.slint";
+import { FieldLabel, SubtleText, GdlButton, Panel, ProgressTrack, SpinControl } from "widgets.slint";
+import { VerticalBox, HorizontalBox, ScrollView, ComboBox, LineEdit } from "std-widgets.slint";
+
+export component RunPage inherits ScrollView {
+    in property <bool> indonesian: false;
+    in property <int> workers-value: 3;
+    in property <int> retries-value: 0;
+    in property <int> delay-value: 0;
+    in property <string> cookies-value: "none";
+    in-out property <string> output-dir-text: "./downloads";
+    in property <float> completion-fraction: 0.0;
+    in property <string> pipeline-summary-text: "";
+    in property <string> eta-text: "";
+    in property <bool> running: false;
+    in property <string> pause-text: "Pause";
+    in property <bool> retry-enabled-prop: false;
+    callback ui-action(string);
+    callback spin-changed(string, int);
+    callback combo-selected(string, string);
+    callback output-edited(string);
+                        VerticalLayout {
+                            padding: 14px;
+                            spacing: 9px;
+                            Panel {
+                                show-title: true;
+                                title: root.indonesian ? "Konfigurasi Jalankan" : "Run Config";
+                                GridLayout {
+                                    spacing: 8px;
+                                    Row { FieldLabel { text: root.indonesian ? "Worker" : "Workers"; } FieldLabel { text: "Cookies"; } }
+                                    Row {
+                                        SpinControl { value: root.workers-value; minimum: 1; maximum: 32; is-enabled: !root.running; changed(v) => { root.spin-changed("workers", v); } }
+                                        ComboBox { model: Theme.cookies-items; current-value: root.cookies-value; selected(value) => { root.combo-selected("cookies", value); } }
+                                    }
+                                    Row {
+                                        FieldLabel { text: root.indonesian ? "Folder output" : "Output dir"; }
+                                        FieldLabel { text: ""; }
+                                    }
+                                    Row {
+                                        HorizontalBox {
+                                            spacing: 6px;
+                                            LineEdit { horizontal-stretch: 1; text <=> root.output-dir-text; read-only: root.running; edited(new-text) => { root.output-edited(new-text); } }
+                                            GdlButton { text: "…"; kind: "mini"; width: 34px; clicked => { root.ui-action("choose-output"); } }
+                                        }
+                                    }
+                                    Row { FieldLabel { text: root.indonesian ? "Coba ulang" : "Retries"; } FieldLabel { text: root.indonesian ? "Tunda" : "Delay"; } }
+                                    Row {
+                                        SpinControl { value: root.retries-value; minimum: 0; maximum: 20; is-enabled: !root.running; changed(v) => { root.spin-changed("retries", v); } }
+                                        SpinControl { value: root.delay-value; minimum: 0; maximum: 1440; suffix: " min"; is-enabled: !root.running; changed(v) => { root.spin-changed("delay", v); } }
+                                    }
+                                }
+                            }
+                            Panel {
+                                show-title: true;
+                                title: root.indonesian ? "Progres" : "Progress";
+                                VerticalBox {
+                                    spacing: 6px;
+                                    ProgressTrack { fraction: root.completion-fraction; height: 18px; }
+                                    HorizontalBox {
+                                        Text { text: root.pipeline-summary-text; color: Theme.foreground; font-weight: 700; }
+                                        Rectangle { horizontal-stretch: 1; }
+                                        Text { text: root.eta-text; color: Theme.subtle-fg; }
+                                    }
+                                }
+                            }
+                            Panel {
+                                show-title: true;
+                                title: root.indonesian ? "Kontrol" : "Controls";
+                                VerticalBox {
+                                    spacing: 8px;
+                                    GdlButton { text: root.indonesian ? "Mulai" : "Start"; kind: "primary"; is-enabled: !root.running; clicked => { root.ui-action("download"); } }
+                                    GridLayout {
+                                        spacing: 8px;
+                                        Row {
+                                            GdlButton { text: root.pause-text; is-enabled: root.running; clicked => { root.ui-action("pause"); } }
+                                            GdlButton { text: root.indonesian ? "Batal Baris" : "Cancel Row"; is-enabled: root.running; clicked => { root.ui-action("cancel-row"); } }
+                                        }
+                                        Row {
+                                            GdlButton { text: root.indonesian ? "Stop" : "Stop"; kind: "danger"; is-enabled: root.running; clicked => { root.ui-action("stop"); } }
+                                            GdlButton { text: root.indonesian ? "Ulangi" : "Retry Failed"; kind: "warn"; is-enabled: root.retry-enabled-prop; clicked => { root.ui-action("retry"); } }
+                                        }
+                                    }
+                                }
+                            }
+                            Panel {
+                                show-title: true;
+                                title: root.indonesian ? "Alat Cepat" : "Quick Tools";
+                                VerticalBox {
+                                    spacing: 6px;
+                                    GridLayout {
+                                        spacing: 6px;
+                                        Row {
+                                            GdlButton { text: root.indonesian ? "Bantuan" : "Help"; clicked => { root.ui-action("help"); } }
+                                            GdlButton { text: root.indonesian ? "Perancang" : "Composer"; clicked => { root.ui-action("composer"); } }
+                                        }
+                                        Row {
+                                            GdlButton { text: "Templates"; clicked => { root.ui-action("templates"); } }
+                                            GdlButton { text: root.indonesian ? "Pratinjau Impor" : "Import Preview"; clicked => { root.ui-action("import-preview"); } }
+                                        }
+                                        Row {
+                                            GdlButton { text: root.indonesian ? "Pratinjau" : "Preview"; clicked => { root.ui-action("preview"); } }
+                                            GdlButton { text: root.indonesian ? "Hapus Duplikat" : "Dedupe"; clicked => { root.ui-action("dedupe"); } }
+                                        }
+                                        Row {
+                                            GdlButton { text: root.indonesian ? "Simpan Sesi" : "Save Session"; clicked => { root.ui-action("save-session"); } }
+                                            GdlButton { text: root.indonesian ? "Muat Sesi" : "Load Session"; clicked => { root.ui-action("load-session"); } }
+                                        }
+                                        Row {
+                                            GdlButton { text: root.indonesian ? "Cek Sistem" : "Health Check"; clicked => { root.ui-action("health"); } }
+                                            GdlButton { text: root.indonesian ? "Hub Fitur" : "Feature Hub"; clicked => { root.ui-action("feature-hub"); } }
+                                        }
+                                    }
+                                    SubtleText { text: root.indonesian ? "Alat harian ada di sini. Antrean dan Laporan ada di Alat. Arsip dan Kompresi ada di Hub Fitur." : "Daily tools are here. Queue and Reports are in Tools. Archive and Compression are in Feature Hub."; }
+                                }
+                            }
+                            Rectangle { vertical-stretch: 1; }
+                        }
+                    }

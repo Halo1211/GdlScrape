@@ -1,0 +1,384 @@
+// GdlScrape — Slint port of the PySide6 UI (gallery_dl_app).
+//
+// Sources ported here (behavior parity, same order/texts):
+//   * gallery_dl_app/themes.py      — every colour/font/radius/padding/state
+//   * gallery_dl_app/dashboard_ui.py— the effective main window (it overrides
+//                                     UiShellMixin._build_ui at runtime)
+//   * gallery_dl_app/ui_shell.py    — Run / Tools / System side pages, the
+//                                     Feature Hub dialog and the Help Center
+//   * gallery_dl_app/window.py      — window title/size/minimum (1220x760,
+//                                     min 1000x640) and controller state
+//
+// ---------------------------------------------------------------------------
+// THEME COMPARISON TABLE (themes.py -> Slint global `Theme` in this file)
+// DARK_QSS / LIGHT_QSS are the base styles; the dashboard blocks appended in
+// themes.py (DARK_QSS += ... / LIGHT_QSS += ...) override them.  Where both
+// exist the *effective* dashboard value is the Theme default and the base
+// value is kept in a `-base` property so nothing from themes.py is lost.
+//
+//  Python selector                     Dark            Light           Slint property
+//  * font-family                       Segoe UI/Inter  Segoe UI/Inter  font-body-family
+//  * font-size                         12px            12px            font-size-base
+//  mono (QPlainTextEdit)               Cascadia Mono 11-12px           font-mono-family, font-size-mono
+//  QMainWindow bg (base)               #11161d         #f5f7fb          window-bg
+//  QWidget#appRoot/#dashboard          #05080e         #f3f7fb          app-bg
+//  QPalette WindowText/Text            #eef3ff         #172033          foreground / text-base
+//  QPalette Base                       #080d13         #ffffff          base-bg
+//  QPalette AlternateBase              #151b23         #f7f9fc          alternate-base-bg
+//  QPalette ToolTipBase/Text           #101827/#dbe7f7 #ffffff/#26364d tooltip-bg/fg
+//  QPalette Button/ButtonText          #1f2935/#f3f7ff #ffffff/#172033 button-palette-bg
+//  QPalette Link/Highlight             #58a8ff         #2368c4          link / highlight
+//  QPalette PlaceholderText            #738299         #7b899d          placeholder-fg
+//  QPalette Disabled Text/ButtonText   #667386         #9aa6b8          disabled-fg
+//  QLabel                              #aeb8c8         #46566e          label-fg
+//  QLabel#title                        #59a2ff 24px800 #2368c4 24px800  title-fg / font-size-title
+//  QLabel#subtle                       #8b98aa         #6c7890          subtle-fg
+//  QLabel#good (base)                  #48dd73 700     #198754 700      good-base-fg
+//  QLabel#bad (base)                   #ff5d57 700     #d63333 700      bad-base-fg
+//  QLabel#sectionTitle                 #ffffff 13px900 #172033 13px900 section-fg / font-size-section
+//  QLabel#fieldLabel                   #aeb8c8 12px600 #46566e 12px600  field-label-fg
+//  QFrame#separatorLine                #303a48         #d9e1ec          separator-bg
+//  QFrame#card (base)                  #151b23/#303a48 r10              card-base-bg/border/radius
+//  QFrame#panel/#card (dashboard)      #0a0f18/#253346 r12              panel-bg/border, radius-card
+//  QGroupBox                           #151b23/#303a48 r14 pad12       groupbox-*
+//  QFrame#topBar                       #060910/#1d2d3b #ffffff/#dbe5ef  topbar-bg/border
+//  QFrame#accentLine gradient stops    #39dfe1/#8f7cff/#142431          accent-stop-1/2/3
+//                                      (#19bcb6/#7567dc/#d8e5ef light)
+//  QLabel#brandMark                    #76eff0 34px300 #16a6a2 34px300  brand-mark-fg
+//  QLabel#brandSoft                    #8894aa 18px400 #66758a 18px400  brand-soft-fg
+//  QLabel#brandStrong                  #f2f5ff 18px800 #172238 18px800  brand-strong-fg / font-size-brand
+//  QLabel#brandTagline/#versionLabel   #738299 10px700 #63748c 10px700  tagline-fg
+//  QLabel#eyebrow/#metricCaption       #91a2bc 10px800 #63748c 10px800  eyebrow-fg
+//  QLabel#statusPill                   #35e5b5/#071a18/#1f745f r12      pill-good-fg/bg/border
+//                                      #087b65/#e6f8f2/#91d8c5 light
+//  QLabel#good (dashboard pill)        #35e5b5/#071a18/#1f745f          pill-good-*
+//  QLabel#bad (dashboard pill)         #ff7a8f/#211017/#713345          pill-bad-*
+//  QLabel#countBadge                   #35e5c7 10px800 #078b84 10px800  count-badge-fg
+//  QFrame#leftRail                     #080c13/#263445 #f8fbfe/#d5e1ed  rail-bg/border
+//  QLabel#metricValue                  #39e0cf 24px800 #098d85 24px800  metric-value-fg / font-size-metric
+//  QLabel#metricValuePurple            #9687ff 24px800 #6d5bd0 24px800  metric-purple-fg
+//  QLabel#pipelineSummary              #f1ad55 11px    #a75a04 11px    pipeline-fg / font-size-pipeline
+//  QPlainTextEdit#linkEditor/#liveLog  #050810/#243246 r9 #75e5dc 11px   editor-bg/border/fg, radius-editor
+//                                      #fbfdff/#cad8e6/#176e70 light
+//  QLineEdit/QSpinBox/QComboBox        #070b12/#28384c r8 #d9e4f5       input-bg/border/fg, radius-input
+//  ..:focus                            border #38daca #4ea1ff(base sel) focus-border (light: base
+//                                      highlight #2368c4, no explicit focus rule in LIGHT_QSS)
+//  inputs padding/min-height           3px 8px / 26px (dash) 22px(base) pad-input-v/h, input-min-height
+//  QPushButton                         #101725/#304057 r8 #c4cede70     button-bg/border/fg, radius-button
+//  QPushButton:hover                   #152235/#42bcb6/#ffffff          button-hover-bg/border/fg
+//  QPushButton:pressed                 #334253 (base)  (light: none)    button-pressed-bg
+//  QPushButton:disabled                #667386/#171d25/#252e39          disabled-fg/bg, button-disabled-border
+//                                      light #9aa6b8/#f3f5f8 (+border #ccd7e6 base button)
+//  QPushButton#primary (dashboard)     #0b2c2d/#277e79/#58eee0 36px11px900  primary-bg/border/fg
+//  QPushButton#primary:hover           #0d3b3a/#4be5d5                  primary-hover-bg/border
+//  QPushButton#primary (base)          #58a8ff/#06111f 13px900           primary-base-bg/fg
+//                                      light base #4a9cff/#ffffff; light dash #087f7b/#066b68hover
+//  QPushButton#danger (dashboard)      #ff6379/#13070b 36px900           danger-bg/fg
+//  QPushButton#danger:hover            #ff7f91         #ff6d67(base)    danger-hover-bg
+//  QPushButton#danger (base)           #ff554f/#ffffff                   danger-base-bg
+//                                      light dash #e65368/#ffffff
+//  QPushButton#warn                    #8a6519/#fff1c4 #ffd166/#4d3600  warn-bg/fg
+//  QPushButton#ghost/#navButton        transparent/#29394d/#93a3bc       ghost-bg/border/fg
+//                                      light ghost #cbd9e7/#50647d; nav font-size 10px
+//  QPushButton#mini                    pad 3px 6px min-w 64px            pad-mini-*, mini-min-width
+//  _btn() (ui_shell)                   min-w 68px min-h 26px              btn-min-width/height
+//  QCheckBox                           #f2f6ff spacing8                  checkbox-fg
+//  QCheckBox::indicator                15x15 r4                          checkbox-size/radius
+//  ..:unchecked                        border #465366 bg #11161d        checkbox-border/bg
+//  ..:checked (+glyph QSS)             border/bg #4a9cff both themes    checkbox-checked-bg/border
+//  QProgressBar (dashboard)            #111724 r4 h7 chunk gradient      progress-track-bg, radius-progress
+//                                      #3de4e0 -> #8c7cff                progress-chunk-start/end
+//  QProgressBar (base)                 #080d13/#253040 r6 h14 #58a8ff    progress-base-*
+//                                      light #e8edf5/#d9e1ec, chunk #4a9cff
+//  QHeaderView::section (dashboard)    #090e17/#8291aa/#28364a 10px800   table-header-bg/fg/border
+//                                      light #f3f7fb/#61738b/#d7e2ed
+//  QHeaderView::section (base)         #1d2532/#8fc2ff 800               table-header-base-*
+//  QTableWidget (dashboard)            #070b12 alt #0b0e19/#1f2c3e r9    table-bg/alt-bg/border
+//                                      sel #171638; light #ffffff/#f7f9fc/#d7e2ed
+//  QTableWidget::item                  pad 8px 6px border-b #1d2638     table-row-border; row h 44 (dash)
+//  QTabBar::tab (transferTabs dash)    transparent #75849a pad10x16      tab-fg
+//  ..::selected                        #43ddce + border-b 2px #43ddce    tab-selected-fg/border
+//                                      light #687a91 / #087f7b + #19aaa3
+//  QTabBar::tab (base)                 #1a2230/#aeb8c8 r8 pad6x10        tab-base-bg/fg
+//                                      selected #273247/#ffffff; light #edf3fb, sel #ffffff/#172033
+//  QTabWidget::pane                    border #303a48 r10                tab-pane-border
+//  QScrollBar vertical (dashboard)     track #080c13 w8 handle #2c3c51   scrollbar-track/handle
+//                                      hover #53667c; light base track #eef3f8 w10 handle #b8c5d6
+//  QSpinBox up/down buttons            w18 bg #111820 hover #243044      spin-button-bg/hover-bg
+//                                      light #eef3fb / #dde8f7; arrows 8px (glyph QSS pins 11px PNG)
+//  QSpinBox min-width 88 / QComboBox min-width 108 / headerCombo pad 3x4 combo-min-width, spin-min-width
+//  QComboBox::drop-down                width 22px                        combo-dropdown-width
+//  QComboBox popup                     #080d13/#303a48 sel #273247      combo-popup-*
+//                                      light #ffffff/#ccd7e6 sel #e5f0ff fg #1559a6
+//  QSplitter handle                    #263546 w1 #d4dfeb light          splitter-bg
+//  QStatusBar                          #05080e/#697990/#172331 10px      statusbar-bg/fg/border
+//                                      light #ffffff/#62748c/#d7e2ed
+//  QMenu                               #0b111a/#304057 pad6             menu-bg/border
+//  QMenu::item                         #d7e1f0 pad7x28x7x10 r5           menu-item-fg
+//  QMenu::item:selected                #173044/#65eee1                   menu-selected-bg/fg
+//                                      light #ffffff/#ccd7e6, item #172033, sel #e5f0ff/#1559a6
+//  QMenu::separator                    1px #26364a margin5x8             menu-separator-bg
+//  QToolTip                            #101827/#dbe7f7/#34465e pad5      tooltip-bg/fg/border
+//                                      light #ffffff/#26364d/#bfcddd
+//  QMessageBox                         bg #11161d label max-w500 pad6    dialog-bg (light #f5f7fb)
+//                                      button min-w68 min-h26 pad4x10
+//  QDialog                             QLabel min-h14, button min-h26    dialog-label/button-min-height
+//  SERVICE_COLORS (themes.py)          kemono #ff7ab6 coomer #ff9f43 patreon #ff6b4a fanbox #4ea8ff
+//                                      gumroad #3ecf8e pixiv #5b8cff twitter #1da1f2 instagram #e1306c
+//                                      reddit #ff4500                     service-colors (same order)
+//  STATUS_COLORS                       queued #9aa8ba running #58a8ff done #48dd73 failed #ff5d57
+//                                      stopped #f0a020 cancelled #c08cff skipped #9aa8ba idle #9aa8ba
+//                                      paused #f0a020                       status-colors (same order)
+//  DWM caption (apply_native_window_theme) caption #11161d/#ffffff        dwm-caption-bg
+//                                      title text #eef3ff/#172033         dwm-title-fg
+//  _control_glyph_qss                  up/down PNG 11px, check PNG        control-arrow-size (assets)
+//
+// Notes: Slint has no per-control :pressed/:focus styling for native std
+// widgets, so buttons/checkbox/spin controls below are custom components
+// driven by TouchArea hover/pressed state and the Theme tokens above.  The
+// std LineEdit/ComboBox/TextEdit widgets receive the same colours where
+// Slint exposes them.
+// ---------------------------------------------------------------------------
+
+export struct QueueRow {
+    num: string,
+    service: string,
+    ident: string,
+    dest: string,
+    tag: string,
+    status: string,
+    stats: string,
+    status-color: color,
+    service-color: color,
+}
+
+export struct WorkerRowData {
+    worker: string,
+    status: string,
+    link: string,
+    status-color: color,
+}
+
+export struct HistoryRow {
+    time: string,
+    status: string,
+    service: string,
+    ident: string,
+    url: string,
+    status-color: color,
+}
+
+export global Theme {
+    in-out property <bool> dark: true;
+    // fonts
+    out property <string> font-body-family: "Segoe UI, Inter, Helvetica Neue, Arial, sans-serif";
+    out property <string> font-mono-family: "Cascadia Mono, JetBrains Mono, Consolas, monospace";
+    out property <length> font-size-base: 12px;
+    out property <length> font-size-mono: 11px;
+    out property <length> font-size-title: 24px;
+    out property <length> font-size-brand: 18px;
+    out property <length> font-size-brand-mark: 34px;
+    out property <length> font-size-section: 13px;
+    out property <length> font-size-metric: 24px;
+    out property <length> font-size-pipeline: 11px;
+    out property <length> font-size-eyebrow: 10px;
+    // palette / window (base QPalette + dashboard appRoot)
+    out property <color> window-bg: dark ? #11161d : #f5f7fb;
+    out property <color> app-bg: dark ? #05080e : #f3f7fb;
+    out property <color> foreground: dark ? #f2f5ff : #172238;
+    out property <color> text-base: dark ? #eef3ff : #172033;
+    out property <color> base-bg: dark ? #080d13 : #ffffff;
+    out property <color> alternate-base-bg: dark ? #151b23 : #f7f9fc;
+    out property <color> button-palette-bg: dark ? #1f2935 : #ffffff;
+    out property <color> link: dark ? #58a8ff : #2368c4;
+    out property <color> highlight: dark ? #4ea1ff : #2368c4;
+    out property <color> highlighted-text: #ffffff;
+    out property <color> placeholder-fg: dark ? #738299 : #7b899d;
+    out property <color> muted: dark ? #91a2bc : #63748c;
+    out property <color> label-fg: dark ? #aeb8c8 : #46566e;
+    out property <color> subtle-fg: dark ? #8b98aa : #6c7890;
+    out property <color> field-label-fg: dark ? #aeb8c8 : #46566e;
+    out property <color> title-fg: dark ? #59a2ff : #2368c4;
+    out property <color> section-fg: dark ? #ffffff : #172033;
+    out property <color> eyebrow-fg: dark ? #91a2bc : #63748c;
+    out property <color> tagline-fg: dark ? #738299 : #63748c;
+    out property <color> brand-mark-fg: dark ? #76eff0 : #16a6a2;
+    out property <color> brand-soft-fg: dark ? #8894aa : #66758a;
+    out property <color> brand-strong-fg: dark ? #f2f5ff : #172238;
+    out property <color> good-base-fg: dark ? #48dd73 : #198754;
+    out property <color> bad-base-fg: dark ? #ff5d57 : #d63333;
+    out property <color> separator-bg: dark ? #303a48 : #d9e1ec;
+    out property <color> splitter-bg: dark ? #263546 : #d4dfeb;
+    out property <color> dialog-bg: dark ? #11161d : #f5f7fb;
+    out property <color> dwm-caption-bg: dark ? #11161d : #ffffff;
+    out property <color> dwm-title-fg: dark ? #eef3ff : #172033;
+    // top bar / accent line / rails / panels
+    out property <color> topbar-bg: dark ? #060910 : #ffffff;
+    out property <color> topbar-border: dark ? #1d2d3b : #dbe5ef;
+    out property <color> accent-stop-1: dark ? #39dfe1 : #19bcb6;
+    out property <color> accent-stop-2: dark ? #8f7cff : #7567dc;
+    out property <color> accent-stop-3: dark ? #142431 : #d8e5ef;
+    out property <color> rail-bg: dark ? #080c13 : #f8fbfe;
+    out property <color> rail-border: dark ? #263445 : #d5e1ed;
+    out property <color> panel-bg: dark ? #0a0f18 : #ffffff;
+    out property <color> panel-border: dark ? #253346 : #d7e2ed;
+    out property <color> card-base-bg: dark ? #151b23 : #ffffff;
+    out property <color> card-base-border: dark ? #303a48 : #d9e1ec;
+    out property <color> groupbox-bg: dark ? #151b23 : #ffffff;
+    out property <color> groupbox-border: dark ? #303a48 : #d9e1ec;
+    out property <length> radius-card: 12px;
+    out property <length> radius-card-base: 10px;
+    out property <length> radius-groupbox: 14px;
+    out property <length> pad-card: 14px;
+    out property <length> pad-groupbox: 12px;
+    // status pill / metrics / badges
+    out property <color> pill-good-fg: dark ? #35e5b5 : #087b65;
+    out property <color> pill-good-bg: dark ? #071a18 : #e6f8f2;
+    out property <color> pill-good-border: dark ? #1f745f : #91d8c5;
+    out property <color> pill-bad-fg: dark ? #ff7a8f : #d63333;
+    out property <color> pill-bad-bg: dark ? #211017 : #f3f5f7;
+    out property <color> pill-bad-border: dark ? #713345 : #d9e1ec;
+    out property <color> count-badge-fg: dark ? #35e5c7 : #078b84;
+    out property <color> metric-value-fg: dark ? #39e0cf : #098d85;
+    out property <color> metric-purple-fg: dark ? #9687ff : #6d5bd0;
+    out property <color> pipeline-fg: dark ? #f1ad55 : #a75a04;
+    // inputs / editor / log
+    out property <color> input-bg: dark ? #070b12 : #ffffff;
+    out property <color> input-border: dark ? #28384c : #d9e1ec;
+    out property <color> input-fg: dark ? #d9e4f5 : #172033;
+    out property <color> focus-border: dark ? #38daca : #2368c4;
+    out property <color> focus: dark ? #38daca : #087f7b;
+    out property <color> editor-bg: dark ? #050810 : #fbfdff;
+    out property <color> editor-border: dark ? #243246 : #cad8e6;
+    out property <color> editor-fg: dark ? #75e5dc : #176e70;
+    out property <color> log-fg: dark ? #f4f7ff : #176e70;
+    out property <length> radius-input: 8px;
+    out property <length> radius-editor: 9px;
+    out property <length> pad-input-v: 3px;
+    out property <length> pad-input-h: 8px;
+    out property <length> input-min-height: 26px;
+    out property <length> spin-min-width: 88px;
+    out property <length> combo-min-width: 108px;
+    out property <length> combo-dropdown-width: 22px;
+    out property <color> spin-button-bg: dark ? #111820 : #eef3fb;
+    out property <color> spin-button-hover-bg: dark ? #243044 : #dde8f7;
+    out property <color> combo-popup-bg: dark ? #080d13 : #ffffff;
+    out property <color> combo-popup-fg: dark ? #eef3ff : #172033;
+    out property <color> combo-popup-border: dark ? #303a48 : #ccd7e6;
+    out property <color> combo-popup-selection-bg: dark ? #273247 : #e5f0ff;
+    out property <color> combo-popup-selection-fg: dark ? #ffffff : #1559a6;
+    out property <color> input-selection-bg: dark ? #4ea1ff : #2368c4;
+    // buttons (dashboard effective + base kept for reference)
+    out property <color> button-bg: dark ? #101725 : #ffffff;
+    out property <color> button-border: dark ? #304057 : #ccd7e6;
+    out property <color> button-fg: dark ? #c4cede : #172033;
+    out property <color> button-hover-bg: dark ? #152235 : #eef4ff;
+    out property <color> button-hover-border: dark ? #42bcb6 : #ccd7e6;
+    out property <color> button-hover-fg: dark ? #ffffff : #172033;
+    out property <color> button-pressed-bg: dark ? #334253 : #dce9f8;
+    out property <color> button-disabled-bg: dark ? #171d25 : #f3f5f8;
+    out property <color> button-disabled-border: dark ? #252e39 : #d9e1ec;
+    out property <color> disabled-fg: dark ? #667386 : #9aa6b8;
+    out property <color> primary-bg: dark ? #0b2c2d : #087f7b;
+    out property <color> primary-border: dark ? #277e79 : #087f7b;
+    out property <color> primary-fg: dark ? #58eee0 : #ffffff;
+    out property <color> primary-hover-bg: dark ? #0d3b3a : #066b68;
+    out property <color> primary-hover-border: dark ? #4be5d5 : #066b68;
+    out property <color> primary-base-bg: dark ? #58a8ff : #4a9cff;
+    out property <color> primary-base-fg: dark ? #06111f : #ffffff;
+    out property <color> danger-bg: dark ? #ff6379 : #e65368;
+    out property <color> danger-fg: dark ? #13070b : #ffffff;
+    out property <color> danger-hover-bg: dark ? #ff7f91 : #ff6d67;
+    out property <color> danger-base-bg: #ff554f;
+    out property <color> warn-bg: dark ? #8a6519 : #ffd166;
+    out property <color> warn-fg: dark ? #fff1c4 : #4d3600;
+    out property <color> ghost-bg: #00000000;
+    out property <color> ghost-border: dark ? #29394d : #cbd9e7;
+    out property <color> ghost-fg: dark ? #93a3bc : #50647d;
+    out property <length> radius-button: 8px;
+    out property <length> radius-button-base: 7px;
+    out property <length> pad-button-v: 4px;
+    out property <length> pad-button-h: 10px;
+    out property <length> pad-mini-v: 3px;
+    out property <length> pad-mini-h: 6px;
+    out property <length> mini-min-width: 64px;
+    out property <length> btn-min-width: 68px;
+    out property <length> btn-min-height: 26px;
+    out property <length> button-min-height: 28px;
+    out property <length> button-strong-min-height: 36px;
+    // checkbox / spin glyphs
+    out property <color> checkbox-fg: dark ? #f2f6ff : #172033;
+    out property <length> checkbox-size: 15px;
+    out property <length> radius-checkbox: 4px;
+    out property <color> checkbox-border: dark ? #465366 : #9aa6b8;
+    out property <color> checkbox-bg: dark ? #11161d : #ffffff;
+    out property <color> checkbox-checked-bg: #4a9cff;
+    out property <color> checkbox-checked-border: #4a9cff;
+    out property <length> control-arrow-size: 11px;
+    // progress
+    out property <color> progress-track-bg: dark ? #111724 : #e8eef5;
+    out property <color> progress-base-bg: dark ? #080d13 : #e8edf5;
+    out property <color> progress-base-border: dark ? #253040 : #d9e1ec;
+    out property <color> progress-chunk-start: dark ? #3de4e0 : #1bbdb5;
+    out property <color> progress-chunk-end: dark ? #8c7cff : #7468dc;
+    out property <color> progress-chunk: dark ? #58a8ff : #4a9cff;
+    out property <length> radius-progress: 4px;
+    out property <length> progress-height: 7px;
+    // tables / tabs / scrollbar / statusbar / menu / tooltip
+    out property <color> table-bg: dark ? #070b12 : #ffffff;
+    out property <color> table-alt-bg: dark ? #0b0e19 : #f7f9fc;
+    out property <color> table-border: dark ? #1f2c3e : #d7e2ed;
+    out property <color> table-fg: dark ? #c7d2e4 : #27364d;
+    out property <color> table-row-border: dark ? #1d2638 : #e2e9f1;
+    out property <color> table-selection-bg: dark ? #171638 : #e5f0ff;
+    out property <color> table-selection-fg: #ffffff;
+    out property <color> table-header-bg: dark ? #090e17 : #f3f7fb;
+    out property <color> table-header-fg: dark ? #8291aa : #61738b;
+    out property <color> table-header-border: dark ? #28364a : #d7e2ed;
+    out property <color> table-header-base-bg: dark ? #1d2532 : #edf3fb;
+    out property <color> table-header-base-fg: dark ? #8fc2ff : #2368c4;
+    out property <length> table-row-height: 44px;
+    out property <length> radius-table: 9px;
+    out property <color> tab-fg: dark ? #75849a : #687a91;
+    out property <color> tab-selected-fg: dark ? #43ddce : #087f7b;
+    out property <color> tab-selected-border: dark ? #43ddce : #19aaa3;
+    out property <color> tab-base-bg: dark ? #1a2230 : #edf3fb;
+    out property <color> tab-base-fg: dark ? #aeb8c8 : #172033;
+    out property <color> tab-pane-border: dark ? #303a48 : #d9e1ec;
+    out property <color> scrollbar-track-bg: dark ? #080c13 : #eef3f8;
+    out property <color> scrollbar-handle-bg: dark ? #2c3c51 : #b8c5d6;
+    out property <color> scrollbar-handle-hover-bg: dark ? #53667c : #8fa1ba;
+    out property <length> scrollbar-width: 8px;
+    out property <color> statusbar-bg: dark ? #05080e : #ffffff;
+    out property <color> statusbar-fg: dark ? #697990 : #62748c;
+    out property <color> statusbar-border: dark ? #172331 : #d7e2ed;
+    out property <color> menu-bg: dark ? #0b111a : #ffffff;
+    out property <color> menu-border: dark ? #304057 : #ccd7e6;
+    out property <color> menu-item-fg: dark ? #d7e1f0 : #172033;
+    out property <color> menu-selected-bg: dark ? #173044 : #e5f0ff;
+    out property <color> menu-selected-fg: dark ? #65eee1 : #1559a6;
+    out property <color> menu-separator-bg: dark ? #26364a : #d9e1ec;
+    out property <color> tooltip-bg: dark ? #101827 : #ffffff;
+    out property <color> tooltip-fg: dark ? #dbe7f7 : #26364d;
+    out property <color> tooltip-border: dark ? #34465e : #bfcddd;
+    out property <color> good: dark ? #35e5b5 : #198754;
+    out property <color> bad: dark ? #ff7a8f : #d63333;
+    out property <color> warning: dark ? #f1ad55 : #a75a04;
+    out property <color> accent: dark ? #39e0cf : #098d85;
+    out property <color> purple: dark ? #9687ff : #6d5bd0;
+    out property <color> surface: dark ? #0a0f18 : #ffffff;
+    out property <color> border: dark ? #253346 : #d7e2ed;
+    out property <color> background: dark ? #05080e : #f3f7fb;
+    out property <color> header: dark ? #060910 : #ffffff;
+    out property <color> hover-bg: dark ? #152235 : #eef4ff;
+    out property <color> pressed-bg: dark ? #334253 : #dce9f8;
+    out property <color> disabled-bg: dark ? #171d25 : #f3f5f8;
+    // SERVICE_COLORS / STATUS_COLORS order follows themes.py (see table).
+    out property <[color]> service-colors: [#ff7ab6, #ff9f43, #ff6b4a, #4ea8ff, #3ecf8e, #5b8cff, #1da1f2, #e1306c, #ff4500];
+    out property <[color]> status-colors: [#9aa8ba, #58a8ff, #48dd73, #ff5d57, #f0a020, #c08cff, #9aa8ba, #9aa8ba, #f0a020];
+    out property <[string]> cookies-items: ["none", "chrome", "firefox", "edge", "brave", "chromium", "opera"];
+    out property <[string]> archive-items: ["zip", "7z", "tar"];
+    out property <[string]> part-items: ["none", "2 GB", "4 GB", "8 GB"];
+    out property <[string]> queue-filter-items: ["All", "Queued", "Running", "Done", "Failed", "Stopped", "Cancelled"];
+    out property <string> font-family: "Segoe UI, Inter, Helvetica Neue, Arial, sans-serif";
+}

@@ -1,0 +1,337 @@
+import { Theme } from "theme.slint";
+import { HorizontalBox, VerticalBox } from "std-widgets.slint";
+
+export component Eyebrow inherits Text {
+    color: Theme.eyebrow-fg;
+    font-size: Theme.font-size-eyebrow;
+    font-weight: 800;
+}
+
+export component SectionLabel inherits Text {
+    color: Theme.section-fg;
+    font-size: Theme.font-size-section;
+    font-weight: 900;
+}
+
+export component FieldLabel inherits Text {
+    color: Theme.field-label-fg;
+    font-size: Theme.font-size-base;
+    font-weight: 600;
+}
+
+export component SubtleText inherits Text {
+    color: Theme.subtle-fg;
+    font-size: Theme.font-size-base;
+    wrap: word-wrap;
+}
+
+export component GdlButton inherits Rectangle {
+    in property <string> text;
+    in property <string> kind: "normal";
+    in property <bool> is-enabled: true;
+    in property <image> icon;
+    in property <bool> has-icon: false;
+    callback clicked();
+    min-height: root.kind == "primary" || root.kind == "danger" ? Theme.button-strong-min-height : root.kind == "mini" ? Theme.btn-min-height : Theme.button-min-height;
+    min-width: root.kind == "mini" ? Theme.mini-min-width : 0px;
+    border-radius: root.kind == "mini" ? Theme.radius-button-base : Theme.radius-button;
+    border-width: 1px;
+    border-color: !root.is-enabled ? Theme.button-disabled-border
+        : root.kind == "primary" ? (ta.pressed ? Theme.primary-hover-border : root.kind == "primary" ? Theme.primary-border : Theme.primary-border)
+        : root.kind == "danger" ? Theme.danger-bg
+        : root.kind == "warn" ? Theme.warn-bg
+        : root.kind == "ghost" || root.kind == "nav" ? Theme.ghost-border
+        : ta.has-hover ? Theme.button-hover-border : Theme.button-border;
+    background: !root.is-enabled && root.kind != "ghost" && root.kind != "nav" ? Theme.button-disabled-bg
+        : root.kind == "primary" ? (ta.pressed || ta.has-hover ? Theme.primary-hover-bg : Theme.primary-bg)
+        : root.kind == "danger" ? (ta.has-hover ? Theme.danger-hover-bg : Theme.danger-bg)
+        : root.kind == "warn" ? Theme.warn-bg
+        : root.kind == "ghost" || root.kind == "nav" ? Theme.ghost-bg
+        : ta.pressed ? Theme.button-pressed-bg
+        : ta.has-hover ? Theme.button-hover-bg : Theme.button-bg;
+    HorizontalLayout {
+        padding-left: root.kind == "mini" ? Theme.pad-mini-h : root.kind == "ghost" ? Theme.pad-button-h : Theme.pad-button-h;
+        padding-right: root.kind == "mini" ? Theme.pad-mini-h : Theme.pad-button-h;
+        padding-top: Theme.pad-button-v;
+        padding-bottom: Theme.pad-button-v;
+        spacing: 6px;
+        if root.has-icon : Image {
+            source: root.icon;
+            width: 16px;
+            height: 16px;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.text;
+            horizontal-stretch: 1;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            font-size: root.kind == "nav" ? 10px : root.kind == "primary" && Theme.dark ? 11px : Theme.font-size-base;
+            font-weight: root.kind == "primary" || root.kind == "danger" ? 900 : root.kind == "normal" || root.kind == "mini" ? 700 : 600;
+            color: !root.is-enabled && root.kind != "ghost" && root.kind != "nav" ? Theme.disabled-fg
+                : root.kind == "primary" ? Theme.primary-fg
+                : root.kind == "danger" ? Theme.danger-fg
+                : root.kind == "warn" ? Theme.warn-fg
+                : root.kind == "ghost" || root.kind == "nav" ? Theme.ghost-fg
+                : ta.has-hover ? Theme.button-hover-fg : Theme.button-fg;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.is-enabled;
+        clicked => { root.clicked(); }
+    }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.is-enabled;
+}
+
+export component Panel inherits Rectangle {
+    in property <string> title: "";
+    in property <bool> show-title: false;
+    vertical-stretch: 0;
+    background: Theme.panel-bg;
+    border-color: Theme.panel-border;
+    border-width: 1px;
+    border-radius: Theme.radius-card;
+    VerticalBox {
+        padding: Theme.pad-card;
+        spacing: 8px;
+        if root.show-title : SectionLabel { text: root.title; }
+        @children
+    }
+}
+
+export component MetricBlock inherits Rectangle {
+    in property <string> caption;
+    in property <string> value;
+    in property <bool> purple: false;
+    vertical-stretch: 0;
+    VerticalBox {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 1px;
+        Eyebrow { text: root.caption; }
+        Text {
+            text: root.value;
+            color: root.purple ? Theme.metric-purple-fg : Theme.metric-value-fg;
+            font-size: Theme.font-size-metric;
+            font-weight: 800;
+        }
+    }
+}
+
+export component ProgressTrack inherits Rectangle {
+    in property <float> fraction: 0.0;
+    property <float> clamped: root.fraction < 0.0 ? 0.0 : root.fraction > 1.0 ? 1.0 : root.fraction;
+    height: Theme.progress-height;
+    border-radius: Theme.radius-progress;
+    background: Theme.progress-track-bg;
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width * root.clamped;
+        height: parent.height;
+        border-radius: Theme.radius-progress;
+        background: Theme.progress-chunk-start;
+    }
+}
+
+
+export component ActivityGraph inherits Rectangle {
+    // No fake samples: bars are drawn only from the live `level`.
+    // `level == 0.0` (no data yet / idle) renders completely empty.
+    in property <float> level: 0.0;
+    height: 52px;
+    HorizontalLayout {
+        spacing: 2px;
+        for idx in 48 : Rectangle {
+            horizontal-stretch: 1;
+            background: #00000000;
+            if root.level > 0.0 : Rectangle {
+                x: 0px;
+                width: parent.width;
+                height: root.level * 44px;
+                y: parent.height - self.height;
+                background: Theme.accent;
+                border-radius: 2px;
+            }
+        }
+    }
+}
+
+export component CheckControl inherits Rectangle {
+    in-out property <bool> checked: false;
+    in property <string> text;
+    in property <bool> is-enabled: true;
+    callback toggled(bool);
+    min-height: 20px;
+    HorizontalLayout {
+        spacing: 8px;
+        Rectangle {
+            width: Theme.checkbox-size;
+            height: Theme.checkbox-size;
+            border-radius: Theme.radius-checkbox;
+            border-width: 1px;
+            border-color: root.checked ? Theme.checkbox-checked-border : Theme.checkbox-border;
+            background: root.checked ? Theme.checkbox-checked-bg : Theme.checkbox-bg;
+            if root.checked : Image {
+                source: @image-url("../assets/control-check.png");
+                width: Theme.control-arrow-size;
+                height: Theme.control-arrow-size;
+                x: 2px;
+                y: 2px;
+            }
+        }
+        Text {
+            text: root.text;
+            color: root.is-enabled ? Theme.checkbox-fg : Theme.disabled-fg;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea {
+        enabled: root.is-enabled;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+export component SpinControl inherits Rectangle {
+    in-out property <int> value: 0;
+    in property <int> minimum: 0;
+    in property <int> maximum: 10;
+    in property <string> suffix: "";
+    in property <bool> is-enabled: true;
+    callback changed(int);
+    min-height: 28px;
+    min-width: Theme.spin-min-width;
+    background: Theme.input-bg;
+    border-color: Theme.focus-border == Theme.input-border ? Theme.input-border : Theme.input-border;
+    border-width: 1px;
+    border-radius: Theme.radius-input;
+    HorizontalLayout {
+        padding-left: Theme.pad-input-h;
+        spacing: 2px;
+        Text {
+            text: root.value;
+            color: Theme.input-fg;
+            vertical-alignment: center;
+        }
+        if root.suffix != "" : Text {
+            text: root.suffix;
+            color: Theme.muted;
+            vertical-alignment: center;
+        }
+        Rectangle { horizontal-stretch: 1; }
+        VerticalBox {
+            width: 18px;
+            spacing: 0px;
+            Rectangle {
+                height: 14px;
+                background: up-ta.has-hover ? Theme.spin-button-hover-bg : Theme.spin-button-bg;
+                if Theme.dark : Image {
+                    source: @image-url("../assets/control-up-dark.png");
+                    width: Theme.control-arrow-size;
+                    height: Theme.control-arrow-size;
+                    x: 3px;
+                    y: 1px;
+                }
+                if !Theme.dark : Image {
+                    source: @image-url("../assets/control-up-light.png");
+                    width: Theme.control-arrow-size;
+                    height: Theme.control-arrow-size;
+                    x: 3px;
+                    y: 1px;
+                }
+                up-ta := TouchArea {
+                    enabled: root.is-enabled;
+                    clicked => {
+                        if root.value < root.maximum {
+                            root.value += 1;
+                            root.changed(root.value);
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                height: 14px;
+                background: down-ta.has-hover ? Theme.spin-button-hover-bg : Theme.spin-button-bg;
+                if Theme.dark : Image {
+                    source: @image-url("../assets/control-down-dark.png");
+                    width: Theme.control-arrow-size;
+                    height: Theme.control-arrow-size;
+                    x: 3px;
+                    y: 1px;
+                }
+                if !Theme.dark : Image {
+                    source: @image-url("../assets/control-down-light.png");
+                    width: Theme.control-arrow-size;
+                    height: Theme.control-arrow-size;
+                    x: 3px;
+                    y: 1px;
+                }
+                down-ta := TouchArea {
+                    enabled: root.is-enabled;
+                    clicked => {
+                        if root.value > root.minimum {
+                            root.value -= 1;
+                            root.changed(root.value);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component ToolRow inherits HorizontalBox {
+    in property <string> label;
+    in property <string> hint;
+    in property <string> action-id;
+    callback activated(string);
+    spacing: 8px;
+    GdlButton {
+        text: root.label;
+        min-width: 145px;
+        clicked => { root.activated(root.action-id); }
+    }
+    SubtleText {
+        text: root.hint;
+        horizontal-stretch: 1;
+        vertical-alignment: center;
+    }
+}
+
+export component TableHeader inherits HorizontalBox {
+    in property <[string]> labels;
+    in property <length> w0: 100px;
+    in property <length> w1: 100px;
+    in property <length> w2: 100px;
+    in property <length> w3: 100px;
+    in property <length> w4: 100px;
+    in property <length> w5: 100px;
+    Rectangle {
+        height: 32px;
+        background: Theme.table-header-bg;
+        border-color: Theme.table-header-border;
+        border-width: 1px;
+        border-radius: 6px;
+        HorizontalLayout {
+            padding-left: 6px;
+            padding-right: 6px;
+            spacing: 6px;
+            for label[idx] in root.labels : Text {
+                text: label;
+                color: Theme.table-header-fg;
+                font-size: 10px;
+                font-weight: 800;
+                vertical-alignment: center;
+                width: idx == 0 ? root.w0 : idx == 1 ? root.w1 : idx == 2 ? root.w2 : idx == 3 ? root.w3 : idx == 4 ? root.w4 : idx == 5 ? root.w5 : 100px;
+                horizontal-stretch: idx == root.labels.length - 1 ? 1 : 0;
+            }
+        }
+    }
+}

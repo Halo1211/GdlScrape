@@ -1688,8 +1688,6 @@ name = "gdl_tools"
 version = "0.0.0"
 dependencies = [
  "gdl_core",
- "gdl_queue",
- "gdl_store",
  "serde_json",
 ]
 

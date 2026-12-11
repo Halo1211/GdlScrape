@@ -1,0 +1,41 @@
+import { Theme } from "theme.slint";
+import { SectionLabel, SubtleText, Panel, ToolRow } from "widgets.slint";
+import { VerticalBox, ScrollView } from "std-widgets.slint";
+
+export component ToolsPage inherits ScrollView {
+    in property <bool> indonesian: false;
+    callback ui-action(string);
+                        VerticalLayout {
+                            padding: 14px;
+                            spacing: 10px;
+                            SectionLabel { text: "Main Tools"; }
+                            SubtleText { text: "Queue and Reports are placed here in the main frame. Archive and Compression are back inside Feature Hub."; }
+                            Panel {
+                                show-title: true;
+                                title: root.indonesian ? "Antrean" : "Queue";
+                                VerticalBox {
+                                    spacing: 6px;
+                                    ToolRow { label: root.indonesian ? "Lanjutkan yang Belum Selesai" : "Resume Unfinished"; hint: "Run queued, failed, stopped, or cancelled rows that are not done."; action-id: "resume-unfinished"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: root.indonesian ? "Kelompok/Urut" : "Group/Sort"; hint: "Show counts by service/tag and sort queue safely."; action-id: "group-sort"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: root.indonesian ? "Validasi Kering" : "Dry-run"; hint: "Validate final commands without starting downloads."; action-id: "dry-run"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: root.indonesian ? "Strategi Coba Ulang" : "Retry Strategy"; hint: "Choose which error classes are safe to retry automatically."; action-id: "retry-strategy"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: root.indonesian ? "Kebijakan Rate" : "Rate Policy"; hint: "Set optional per-service worker limit, retry count, and delay seconds."; action-id: "rate-policy"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: root.indonesian ? "Output per Tag" : "Output by Tag"; hint: "Convert tagged URL rows into commands with tag-based destination folders."; action-id: "output-by-tag"; activated(id) => { root.ui-action(id); } }
+                                }
+                            }
+                            Panel {
+                                show-title: true;
+                                title: root.indonesian ? "Laporan" : "Reports";
+                                VerticalBox {
+                                    spacing: 6px;
+                                    ToolRow { label: root.indonesian ? "Ekspor Gagal" : "Export Failed"; hint: "Export failed, stopped, or cancelled commands."; action-id: "export-failed"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: root.indonesian ? "Ekspor Log" : "Export Logs"; hint: "Export combined logs to a text file."; action-id: "export-logs"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: root.indonesian ? "Analisis Log" : "Analyze Logs"; hint: "Classify current combined logs by likely error type."; action-id: "analyze-logs"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: "Error CSV"; hint: "Export failed/stopped/cancelled result summary to CSV."; action-id: "export-error-csv"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: "Error HTML"; hint: "Create an HTML error report."; action-id: "error-html"; activated(id) => { root.ui-action(id); } }
+                                    ToolRow { label: "Audit HTML"; hint: "Export a portable HTML troubleshooting report."; action-id: "audit-html"; activated(id) => { root.ui-action(id); } }
+                                }
+                            }
+                            Rectangle { vertical-stretch: 1; }
+                        }
+                    }

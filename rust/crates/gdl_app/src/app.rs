@@ -1,0 +1,1335 @@
+//! App shell: window creation, controller wiring, callback registration,
+//! the modal confirmation state machine, and dispatch of every UI action
+//! to its page module (`crate::pages::*`).
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Instant;
+
+use gdl_core::{DownloadJob, JobResult};
+use gdl_queue::{QueueController, QueueServices};
+use gdl_store::FeatureStore;
+use slint::{Color, Timer, TimerMode};
+
+use crate::pages;
+
+slint::include_modules!();
+
+// ---------------------------------------------------------------------------
+// Small pure helpers (unit-tested below)
+// ---------------------------------------------------------------------------
+
+pub fn engine_mode(args: &[String]) -> bool {
+    args.first()
+        .is_some_and(|arg| arg == gdl_core::GDL_ENGINE_FLAG)
+}
+
+/// Hex `#rrggbb` -> Slint colour, with a neutral fallback for bad input.
+pub(crate) fn color_from_hex(hex: &str) -> Color {
+    let value = hex.trim_start_matches('#');
+    let parse = |index: usize| {
+        u8::from_str_radix(value.get(index..index + 2).unwrap_or("00"), 16).unwrap_or(0)
+    };
+    Color::from_rgb_u8(parse(0), parse(2), parse(4))
+}
+
+/// Status text -> colour from `STATUS_COLORS` (themes.py / gdl_queue).
+pub(crate) fn status_color(status: &str) -> Color {
+    color_from_hex(gdl_queue::status_color(status))
+}
+
+/// Service name -> colour from `SERVICE_COLORS` (themes.py / gdl_queue).
+pub(crate) fn service_color(service: &str) -> Color {
+    color_from_hex(gdl_queue::service_color(service))
+}
+
+/// UTC `YYYY-MM-DD HH:MM:SS` from epoch seconds (history `occurred_at`).
+pub(crate) fn format_utc_timestamp(epoch_seconds: f64) -> String {
+    let total = epoch_seconds.max(0.0) as i64;
+    let days = total.div_euclid(86_400);
+    let secs = total.rem_euclid(86_400);
+    // Civil-from-days algorithm (Howard Hinnant, public domain formula).
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let mut year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    year += i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02}",
+        secs / 3600,
+        (secs % 3600) / 60,
+        secs % 60
+    )
+}
+
+/// Keyboard shortcuts from `ui_shell._install_shortcuts`, as
+/// `(sequence, action id)` pairs.  Slint exposes no global shortcut API, so
+/// the GUI surfaces the same bindings in the status/log text and Help.
+pub(crate) fn shortcut_bindings() -> [(&'static str, &'static str); 6] {
+    [
+        ("Ctrl+O", "import"),
+        ("Ctrl+S", "save-session"),
+        ("Ctrl+Return", "download"),
+        ("Ctrl+Shift+P", "preview"),
+        ("Ctrl+L", "focus-editor"),
+        ("F5", "health"),
+    ]
+}
+
+pub(crate) fn shortcut_bindings_text() -> String {
+    shortcut_bindings()
+        .iter()
+        .map(|(sequence, _)| *sequence)
+        .collect::<Vec<_>>()
+        .join("  |  ")
+}
+
+/// App data dir (`gdl_core::app_data_dir`), falling back to the current dir.
+pub(crate) fn app_dir_path() -> PathBuf {
+    gdl_core::app_data_dir().unwrap_or_else(|_| PathBuf::from("."))
+}
+
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+// ---------------------------------------------------------------------------
+// Modal confirmation state (replaces the old auto-yes `confirm()`)
+// ---------------------------------------------------------------------------
+
+/// A queued confirmation request from `gdl_queue::QueueServices::confirm`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PendingConfirm {
+    pub title: String,
+    pub prompt: String,
+}
+
+/// One-shot approval token plus at most one queued request.
+///
+/// The queue controller calls `confirm()` synchronously and aborts the
+/// gated action when it returns `false` (no state has been mutated at any
+/// call site: clear-input, dedupe, target-warning and delayed-start all
+/// check the answer before acting).  So `request` records the prompt and
+/// answers `false`; the app shell then shows the modal `PopupWindow`.
+/// Only the popup's Confirm button calls `approve`, which arms exactly one
+/// subsequent `request` to answer `true` — the shell then re-runs the
+/// original action.  Cancel calls `cancel`, disarms any token and drops
+/// the request, so the action never runs.
+#[derive(Debug, Default)]
+pub(crate) struct ConfirmState {
+    pending: Option<PendingConfirm>,
+    approved: bool,
+}
+
+impl ConfirmState {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    /// Controller entry point: consume a one-shot approval if present,
+    /// otherwise queue the request (first one wins) and answer "no" so the
+    /// gated action aborts until the user confirms in the popup.
+    pub(crate) fn request(&mut self, title: &str, prompt: &str) -> bool {
+        if self.approved {
+            self.approved = false;
+            return true;
+        }
+        if self.pending.is_none() {
+            self.pending = Some(PendingConfirm {
+                title: title.to_owned(),
+                prompt: prompt.to_owned(),
+            });
+        }
+        false
+    }
+
+    pub(crate) fn take_pending(&mut self) -> Option<PendingConfirm> {
+        self.pending.take()
+    }
+
+    /// Popup Confirm: arm exactly one approval for the resumed action.
+    pub(crate) fn approve(&mut self) {
+        self.pending = None;
+        self.approved = true;
+    }
+
+    /// Popup Cancel: drop the request and any approval; no action runs.
+    pub(crate) fn cancel(&mut self) {
+        self.pending = None;
+        self.approved = false;
+    }
+
+    /// Drop a leftover approval without touching a queued request.  Called
+    /// after a resumed action finishes so an unconsumed token (the resumed
+    /// action turned out not to call `confirm()` after all) can never
+    /// auto-approve a later, unrelated confirmation.
+    pub(crate) fn disarm(&mut self) {
+        self.approved = false;
+    }
+}
+
+/// Resume token for a confirmation raised by the delayed-start timer,
+/// which has no originating UI action to re-run.
+pub(crate) const DELAYED_START_RESUME_ACTION: &str = "delayed-start-now";
+
+// ---------------------------------------------------------------------------
+// QueueServices implementation backed by the feature store
+// ---------------------------------------------------------------------------
+
+pub(crate) struct GuiServices {
+    messages: Arc<Mutex<Vec<(String, String, String)>>>,
+    store: Option<Arc<FeatureStore>>,
+    jobs_snapshot: Arc<Mutex<Vec<DownloadJob>>>,
+    confirm: Arc<Mutex<ConfirmState>>,
+}
+
+impl GuiServices {
+    fn push_message(&self, title: &str, detail: &str, level: &str) {
+        let mut messages = lock(&self.messages);
+        messages.push((
+            title.to_owned(),
+            gdl_core::redact_sensitive_text(detail),
+            level.to_owned(),
+        ));
+    }
+}
+
+impl QueueServices for GuiServices {
+    fn show_message(&mut self, title: &str, detail: &str, level: &str) {
+        self.push_message(title, detail, level);
+    }
+
+    /// Real modal confirmation, deferred (never auto-yes): records the
+    /// request in `ConfirmState` and answers "no", which aborts the gated
+    /// action cleanly.  The app shell shows the Slint `PopupWindow`; only
+    /// its Confirm button arms a one-shot approval and re-runs the action,
+    /// while Cancel leaves everything untouched.
+    fn confirm(&mut self, title: &str, prompt: &str) -> bool {
+        lock(&self.confirm).request(title, prompt)
+    }
+
+    fn begin_run(
+        &mut self,
+        jobs: &[DownloadJob],
+        indices: &[usize],
+        source: &str,
+    ) -> Result<i64, String> {
+        let Some(store) = &self.store else {
+            return Ok(0);
+        };
+        let values: Vec<serde_json::Value> = jobs
+            .iter()
+            .map(|job| {
+                serde_json::json!({
+                    "raw": job.raw, "url": job.url, "tag": job.tag, "notes": job.notes,
+                })
+            })
+            .collect();
+        store
+            .begin_run(&values, indices, source)
+            .map_err(|e| e.to_string())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn mark_run_item(
+        &mut self,
+        run_id: Option<i64>,
+        index: usize,
+        status: &str,
+        downloaded: usize,
+        skipped: usize,
+        return_code: Option<i32>,
+        message: &str,
+    ) -> Result<(), String> {
+        let Some(store) = &self.store else {
+            return Ok(());
+        };
+        store
+            .mark_run_item(
+                run_id,
+                index as i64,
+                status,
+                downloaded as i64,
+                skipped as i64,
+                return_code.map(i64::from),
+                message,
+            )
+            .map_err(|e| e.to_string())
+    }
+
+    fn finish_run(&mut self, run_id: Option<i64>, status: &str) -> Result<(), String> {
+        let Some(store) = &self.store else {
+            return Ok(());
+        };
+        store.finish_run(run_id, status).map_err(|e| e.to_string())
+    }
+
+    fn update_library_result(
+        &mut self,
+        url: &str,
+        status: &str,
+        downloaded: usize,
+    ) -> Result<(), String> {
+        let Some(store) = &self.store else {
+            return Ok(());
+        };
+        store
+            .update_library_result(url, status, downloaded as i64)
+            .map_err(|e| e.to_string())
+    }
+
+    fn write_history(&mut self, index: usize, result: &JobResult) -> Result<(), String> {
+        let Some(store) = &self.store else {
+            return Ok(());
+        };
+        let jobs = lock(&self.jobs_snapshot);
+        let job = jobs.get(index);
+        let record = serde_json::json!({
+            "time": format_utc_timestamp(result.finished_at),
+            "status": result.status,
+            "service": job.map_or("-", |job| job.service.as_str()),
+            "id": job.map_or("-", |job| job.ident.as_str()),
+            "url": job.map_or("", |job| job.url.as_str()),
+            "rc": result.rc,
+            "downloaded": result.downloaded,
+            "skipped": result.skipped,
+            "message": result.message,
+        });
+        store.record_history(&record).map_err(|e| e.to_string())
+    }
+
+    fn notify_finished(&mut self) {
+        self.push_message("Finished", "Download run finished.", "info");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Application state
+// ---------------------------------------------------------------------------
+
+pub(crate) struct App {
+    pub controller: QueueController,
+    pub messages: Arc<Mutex<Vec<(String, String, String)>>>,
+    pub store: Option<Arc<FeatureStore>>,
+    pub jobs_snapshot: Arc<Mutex<Vec<DownloadJob>>>,
+    pub app_dir: PathBuf,
+    pub confirm_state: Arc<Mutex<ConfirmState>>,
+    /// UI action to re-run when the confirmation popup is confirmed.
+    pub pending_resume: Option<String>,
+    /// Visible queue row -> real job index (after filtering).
+    pub visible_map: Vec<usize>,
+    pub models_dirty: bool,
+}
+
+impl App {
+    fn new() -> Self {
+        let app_dir = app_dir_path();
+        let store_path = app_dir.join(gdl_store::FEATURE_DB);
+        let store = FeatureStore::new(&store_path)
+            .map(Arc::new)
+            .inspect_err(|error| {
+                eprintln!("feature store unavailable: {error}");
+            })
+            .ok();
+        let messages = Arc::new(Mutex::new(Vec::new()));
+        let jobs_snapshot = Arc::new(Mutex::new(Vec::new()));
+        let confirm_state = Arc::new(Mutex::new(ConfirmState::new()));
+        let services = GuiServices {
+            messages: Arc::clone(&messages),
+            store: store.clone(),
+            jobs_snapshot: Arc::clone(&jobs_snapshot),
+            confirm: Arc::clone(&confirm_state),
+        };
+        let mut controller = QueueController::with_parts(
+            Box::new(gdl_worker::DownloadWorkerFactory::new()),
+            Box::new(services),
+        );
+        controller.gdl_cmd = gdl_core::find_gallery_dl().unwrap_or_default();
+        controller.config_path = gdl_core::detect_config_path();
+        controller.output_dir = "./downloads".to_owned();
+        controller.autosave_path = Some(
+            app_dir
+                .join(".gallery_dl_gui_dashboard")
+                .join("autosave.json"),
+        );
+        // Replay the Python `AppWindow.__init__` order: env probe, then
+        // counts.  (`_load_autosave_silently` runs on a worker thread from
+        // `run_gui` and posts the editor text back to the GUI thread.)
+        let _ = controller.refresh_env();
+        let _ = controller.update_counts();
+        Self {
+            controller,
+            messages,
+            store,
+            jobs_snapshot,
+            app_dir,
+            confirm_state,
+            pending_resume: None,
+            visible_map: Vec::new(),
+            models_dirty: true,
+        }
+    }
+
+    fn sync_jobs_snapshot(&self) {
+        let mut snapshot = lock(&self.jobs_snapshot);
+        *snapshot = self.controller.jobs.clone();
+    }
+
+    /// Drain service messages into the controller log; returns the first
+    /// message so the caller can show it in the message dialog.
+    fn drain_messages(&mut self) -> Option<(String, String, String)> {
+        let drained: Vec<(String, String, String)> = {
+            let mut messages = lock(&self.messages);
+            std::mem::take(&mut *messages)
+        };
+        let first = drained.first().cloned();
+        for (title, detail, _level) in &drained {
+            self.controller
+                .append_log(&format!("[{title}] {}", detail.replace('\n', " ")));
+        }
+        first
+    }
+}
+
+// ---------------------------------------------------------------------------
+// UI refresh (controller state -> Slint properties), poll, confirm popup
+// ---------------------------------------------------------------------------
+
+pub(crate) fn refresh(window: &AppWindow, app: &mut App, rebuild_models: bool) {
+    let controller = &mut app.controller;
+    let counts = controller.update_counts();
+    let running = controller.active_workers > 0;
+    let flags = controller.running_ui_flags(running);
+    let indonesian = controller.ui_is_indonesian();
+
+    let ready = if running {
+        controller.running_ready_label()
+    } else {
+        match &controller.last_ready {
+            Some(label) => label.clone(),
+            None => controller.refresh_env(),
+        }
+    };
+    window.set_ready_text(ready.text.into());
+    window.set_ready_good(ready.good);
+    if window.get_gdl_cmd_text().is_empty() {
+        window.set_gdl_cmd_text(ready.gdl_cmd_text.into());
+    }
+    if window.get_config_path_text().is_empty() {
+        window.set_config_path_text(ready.config_path_text.into());
+    }
+
+    let total = controller.jobs.len();
+    window.set_entry_count_text(
+        format!("{total} {}", if total == 1 { "LINK" } else { "LINKS" }).into(),
+    );
+    window.set_loaded_file_text(controller.loaded_file_label().into());
+    window.set_log_counts_text(counts.done_failed_text.clone().into());
+    window.set_status_text(counts.status_text.clone().into());
+
+    let elapsed = controller
+        .started_at
+        .map_or(0.0, |started| (gdl_queue::now_seconds() - started).max(0.0));
+    let rate = if elapsed > 0.0 {
+        controller.processed_run as f64 / elapsed * 60.0
+    } else {
+        0.0
+    };
+    window.set_metric_rate_text(format!("{rate:.1} jobs/min").into());
+    window.set_metric_completed_text(format!("{} / {total}", controller.done_indices.len()).into());
+    let files: usize = controller.results.values().map(|r| r.downloaded).sum();
+    window.set_metric_files_text(files.to_string().into());
+
+    let eta = controller.refresh_eta();
+    window.set_eta_text(pages::dashboard::eta_display(&eta, indonesian).into());
+    window.set_metric_eta_text(pages::dashboard::eta_metric(&eta, indonesian).into());
+
+    let (done_label, failed_label, stopped_label) = if indonesian {
+        ("Selesai", "Gagal", "Berhenti")
+    } else {
+        ("Done", "Failed", "Stopped")
+    };
+    window.set_pipeline_summary_text(
+        format!(
+            "{}/{} · {done_label} {} · {failed_label} {} · {stopped_label} {}",
+            controller.processed_run,
+            controller.total_run,
+            controller.done_indices.len(),
+            controller.failed_indices.len(),
+            controller.stopped_indices.len()
+        )
+        .into(),
+    );
+    let completion = if controller.total_run > 0 {
+        controller.processed_run as f32 / controller.total_run as f32
+    } else {
+        0.0
+    };
+    window.set_completion_fraction(completion);
+    let capacity = controller.worker_count_setting.max(1);
+    let active = controller.active_job_indices.len();
+    window.set_active_workers_text(format!("{active} / {capacity}").into());
+    window.set_active_fraction(active as f32 / capacity as f32);
+    window.set_activity_level(pages::dashboard::activity_level(
+        controller.processed_run,
+        controller.total_run,
+        active,
+        capacity,
+    ));
+
+    window.set_running(running);
+    window.set_retry_enabled_prop(flags.retry_enabled);
+    window.set_pause_text(
+        controller
+            .pause_button_label()
+            .replace("Resume", if indonesian { "Lanjut" } else { "Resume" })
+            .replace("Pause", if indonesian { "Jeda" } else { "Pause" })
+            .into(),
+    );
+
+    controller.flush_pending_log_lines();
+    controller.refresh_log_view();
+    let log_text = controller.log.displayed_lines.join("\n");
+    if window.get_log_text().as_str() != log_text {
+        window.set_log_text(log_text.into());
+    }
+
+    {
+        let mut snapshot = lock(&app.jobs_snapshot);
+        *snapshot = controller.jobs.clone();
+    }
+
+    if rebuild_models || app.models_dirty {
+        pages::transfers::build_queue_model(window, app);
+        pages::workers::build_worker_model(window, app);
+        app.models_dirty = false;
+    }
+}
+
+/// Poll the controller (debounce, delayed start, worker events) — the
+/// Slint equivalent of the Python QTimer/eta timers.  Runs on the GUI
+/// thread but only touches in-memory state; all blocking work is spawned.
+pub(crate) fn poll(window: &AppWindow, app_arc: &Arc<Mutex<App>>) {
+    {
+        let Ok(mut app) = app_arc.lock() else {
+            return;
+        };
+        let debounced = app.controller.poll_debounce();
+        let delayed = app.controller.poll_delayed_start();
+        let drained = app.controller.drain_worker_events();
+        let rebuild = debounced.is_some() || delayed.is_some() || drained > 0;
+        if drained > 0 {
+            app.models_dirty = true;
+        }
+        refresh(window, &mut app, rebuild);
+    }
+    // A confirmation raised inside the delayed-start path resumes by
+    // starting now, not by re-running a UI action.
+    present_pending_confirm(window, app_arc, DELAYED_START_RESUME_ACTION);
+}
+
+/// Show a drained service message in the scroll-message dialog (if any).
+pub(crate) fn show_first_message(window: &AppWindow, app: &mut App) {
+    if let Some((title, detail, _level)) = app.drain_messages() {
+        window.set_message_title(title.into());
+        window.set_message_text(detail.into());
+        window.set_show_message(true);
+    }
+}
+
+/// If a controller `confirm()` queued a request during the action that
+/// just ran, show the modal popup now and remember which action to resume
+/// on Confirm.  While a popup is already up the request stays queued.
+pub(crate) fn present_pending_confirm(
+    window: &AppWindow,
+    app_arc: &Arc<Mutex<App>>,
+    resume_action: &str,
+) {
+    if window.get_show_confirm() {
+        return;
+    }
+    let pending = {
+        let Ok(app) = app_arc.lock() else {
+            return;
+        };
+        lock(&app.confirm_state).take_pending()
+    };
+    let Some(pending) = pending else {
+        return;
+    };
+    if let Ok(mut app) = app_arc.lock() {
+        app.pending_resume = Some(resume_action.to_owned());
+    }
+    window.set_confirm_title(pending.title.into());
+    window.set_confirm_prompt(pending.prompt.into());
+    window.set_show_confirm(true);
+}
+
+/// Popup Confirm button: arm the one-shot approval and re-run the pending
+/// action (which consumes the approval in its `confirm()` call).
+pub(crate) fn handle_confirm_approved(window: &AppWindow, app_arc: &Arc<Mutex<App>>) {
+    let resume = {
+        let Ok(mut app) = app_arc.lock() else {
+            return;
+        };
+        let resume = app.pending_resume.take();
+        lock(&app.confirm_state).approve();
+        resume
+    };
+    window.set_show_confirm(false);
+    match resume.as_deref() {
+        Some(DELAYED_START_RESUME_ACTION) => {
+            if let Ok(mut app) = app_arc.lock() {
+                let _ = app.controller.start_download_now();
+                show_first_message(window, &mut app);
+                let dirty = app.models_dirty;
+                refresh(window, &mut app, dirty);
+            }
+            if let Ok(app) = app_arc.lock() {
+                lock(&app.confirm_state).disarm();
+            }
+            present_pending_confirm(window, app_arc, DELAYED_START_RESUME_ACTION);
+        }
+        Some(action) => handle_action(window, app_arc, action),
+        None => {}
+    }
+}
+
+/// Popup Cancel button: drop the request/resume and do nothing else —
+/// the gated action does not run (Python `res != Yes: return`).
+pub(crate) fn handle_confirm_cancelled(window: &AppWindow, app_arc: &Arc<Mutex<App>>) {
+    if let Ok(mut app) = app_arc.lock() {
+        app.pending_resume = None;
+        lock(&app.confirm_state).cancel();
+    }
+    window.set_show_confirm(false);
+}
+
+// ---------------------------------------------------------------------------
+// Thread helpers: blocking work off the GUI thread, results posted back
+// ---------------------------------------------------------------------------
+
+pub(crate) fn spawn_and_post<T, F, D>(
+    window: &AppWindow,
+    app_arc: &Arc<Mutex<App>>,
+    work: F,
+    done: D,
+) where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+    D: FnOnce(&AppWindow, &mut App, T) + Send + 'static,
+{
+    let weak = window.as_weak();
+    let done_app = Arc::clone(app_arc);
+    std::thread::spawn(move || {
+        let result = work();
+        let app_for_done = Arc::clone(&done_app);
+        let _post = slint::invoke_from_event_loop(move || {
+            if let (Some(window), Ok(mut app)) = (weak.upgrade(), app_for_done.lock()) {
+                done(&window, &mut app, result);
+                refresh(&window, &mut app, false);
+            }
+        });
+    });
+}
+
+pub(crate) fn exports_dir(app_dir: &Path) -> PathBuf {
+    let dir = app_dir.join("exports");
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
+/// Collected report messages plus the (log, message) callback pair the
+/// `gdl_reports` writers expect.
+pub(crate) type ReportSinks = (
+    Arc<Mutex<Vec<gdl_reports::ReportMessage>>>,
+    Box<dyn FnMut(&str)>,
+    Box<dyn FnMut(&gdl_reports::ReportMessage)>,
+);
+
+/// Collect `ReportMessage`s produced on a worker thread into plain strings.
+pub(crate) fn collect_messages() -> ReportSinks {
+    let messages: Arc<Mutex<Vec<gdl_reports::ReportMessage>>> = Arc::new(Mutex::new(Vec::new()));
+    let for_message = Arc::clone(&messages);
+    (
+        Arc::clone(&messages),
+        Box::new(|_line: &str| {}),
+        Box::new(move |message: &gdl_reports::ReportMessage| {
+            lock(&for_message).push(message.clone());
+        }),
+    )
+}
+
+pub(crate) fn show_report_messages(
+    window: &AppWindow,
+    app: &mut App,
+    messages: &[gdl_reports::ReportMessage],
+) {
+    for message in messages {
+        app.controller.append_log(&format!(
+            "[{}] {}",
+            message.title,
+            message.message.replace('\n', " ")
+        ));
+    }
+    if let Some(first) = messages.first() {
+        window.set_message_title(first.title.clone().into());
+        window.set_message_text(gdl_core::redact_sensitive_text(&first.message).into());
+        window.set_show_message(true);
+    }
+}
+
+pub(crate) fn sync_settings_from_window(window: &AppWindow, app: &mut App) {
+    let controller = &mut app.controller;
+    controller.worker_count_setting = (window.get_workers_value()).clamp(1, 32) as usize;
+    controller.retries_setting = i64::from(window.get_retries_value());
+    controller.delay_minutes = i64::from(window.get_delay_value());
+    controller.cookies_browser = window.get_cookies_value().to_string();
+    controller.archive_format = window.get_archive_value().to_string();
+    controller.compress_enabled = window.get_compress_checked();
+    controller.convert_webp = window.get_webp_checked();
+    controller.output_dir = window.get_output_dir_text().to_string();
+    controller.gdl_cmd = window.get_gdl_cmd_text().to_string();
+    let config = window.get_config_path_text().to_string();
+    controller.config_path = if config.is_empty() {
+        None
+    } else {
+        Some(config)
+    };
+    controller.help_language = if window.get_indonesian() {
+        "Indonesia".to_owned()
+    } else {
+        "English".to_owned()
+    };
+    app.sync_jobs_snapshot();
+}
+
+// ---------------------------------------------------------------------------
+// Action handling (every button funnels through here, then its page module)
+// ---------------------------------------------------------------------------
+
+/// Wrapper: run the action, then surface any confirmation it raised as a
+/// modal popup (see `present_pending_confirm`).
+fn handle_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &str) {
+    handle_action_inner(window, app_arc, action);
+    if let Ok(app) = app_arc.lock() {
+        lock(&app.confirm_state).disarm();
+    }
+    present_pending_confirm(window, app_arc, action);
+}
+
+#[allow(clippy::too_many_lines)]
+fn handle_action_inner(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &str) {
+    if action == "toggle-theme-action" {
+        let theme = window.global::<Theme>();
+        theme.set_dark(!theme.get_dark());
+        return;
+    }
+    if action == "help" {
+        window.set_show_help_center(true);
+        return;
+    }
+    if action == "feature-hub" {
+        window.set_show_feature_hub(true);
+        return;
+    }
+    if action == "focus-editor" {
+        window.set_active_page(0);
+        return;
+    }
+    if action == "queue-options" {
+        window.set_active_page(4);
+        if let Ok(mut app) = app_arc.lock() {
+            app.controller.append_log(
+                "[queue] options are on the Run page (workers, cookies, retries, delay).",
+            );
+            refresh(window, &mut app, false);
+        }
+        return;
+    }
+    if action == "toggle-compact" {
+        let compact = !window.get_compact_mode();
+        window.set_compact_mode(compact);
+        if let Ok(mut app) = app_arc.lock() {
+            app.controller.append_log(&format!(
+                "[interface] compact mode {}",
+                if compact { "on" } else { "off" }
+            ));
+            refresh(window, &mut app, false);
+        }
+        return;
+    }
+
+    // Everything below needs the controller.  Snapshot what the threaded
+    // branches need first so the lock is never held across a thread spawn.
+    let (app_dir, store, snapshot) = {
+        let Ok(app) = app_arc.lock() else {
+            return;
+        };
+        (
+            app.app_dir.clone(),
+            app.store.clone(),
+            ActionSnapshot {
+                editor_text: window.get_commands_text().to_string(),
+                output_dir: window.get_output_dir_text().to_string(),
+                gdl_cmd: app.controller.gdl_cmd.clone(),
+                config_path: app.controller.config_path.clone(),
+                cookies: window.get_cookies_value().to_string(),
+                retries: i64::from(window.get_retries_value()),
+                jobs: app.controller.jobs.clone(),
+                failed: app.controller.failed_indices.clone(),
+                stopped: app.controller.stopped_indices.clone(),
+                cancelled: app.controller.cancelled_indices.clone(),
+                results: app.controller.results.clone(),
+                log_lines: app.controller.log.all_lines.iter().cloned().collect(),
+                indonesian: app.controller.ui_is_indonesian(),
+                audit_mode: app.controller.audit_mode,
+            },
+        )
+    };
+    match action {
+        "download" | "pause" | "retry" | "cancel-row" | "stop" | "resume-unfinished"
+        | "clear-input" | "dedupe" | "preview" | "dry-run" | "group-sort" | "retry-strategy"
+        | "rate-policy" | "output-by-tag" | "toggle-audit" => {
+            handle_controller_action(window, app_arc, action, &snapshot);
+        }
+        "import" | "paste" | "composer" | "manage" | "help-copy" | "help-export-txt"
+        | "help-export-csv" | "help-export-xlsx" => {
+            pages::dashboard::handle_dashboard_action(window, app_arc, action, app_dir.clone());
+        }
+        "choose-output" | "templates" | "import-preview" | "save-session" | "save-profile"
+        | "load-session" | "load-profile" | "settings-snapshot" => {
+            pages::run::handle_run_action(window, app_arc, action, app_dir.clone());
+        }
+        "export-failed" | "export-logs" | "analyze-logs" | "export-error-csv" | "error-html"
+        | "audit-html" | "export-txt" | "archive-help" | "archive-path" | "archive-config"
+        | "backup-config" | "backup-app-data" | "scan-output" => {
+            pages::tools::handle_tools_action(window, app_arc, action, &snapshot, app_dir.clone());
+        }
+        "open-output" | "config" | "health" | "version" | "validate-config" | "open-config"
+        | "set-gdl" | "choose-config" | "open-app-data" | "config-template"
+        | "dependency-helper" => {
+            pages::system::handle_system_action(
+                window,
+                app_arc,
+                action,
+                &snapshot,
+                app_dir.clone(),
+            );
+        }
+        "history-refresh" | "history-clear" => {
+            pages::history::handle_history_action(window, app_arc, action, store.clone());
+        }
+        _ => {
+            if let Ok(mut app) = app_arc.lock() {
+                app.controller
+                    .append_log(&format!("[ui] action not wired yet: {action}"));
+                refresh(window, &mut app, false);
+            }
+        }
+    }
+}
+
+pub(crate) struct ActionSnapshot {
+    pub editor_text: String,
+    pub output_dir: String,
+    pub gdl_cmd: String,
+    pub config_path: Option<String>,
+    pub cookies: String,
+    pub retries: i64,
+    pub jobs: Vec<DownloadJob>,
+    pub failed: std::collections::BTreeSet<usize>,
+    pub stopped: std::collections::BTreeSet<usize>,
+    pub cancelled: std::collections::BTreeSet<usize>,
+    pub results: BTreeMap<usize, JobResult>,
+    pub log_lines: Vec<String>,
+    pub indonesian: bool,
+    pub audit_mode: bool,
+}
+
+#[allow(clippy::too_many_lines)]
+fn handle_controller_action(
+    window: &AppWindow,
+    app_arc: &Arc<Mutex<App>>,
+    action: &str,
+    snapshot: &ActionSnapshot,
+) {
+    let Ok(mut app) = app_arc.lock() else {
+        return;
+    };
+    sync_settings_from_window(window, &mut app);
+    // The editor is the source of truth outside a run (Python parses the
+    // widget text on start/rebuild); keep the controller in step.
+    if app.controller.active_workers == 0 {
+        app.controller.editor_text = snapshot.editor_text.clone();
+    }
+    match action {
+        "download" | "pause" | "cancel-row" | "retry" | "stop" => {
+            pages::run::run_controller_action(window, &mut app, action, snapshot);
+        }
+        "clear-input" => pages::dashboard::clear_input_controller_action(window, &mut app),
+        "toggle-audit" => {
+            pages::dashboard::toggle_audit_controller_action(window, &mut app, snapshot);
+        }
+        "preview" => pages::transfers::preview_controller_action(window, &mut app, snapshot),
+        "dedupe" => pages::transfers::dedupe_controller_action(window, &mut app),
+        "resume-unfinished" | "dry-run" | "group-sort" | "retry-strategy" | "rate-policy"
+        | "output-by-tag" => {
+            pages::tools::tools_controller_action(window, &mut app, action, snapshot);
+        }
+        _ => {}
+    }
+    show_first_message(window, &mut app);
+    let dirty = app.models_dirty;
+    refresh(window, &mut app, dirty);
+}
+
+pub(crate) fn write_text_and_report(
+    target: &Path,
+    text: &str,
+    title: &str,
+) -> Vec<gdl_reports::ReportMessage> {
+    if let Some(parent) = target.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    match gdl_core::atomic_write_text(target, text) {
+        Ok(()) => vec![gdl_reports::ReportMessage::info(
+            title,
+            format!("Exported:\n{}", target.display()),
+        )],
+        Err(error) => vec![gdl_reports::ReportMessage::error(
+            format!("{title} failed"),
+            gdl_core::redact_sensitive_text(&error.to_string()),
+        )],
+    }
+}
+
+pub fn main() -> std::process::ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if engine_mode(&args) {
+        let forwarded: Vec<String> = args.into_iter().skip(1).collect();
+        return match std::process::Command::new("gallery-dl")
+            .args(forwarded)
+            .status()
+        {
+            Ok(status) => {
+                std::process::ExitCode::from(u8::try_from(status.code().unwrap_or(1)).unwrap_or(1))
+            }
+            Err(error) => {
+                eprintln!("Unable to start gallery-dl: {error}");
+                std::process::ExitCode::FAILURE
+            }
+        };
+    }
+    if let Err(error) = run_gui() {
+        eprintln!("Unable to start GdlScrape: {error}");
+        std::process::ExitCode::FAILURE
+    } else {
+        std::process::ExitCode::SUCCESS
+    }
+}
+fn run_gui() -> Result<(), slint::PlatformError> {
+    let window = AppWindow::new()?;
+    window.set_version_text(format!("v{}", env!("GDL_PUBLIC_VERSION")).into());
+
+    let app_arc = Arc::new(Mutex::new(App::new()));
+    {
+        let Ok(mut app) = app_arc.lock() else {
+            return Ok(());
+        };
+        window.set_gdl_cmd_text(app.controller.gdl_cmd.clone().into());
+        window.set_config_path_text(
+            app.controller
+                .config_path
+                .clone()
+                .unwrap_or_default()
+                .into(),
+        );
+        window.set_app_dir_text(app.app_dir.display().to_string().into());
+        window.set_help_text(gdl_reports::database_help_text(Some("English")).into());
+        pages::log::sync_log_filter_items(&window, app.controller.worker_count_setting);
+        app.controller
+            .append_log(&format!("[shortcuts] {}", shortcut_bindings_text()));
+        refresh(&window, &mut app, true);
+    }
+
+    // History + autosave load on worker threads (blocking reads).
+    if let Ok(app) = app_arc.lock() {
+        if let Some(store) = app.store.clone() {
+            let weak = window.as_weak();
+            let done_app = Arc::clone(&app_arc);
+            std::thread::spawn(move || {
+                let rows = pages::history::history_rows_from_store(&store);
+                let _post = slint::invoke_from_event_loop(move || {
+                    if let (Some(window), Ok(app)) = (weak.upgrade(), done_app.lock()) {
+                        pages::history::set_history_model(&window, &app, rows);
+                    }
+                });
+            });
+        }
+        if let Some(autosave_path) = app.controller.autosave_path.clone() {
+            spawn_and_post(
+                &window,
+                &app_arc,
+                move || {
+                    let extracted: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+                    let apply_target = Arc::clone(&extracted);
+                    let mut logs: Vec<String> = Vec::new();
+                    let _outcome = gdl_reports::load_autosave_silently(
+                        &autosave_path,
+                        &mut |value: &serde_json::Value| {
+                            if let Some(commands) =
+                                value.get("commands").and_then(serde_json::Value::as_str)
+                            {
+                                lock(&apply_target).replace(commands.to_owned());
+                            }
+                            Ok(())
+                        },
+                        &mut |line: &str| logs.push(line.to_owned()),
+                    );
+                    (lock(&extracted).clone(), logs)
+                },
+                |window, app, (commands, logs)| {
+                    for line in logs {
+                        app.controller.append_log(&line);
+                    }
+                    if let Some(commands) = commands {
+                        app.controller.editor_text = commands.clone();
+                        window.set_commands_text(commands.into());
+                        app.controller.rebuild_from_text();
+                        app.models_dirty = true;
+                    }
+                },
+            );
+        }
+    }
+
+    // Callbacks -------------------------------------------------------------
+    {
+        let app_cb = Arc::clone(&app_arc);
+        let weak = window.as_weak();
+        window.on_ui_action(move |action| {
+            if let Some(window) = weak.upgrade() {
+                handle_action(&window, &app_cb, &action);
+            }
+        });
+    }
+    {
+        let app_cb = Arc::clone(&app_arc);
+        window.on_editor_edited(move |text| {
+            if let Ok(mut app) = app_cb.lock()
+                && app.controller.active_workers == 0
+            {
+                app.controller.editor_text = text.to_string();
+                app.controller.debounce_pending = true;
+                app.controller.text_changed_at = Some(Instant::now());
+            }
+        });
+    }
+    {
+        let app_cb = Arc::clone(&app_arc);
+        window.on_output_edited(move |text| {
+            if let Ok(mut app) = app_cb.lock() {
+                app.controller.output_dir = text.to_string();
+            }
+        });
+    }
+    {
+        let app_cb = Arc::clone(&app_arc);
+        let weak = window.as_weak();
+        window.on_search_edited(move |text| {
+            if let Some(window) = weak.upgrade() {
+                pages::transfers::on_search_edited(&window, &app_cb, &text);
+            }
+        });
+    }
+    {
+        let app_cb = Arc::clone(&app_arc);
+        let weak = window.as_weak();
+        window.on_combo_selected(move |which, value| {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            match which.as_str() {
+                "theme" => {
+                    let dark = !value.as_str().to_ascii_lowercase().starts_with("light")
+                        && !value.as_str().eq_ignore_ascii_case("Terang");
+                    window.global::<Theme>().set_dark(dark);
+                }
+                "language" => {
+                    let indonesian = value.as_str().eq_ignore_ascii_case("Indonesia");
+                    window.set_indonesian(indonesian);
+                    window.set_help_text(
+                        gdl_reports::database_help_text(Some(if indonesian {
+                            "Indonesia"
+                        } else {
+                            "English"
+                        }))
+                        .into(),
+                    );
+                    if let Ok(mut app) = app_cb.lock() {
+                        app.controller.help_language = if indonesian {
+                            "Indonesia".to_owned()
+                        } else {
+                            "English".to_owned()
+                        };
+                        pages::log::sync_log_filter_items(
+                            &window,
+                            app.controller.worker_count_setting,
+                        );
+                        let _ = app.controller.update_counts();
+                        refresh(&window, &mut app, true);
+                    }
+                }
+                "cookies" => {
+                    if let Ok(mut app) = app_cb.lock() {
+                        app.controller.cookies_browser = value.to_string();
+                    }
+                }
+                "archive" => {
+                    if let Ok(mut app) = app_cb.lock() {
+                        app.controller.archive_format = value.to_string();
+                    }
+                }
+                "part" => {
+                    if let Ok(mut app) = app_cb.lock() {
+                        app.controller
+                            .append_log(&format!("[compression] max per part: {value}"));
+                        refresh(&window, &mut app, false);
+                    }
+                }
+                "queue-filter" => {
+                    pages::transfers::apply_queue_filter_value(&window, &app_cb, value.as_str());
+                }
+                "log-filter" => {
+                    pages::log::apply_log_filter_value(&window, &app_cb, value.as_str());
+                }
+                _ => {}
+            }
+        });
+    }
+    {
+        let app_cb = Arc::clone(&app_arc);
+        let weak = window.as_weak();
+        window.on_spin_changed(move |which, value| {
+            if let Ok(mut app) = app_cb.lock() {
+                match which.as_str() {
+                    "workers" => {
+                        app.controller.worker_count_setting = value.clamp(1, 32) as usize;
+                        if let Some(window) = weak.upgrade() {
+                            pages::log::sync_log_filter_items(
+                                &window,
+                                app.controller.worker_count_setting,
+                            );
+                        }
+                    }
+                    "retries" => app.controller.retries_setting = i64::from(value),
+                    "delay" => app.controller.delay_minutes = i64::from(value),
+                    _ => {}
+                }
+                app.sync_jobs_snapshot();
+            }
+        });
+    }
+    {
+        let app_cb = Arc::clone(&app_arc);
+        window.on_toggle_changed(move |which, checked| {
+            if let Ok(mut app) = app_cb.lock() {
+                match which.as_str() {
+                    "compress" => app.controller.compress_enabled = checked,
+                    "webp" => app.controller.convert_webp = checked,
+                    _ => {}
+                }
+            }
+        });
+    }
+    {
+        let app_cb = Arc::clone(&app_arc);
+        window.on_row_selected(move |visible_index| {
+            if visible_index < 0 {
+                return;
+            }
+            pages::transfers::select_row(&app_cb, visible_index);
+        });
+    }
+
+    // Modal confirmation callbacks: Confirm arms the one-shot approval and
+    // re-runs the pending action; Cancel drops it and does nothing.
+    {
+        let app_cb = Arc::clone(&app_arc);
+        let weak = window.as_weak();
+        window.on_confirm_confirmed(move || {
+            if let Some(window) = weak.upgrade() {
+                handle_confirm_approved(&window, &app_cb);
+            }
+        });
+    }
+    {
+        let app_cb = Arc::clone(&app_arc);
+        let weak = window.as_weak();
+        window.on_confirm_cancelled(move || {
+            if let Some(window) = weak.upgrade() {
+                handle_confirm_cancelled(&window, &app_cb);
+            }
+        });
+    }
+
+    // Poll timer: debounce rebuild, delayed start, worker events, ETA/log
+    // repaint — the Slint stand-in for the Python QTimers.
+    let timer_app = Arc::clone(&app_arc);
+    let weak = window.as_weak();
+    let timer = Timer::default();
+    timer.start(
+        TimerMode::Repeated,
+        std::time::Duration::from_millis(120),
+        move || {
+            if let Some(window) = weak.upgrade() {
+                poll(&window, &timer_app);
+            }
+        },
+    );
+
+    let result = window.run();
+    drop(timer);
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn identifies_engine_flag_only_as_first_argument() {
+        assert!(engine_mode(&["--gallery-dl".into(), "--version".into()]));
+        assert!(!engine_mode(&["--version".into(), "--gallery-dl".into()]));
+        assert!(!engine_mode(&[]));
+    }
+
+    #[test]
+    fn status_and_service_colours_match_themes_py() {
+        // STATUS_COLORS: done #48dd73; SERVICE_COLORS: pixiv #5b8cff.
+        assert_eq!(status_color("done"), Color::from_rgb_u8(0x48, 0xdd, 0x73));
+        assert_eq!(service_color("pixiv"), Color::from_rgb_u8(0x5b, 0x8c, 0xff));
+        // Unknown services fall back to the crate's default grey (#cbd5e1,
+        // the Python `service_item` fallback colour).
+        assert_eq!(
+            service_color("unknown-site"),
+            Color::from_rgb_u8(0xcb, 0xd5, 0xe1)
+        );
+    }
+
+    #[test]
+    fn utc_timestamp_formats_known_epochs() {
+        assert_eq!(format_utc_timestamp(0.0), "1970-01-01 00:00:00");
+        assert_eq!(format_utc_timestamp(1_700_000_000.0), "2023-11-14 22:13:20");
+    }
+
+    #[test]
+    fn shortcuts_match_ui_shell_bindings() {
+        let expected = [
+            ("Ctrl+O", "import"),
+            ("Ctrl+S", "save-session"),
+            ("Ctrl+Return", "download"),
+            ("Ctrl+Shift+P", "preview"),
+            ("Ctrl+L", "focus-editor"),
+            ("F5", "health"),
+        ];
+        assert_eq!(shortcut_bindings(), expected);
+        let text = shortcut_bindings_text();
+        for sequence in [
+            "Ctrl+O",
+            "Ctrl+S",
+            "Ctrl+Return",
+            "Ctrl+Shift+P",
+            "Ctrl+L",
+            "F5",
+        ] {
+            assert!(text.contains(sequence), "{text}");
+        }
+    }
+
+    #[test]
+    fn confirm_never_auto_yes_and_approval_is_one_shot() {
+        let mut state = ConfirmState::new();
+        // No approval armed: the request is queued and answered "no", so
+        // the gated controller action aborts without running.
+        assert!(!state.request("Clear", "Clear all URL/command input?"));
+        assert_eq!(
+            state.pending,
+            Some(PendingConfirm {
+                title: "Clear".to_owned(),
+                prompt: "Clear all URL/command input?".to_owned(),
+            })
+        );
+        // A second request while one is queued does not overwrite it.
+        assert!(!state.request("Other", "ignored"));
+        assert_eq!(
+            state.pending.as_ref().map(|p| p.title.as_str()),
+            Some("Clear")
+        );
+        // Popup Cancel: request dropped, still no approval.
+        state.cancel();
+        assert_eq!(state.pending, None);
+        assert!(!state.request("Clear", "Clear all URL/command input?"));
+        // Popup Confirm: exactly one subsequent request answers "yes".
+        state.approve();
+        assert!(state.request("Clear", "Clear all URL/command input?"));
+        assert!(!state.request("Clear", "Clear all URL/command input?"));
+        // A leftover token is disarmed after the resumed action so it can
+        // never approve a later, unrelated confirmation.
+        state.cancel();
+        state.approve();
+        state.disarm();
+        assert!(!state.request("Clear", "Clear all URL/command input?"));
+    }
+
+    #[test]
+    fn gui_services_confirm_defers_to_modal_state() {
+        let state = Arc::new(Mutex::new(ConfirmState::new()));
+        let mut services = GuiServices {
+            messages: Arc::new(Mutex::new(Vec::new())),
+            store: None,
+            jobs_snapshot: Arc::new(Mutex::new(Vec::new())),
+            confirm: Arc::clone(&state),
+        };
+        // Regression: confirm() must not auto-yes any more.
+        assert!(!services.confirm("Dedupe", "Remove duplicates?"));
+        // After the popup Confirm arms approval, the resumed action's
+        // confirm() consumes it exactly once.
+        lock(&state).approve();
+        assert!(services.confirm("Dedupe", "Remove duplicates?"));
+        assert!(!services.confirm("Dedupe", "Remove duplicates?"));
+        // Cancel path: no approval remains, confirm() stays "no".
+        lock(&state).cancel();
+        assert!(!services.confirm("Dedupe", "Remove duplicates?"));
+    }
+
+    #[test]
+    fn output_by_tag_and_archive_helpers_live_in_tools() {
+        let plain = DownloadJob {
+            raw: "https://example.com/a".to_owned(),
+            is_command: false,
+            url: "https://example.com/a".to_owned(),
+            tag: "ArtistOne".to_owned(),
+            ..DownloadJob::new("", false, "")
+        };
+        let untagged = DownloadJob::new("https://example.com/b", false, "https://example.com/b");
+        let text = crate::pages::tools::output_by_tag_text(&[plain, untagged], "./downloads");
+        assert_eq!(
+            text,
+            "gallery-dl -d \"./downloads/ArtistOne\" https://example.com/a\nhttps://example.com/b"
+        );
+        let snippet = crate::pages::tools::archive_path_snippet();
+        assert!(snippet.contains("\"archive\""));
+        assert!(snippet.contains("gallery-dl-archive.sqlite3"), "{snippet}");
+        assert!(snippet.contains("journal_mode=WAL"), "{snippet}");
+    }
+}

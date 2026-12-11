@@ -1,0 +1,47 @@
+import { Theme } from "theme.slint";
+import { FieldLabel, GdlButton, Panel } from "widgets.slint";
+import { VerticalBox, HorizontalBox, ScrollView, LineEdit } from "std-widgets.slint";
+
+export component SystemPage inherits ScrollView {
+    in property <bool> indonesian: false;
+    in-out property <string> gdl-cmd-text: "";
+    in-out property <string> config-path-text: "";
+    callback ui-action(string);
+                        VerticalLayout {
+                            padding: 14px;
+                            spacing: 12px;
+                            Panel {
+                                show-title: true;
+                                title: root.indonesian ? "Sistem" : "System";
+                                VerticalBox {
+                                    spacing: 10px;
+                                    HorizontalBox {
+                                        spacing: 8px;
+                                        FieldLabel { text: "gallery-dl"; width: 105px; vertical-alignment: center; }
+                                        LineEdit { horizontal-stretch: 1; text <=> root.gdl-cmd-text; read-only: true; }
+                                        GdlButton { text: root.indonesian ? "Atur" : "Set"; kind: "mini"; clicked => { root.ui-action("set-gdl"); } }
+                                    }
+                                    HorizontalBox {
+                                        spacing: 8px;
+                                        FieldLabel { text: "Config"; width: 105px; vertical-alignment: center; }
+                                        LineEdit { horizontal-stretch: 1; text <=> root.config-path-text; read-only: true; }
+                                        GdlButton { text: root.indonesian ? "Pilih" : "Choose"; kind: "mini"; clicked => { root.ui-action("choose-config"); } }
+                                    }
+                                }
+                            }
+                            Panel {
+                                show-title: true;
+                                title: root.indonesian ? "Cek Cepat" : "Quick Checks";
+                                VerticalBox {
+                                    spacing: 8px;
+                                    GdlButton { text: root.indonesian ? "Cek Sistem" : "Health Check"; clicked => { root.ui-action("health"); } }
+                                    GdlButton { text: root.indonesian ? "Cek Versi gallery-dl" : "Check gallery-dl version"; clicked => { root.ui-action("version"); } }
+                                    GdlButton { text: root.indonesian ? "Validasi Config" : "Validate Config"; clicked => { root.ui-action("validate-config"); } }
+                                    GdlButton { text: root.indonesian ? "Buka/Buat Config" : "Open/Create Config"; clicked => { root.ui-action("open-config"); } }
+                                    GdlButton { text: root.indonesian ? "Perancang Download" : "Download Composer"; clicked => { root.ui-action("composer"); } }
+                                    GdlButton { text: root.indonesian ? "Buka Output Default" : "Open Default Output"; clicked => { root.ui-action("open-output"); } }
+                                }
+                            }
+                            Rectangle { vertical-stretch: 1; }
+                        }
+                    }

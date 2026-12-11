@@ -1,0 +1,47 @@
+import { Theme, HistoryRow } from "theme.slint";
+import { SectionLabel, GdlButton, TableHeader } from "widgets.slint";
+import { VerticalBox, HorizontalBox, ScrollView } from "std-widgets.slint";
+
+export component HistoryPage inherits VerticalBox {
+    in property <bool> indonesian: false;
+    in property <[HistoryRow]> history-model;
+    callback ui-action(string);
+                        padding: 14px;
+                        spacing: 8px;
+                        HorizontalBox {
+                            spacing: 8px;
+                            SectionLabel { text: root.indonesian ? "RIWAYAT" : "HISTORY"; vertical-alignment: center; }
+                            Rectangle { horizontal-stretch: 1; }
+                            GdlButton { text: root.indonesian ? "Muat ulang" : "Refresh"; kind: "mini"; clicked => { root.ui-action("history-refresh"); } }
+                            GdlButton { text: root.indonesian ? "Bersihkan" : "Clear"; kind: "mini"; clicked => { root.ui-action("history-clear"); } }
+                        }
+                        TableHeader {
+                            labels: root.indonesian ? ["Waktu", "Status", "Layanan", "ID", "URL"] : ["Time", "Status", "Service", "ID", "URL"];
+                            w0: 150px; w1: 110px; w2: 110px; w3: 130px; w4: 200px;
+                        }
+                        ScrollView {
+                            vertical-stretch: 1;
+                            min-height: 0px;
+                            VerticalLayout {
+                                spacing: 0px;
+                                for row[idx] in root.history-model : Rectangle {
+                                    height: 36px;
+                                    background: Math.mod(idx, 2) == 0 ? Theme.table-bg : Theme.table-alt-bg;
+                                    HorizontalLayout {
+                                        padding-left: 6px;
+                                        spacing: 6px;
+                                        Text { text: row.time; color: Theme.table-fg; width: 150px; vertical-alignment: center; }
+                                        Text { text: row.status; color: row.status-color; width: 110px; font-weight: 700; vertical-alignment: center; }
+                                        Text { text: row.service; color: Theme.table-fg; width: 110px; vertical-alignment: center; }
+                                        Text { text: row.ident; color: Theme.table-fg; width: 130px; vertical-alignment: center; }
+                                        Text { text: row.url; color: Theme.table-fg; horizontal-stretch: 1; vertical-alignment: center; }
+                                    }
+                                }
+                                if root.history-model.length == 0 : Text {
+                                    text: "No history yet.";
+                                    color: Theme.subtle-fg;
+                                    horizontal-alignment: center;
+                                }
+                            }
+                        }
+                    }

@@ -1,0 +1,37 @@
+import { Theme, WorkerRowData } from "theme.slint";
+import { TableHeader } from "widgets.slint";
+import { VerticalBox, HorizontalBox, ScrollView } from "std-widgets.slint";
+
+export component WorkersPage inherits VerticalBox {
+    in property <bool> indonesian: false;
+    in property <[WorkerRowData]> worker-model;
+                        padding: 14px;
+                        spacing: 8px;
+                        TableHeader {
+                            labels: root.indonesian ? ["Worker", "Status", "Link Aktif"] : ["Worker", "Status", "Current Link"];
+                            w0: 120px; w1: 140px; w2: 200px;
+                        }
+                        ScrollView {
+                            vertical-stretch: 1;
+                            min-height: 0px;
+                            VerticalLayout {
+                                spacing: 0px;
+                                for row[idx] in root.worker-model : Rectangle {
+                                    height: 36px;
+                                    background: Math.mod(idx, 2) == 0 ? Theme.table-bg : Theme.table-alt-bg;
+                                    HorizontalLayout {
+                                        padding-left: 6px;
+                                        spacing: 6px;
+                                        Text { text: row.worker; color: Theme.table-fg; width: 120px; vertical-alignment: center; }
+                                        Text { text: row.status; color: row.status-color; width: 140px; font-weight: 700; vertical-alignment: center; }
+                                        Text { text: row.link; color: Theme.table-fg; horizontal-stretch: 1; vertical-alignment: center; }
+                                    }
+                                }
+                                if root.worker-model.length == 0 : Text {
+                                    text: "No workers yet.";
+                                    color: Theme.subtle-fg;
+                                    horizontal-alignment: center;
+                                }
+                            }
+                        }
+                    }
