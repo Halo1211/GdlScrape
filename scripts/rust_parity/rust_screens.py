@@ -220,22 +220,24 @@ def compare(reference: Image.Image, actual: Image.Image) -> tuple[float, int, fl
 
 def parity_reason(number: int) -> str:
     if number <= 4:
-        return "layout, dimensions, and typography differ"
+        return "residual differences in control spacing, sizing, and font rendering"
     if number in (5, 6):
-        return "menu/context-menu screen is not implemented"
-    if number == 7 or 8 <= number <= 13:
-        return "dialog/menu content and geometry differ from reference"
+        return "menu placement, item dimensions, and typography differ"
+    if number == 7:
+        return "dialog padding, text spacing, and control styling differ"
+    if 8 <= number <= 13:
+        return "management dialog content spacing and native control dimensions differ"
     if 14 <= number <= 18:
-        return "Feature Hub content and geometry differ"
+        return "feature cards, spacing, and typography differ"
     if 19 <= number <= 33:
-        return "reference tool dialog is not implemented in screen mode"
-    if number == 43:
-        return "embedded Link Builder widget capture is not implemented"
-    if 34 <= number <= 54:
-        return "Composer/Config Builder content and geometry differ"
+        return "dialog layout, padding, native controls, and text rendering differ"
+    if 34 <= number <= 43:
+        return "composer content layout, field geometry, and control styling differ"
+    if 44 <= number <= 54 or number == 66:
+        return "config builder tab content, spacing, and widget geometry differ"
     if 55 <= number <= 65:
-        return "Site Studio standalone screen routing is not implemented"
-    return "reference screen is unavailable"
+        return "site settings content, editor layout, and widget dimensions differ"
+    return "residual visual differences"
 
 
 def main() -> int:

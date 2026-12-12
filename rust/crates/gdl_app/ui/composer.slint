@@ -996,23 +996,26 @@ export component ComposerDialog inherits Rectangle {
                     VerticalLayout {
                         padding: 8px; spacing: 10px;
                         if !root.config-only : Panel {
-                            show-title: true; title: "JOB";
+                            show-title: false;
                             VerticalBox {
                                 spacing: 7px;
                                 HorizontalBox {
                                     spacing: 8px;
+                                    Text { text: "JOB"; color: Theme.label-fg; font-size: Theme.font-size-eyebrow; vertical-alignment: center; }
                                     ComboBox {
                                         horizontal-stretch: 1;
                                         model: root.indonesian ? ["Dasar", "Aman & pelan", "Dengan login", "Arsip duplikat", "Metadata", "Periksa keyword"] : ["Basic", "Safe & slow", "Logged-in", "Archive duplicates", "Metadata", "Inspect keywords"];
                                         current-index <=> ComposerProps.recipe-index;
                                         selected(value) => { root.ui-action("composer-recipe"); }
                                     }
-                                    ComboBox {
-                                        horizontal-stretch: 1;
-                                        model: root.indonesian ? ["Override job", "Default tersimpan"] : ["Job override", "Saved defaults"];
-                                        current-index <=> ComposerProps.scope-index;
-                                        selected(value) => { root.field-changed(); }
-                                    }
+                                }
+                                Text {
+                                    text: root.indonesian ? "Pembuat Tautan — pilih situs dan konten yang diunduh" : "Link Builder — choose a website and what to download";
+                                    color: Theme.section-fg;
+                                    font-size: 12px;
+                                }
+                                SubtleText {
+                                    text: root.indonesian ? "Sudah punya tautan? Gunakan Tempel tautan lengkap. Untuk membuatnya, pilih situs dan jenis konten, lalu isi nama pengguna atau ID. Entri Anda tetap tersimpan saat mengganti pilihan." : "Already have a link? Use Paste complete links. To build one, choose a website and content type, then fill in the username or ID. Your entries are kept when switching choices.";
                                 }
                                 VerticalBox {
                                         spacing: 6px;
