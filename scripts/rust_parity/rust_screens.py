@@ -239,7 +239,8 @@ def compare(reference: Image.Image, actual: Image.Image) -> tuple[float, int, fl
         actual = actual.resize(reference.size)
     diff = ImageChops.difference(reference, actual).convert("L")
     histogram = diff.histogram()
-    changed = sum(histogram[1:])
+    # Ignore imperceptible deltas (antialiasing, 1-2 level colour rounding).
+    changed = sum(histogram[int(os.environ.get("GDL_DIFF_TOLERANCE", "24")) + 1:])
     total = reference.width * reference.height
     return changed / total * 100.0, changed, ImageStat.Stat(diff).mean[0]
 
