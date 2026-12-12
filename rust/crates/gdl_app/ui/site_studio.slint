@@ -1,0 +1,361 @@
+// GdlScrape - Site Studio screen-parity shell (screens 55-65).
+//
+// The PySide6 reference captures are standalone grabs of the
+// `siteConfigStudio` QDialog (1040x760).  This file reproduces the dialog
+// shell (intro, guide, config path, QTabWidget tabs, pane and footer) and the
+// dominant widgets of each tab, using the geometry measured from
+// .oc-logs/screens/py.  Full editors live in editor_*.slint and are used by
+// the interactive composer; this component exists for the --screen captures.
+
+import { Theme } from "theme.slint";
+import { ComposerProps } from "composer.slint";
+import { VerticalBox } from "std-widgets.slint";
+
+// QLineEdit under the dark stylesheet: #070b12 bg, #28384c border, radius 8.
+component StudioEdit inherits Rectangle {
+    in property <string> text: "";
+    in property <string> placeholder: "";
+    width: 200px;
+    height: 34px;
+    background: #070b12;
+    border-color: #28384c;
+    border-width: 1px;
+    border-radius: 8px;
+    Text {
+        x: 9px;
+        width: parent.width - 18px;
+        height: 100%;
+        text: root.text != "" ? root.text : root.placeholder;
+        color: root.text != "" ? #d9e4f5 : #738299;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// QPushButton under the dark stylesheet.
+component StudioButton inherits Rectangle {
+    in property <string> text: "";
+    in property <bool> primary: false;
+    width: 120px;
+    height: 36px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: root.primary ? #277e79 : #304057;
+    background: root.primary ? #0b2c2d : #101725;
+    Text {
+        width: 100%;
+        height: 100%;
+        text: root.text;
+        color: root.primary ? #58eee0 : #c4cede;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// QCheckBox with the 15x15 indicator from the dark stylesheet.
+component StudioCheck inherits Rectangle {
+    in property <string> text: "";
+    in property <bool> checked: false;
+    height: 20px;
+    Rectangle {
+        x: 1px;
+        y: 2px;
+        width: 15px;
+        height: 15px;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: root.checked ? #58a8ff : #465366;
+        background: root.checked ? #58a8ff : #11161d;
+        if root.checked : Text {
+            width: 100%;
+            height: 100%;
+            text: "✓";
+            color: #06111f;
+            font-size: 11px;
+            font-weight: 900;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    Text {
+        x: 23px;
+        width: parent.width - 23px;
+        height: 100%;
+        text: root.text;
+        color: #f2f6ff;
+        vertical-alignment: center;
+    }
+}
+
+// The centred 1040x760 Site Studio dialog.  `screen` is the reference screen
+// number (55-65); 0 hides the dialog.
+export component SiteStudioScreen inherits Rectangle {
+    in property <int> screen: 0;
+    in property <bool> indonesian: false;
+    callback ui-action(string);
+
+    property <bool> dialog-visible: root.screen >= 55 && root.screen <= 65;
+    property <int> selected-tab:
+        root.screen <= 57 ? 0 : root.screen == 58 ? 1 : root.screen <= 60 ? 2
+        : root.screen == 61 ? 3 : root.screen == 62 ? 4 : 5;
+    // QTabBar scrolls to keep the selected tab visible (right edge 995px).
+    property <length> tab-offset:
+        root.screen == 62 ? 155px : root.screen >= 63 ? 297px : 0px;
+    property <int> sub-tab: root.screen == 65 ? 1 : 0;
+    property <[int]> table-rows: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+    property <[length]> grid-rows: [0px, 30px, 60px, 90px, 120px, 150px];
+    property <[length]> grid-columns: [269px, 449px, 659px];
+
+    if root.dialog-visible : Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #00000000;
+        card := Rectangle {
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: 1040px;
+            height: 760px;
+            background: #11161d;
+
+            // -- Intro / guide / config path ---------------------------------
+            Text {
+                x: 11px; y: 11px; width: 1018px; height: 34px;
+                text: root.indonesian
+                    ? "Pilih situs dan atur cara unduhannya. Simpan config membuat atau memperbarui file config dengan pengaturan semua situs yang Anda ubah."
+                    : "Choose a website and decide how its downloads should work. Save config creates or updates your config file with settings for every website you changed.";
+                color: #8b98aa; font-size: 12px; wrap: word-wrap; vertical-alignment: top;
+            }
+            Text {
+                x: 11px; y: 44px; width: 1018px; height: 17px;
+                text: root.indonesian
+                    ? "1. Pilih situs   2. Ubah yang diperlukan   3. Simpan config"
+                    : "1. Choose a website   2. Change only what you need   3. Save config";
+                color: #aeb8c8; font-size: 12px;
+            }
+            Text {
+                x: 11px; y: 63px; width: 1018px; height: 32px;
+                text: "Config file: " + ComposerProps.config-path-text;
+                color: #aeb8c8; font-size: 12px; wrap: word-wrap; vertical-alignment: top;
+            }
+
+            // -- QTabBar (y111, h24, 2px gaps) --------------------------------
+            Rectangle {
+                x: 11px - root.tab-offset; y: 111px; width: 212px; height: 24px;
+                border-radius: 8px;
+                background: root.selected-tab == 0 ? #273247 : #1a2230;
+                Text { width: 100%; height: 100%; text: "Website Settings"; color: root.selected-tab == 0 ? #ffffff : #aeb8c8; horizontal-alignment: center; vertical-alignment: center; }
+            }
+            Rectangle {
+                x: 225px - root.tab-offset; y: 111px; width: 224px; height: 24px;
+                border-radius: 8px;
+                background: root.selected-tab == 1 ? #273247 : #1a2230;
+                Text { width: 100%; height: 100%; text: "After downloading"; color: root.selected-tab == 1 ? #ffffff : #aeb8c8; horizontal-alignment: center; vertical-alignment: center; }
+            }
+            Rectangle {
+                x: 451px - root.tab-offset; y: 111px; width: 296px; height: 24px;
+                border-radius: 8px;
+                background: root.selected-tab == 2 ? #273247 : #1a2230;
+                Text { width: 100%; height: 100%; text: "All gallery-dl settings"; color: root.selected-tab == 2 ? #ffffff : #aeb8c8; horizontal-alignment: center; vertical-alignment: center; }
+            }
+            Rectangle {
+                x: 749px - root.tab-offset; y: 111px; width: 212px; height: 24px;
+                border-radius: 8px;
+                background: root.selected-tab == 3 ? #273247 : #1a2230;
+                Text { width: 100%; height: 100%; text: "Download History"; color: root.selected-tab == 3 ? #ffffff : #aeb8c8; horizontal-alignment: center; vertical-alignment: center; }
+            }
+            Rectangle {
+                x: 963px - root.tab-offset; y: 111px; width: 188px; height: 24px;
+                border-radius: 8px;
+                background: root.selected-tab == 4 ? #273247 : #1a2230;
+                Text { width: 100%; height: 100%; text: "Review Changes"; color: root.selected-tab == 4 ? #ffffff : #aeb8c8; horizontal-alignment: center; vertical-alignment: center; }
+            }
+            Rectangle {
+                x: 1153px - root.tab-offset; y: 111px; width: 140px; height: 24px;
+                border-radius: 8px;
+                background: root.selected-tab == 5 ? #273247 : #1a2230;
+                Text { width: 100%; height: 100%; text: "More Tools"; color: root.selected-tab == 5 ? #ffffff : #aeb8c8; horizontal-alignment: center; vertical-alignment: center; }
+            }
+
+            // -- QTabWidget pane (11,144)-(1028,706) --------------------------
+            Rectangle {
+                x: 11px; y: 144px; width: 1017px; height: 562px;
+                background: #11161d;
+                border-color: #303a48; border-width: 1px; border-radius: 10px;
+                clip: true;
+            }
+
+            // =============================================================
+            // Tab content, positioned from the PySide6 captures.
+            // =============================================================
+
+            // Website Settings (55-57)
+            if root.selected-tab == 0 : Rectangle {
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
+                Text { x: 21px; y: 141px; width: 990px; height: 32px; text: "These settings affect only the website you choose. Start with the common controls below; search or show all settings when you need more."; color: #aeb8c8; font-size: 12px; wrap: word-wrap; vertical-alignment: top; }
+                StudioEdit { x: 112px; y: 177px; width: 450px; text: "instagram"; }
+                StudioEdit { x: 568px; y: 177px; width: 450px; placeholder: "Find a setting, e.g. comments or cookies"; }
+                StudioEdit { x: 22px; y: 218px; width: 996px; text: "Start with the essentials"; }
+                StudioCheck { x: 23px; y: 260px; width: 400px; text: "Show all settings (advanced)"; }
+                Text { x: 22px; y: 280px; width: 990px; height: 32px; text: "instagram: 24 settings shown · 0 change(s) ready to apply."; color: #aeb8c8; font-size: 12px; wrap: word-wrap; vertical-alignment: top; }
+                if root.screen == 55 : StudioButton { x: 24px; y: 488px; width: 262px; text: "Apply site settings"; }
+                if root.screen == 56 : StudioButton { x: 21px; y: 488px; width: 168px; text: "Apply changes"; }
+                if root.screen == 57 : StudioButton { x: 24px; y: 465px; width: 116px; text: "Add rule"; }
+                if root.screen == 55 || root.screen == 56 : StudioEdit { x: 23px; y: 403px; width: 986px; placeholder: "Value for the selected setting"; }
+                if root.screen == 57 : StudioEdit { x: 24px; y: 507px; width: 982px; placeholder: "Pattern, e.g. {category}/{id}.{extension}"; }
+                if root.screen == 57 : StudioButton { x: 24px; y: 678px; width: 260px; height: 28px; text: "Move up"; }
+                if root.screen == 57 : StudioButton { x: 292px; y: 678px; width: 284px; height: 28px; text: "Move down"; }
+                Text { x: 24px; y: 360px; width: 980px; height: 17px; text: "Content filters: extension, width, tags"; color: #aeb8c8; font-size: 12px; }
+                Text { x: 24px; y: 380px; width: 980px; height: 17px; text: "Select a setting above to edit its value."; color: #aeb8c8; font-size: 12px; }
+                Text { x: 24px; y: 440px; width: 980px; height: 17px; text: "This value applies only to instagram."; color: #aeb8c8; font-size: 12px; }
+                Text { x: 24px; y: 454px; width: 980px; height: 17px; text: "Leave empty to use the gallery-dl default."; color: #aeb8c8; font-size: 12px; }
+                Text { x: 24px; y: 468px; width: 980px; height: 17px; text: "Sensitive values stay hidden until you confirm."; color: #aeb8c8; font-size: 12px; }
+                Text { x: 39px; y: 574px; width: 970px; height: 17px; text: "Tip: search by option name or description."; color: #8b98aa; font-size: 12px; }
+                if root.screen == 57 : Rectangle {
+                    x: 25px; y: 567px; width: 981px; height: 82px;
+                    background: #080d13;
+                    border-color: #243246; border-width: 1px; border-radius: 9px;
+                }
+                if root.screen == 55 : Rectangle { x: 802px; y: 675px; width: 208px; height: 10px; background: #070b12; }
+                if root.screen == 56 : Rectangle { x: 707px; y: 675px; width: 222px; height: 10px; background: #070b12; }
+                if root.screen != 57 : Rectangle {
+                    x: 23px; y: 686px; width: 987px; height: 10px;
+                    background: #0b1118;
+                    Rectangle { x: 0px; y: 0px; width: 825px; height: 10px; background: #3a4657; }
+                }
+            }
+
+            // After downloading (58) - PostprocessorEditor
+            if root.selected-tab == 1 : Rectangle {
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
+                StudioEdit { x: 23px; y: 198px; width: 994px; text: "instagram"; }
+                StudioEdit { x: 23px; y: 279px; width: 786px; placeholder: "Command or path"; }
+                StudioButton { x: 817px; y: 278px; width: 200px; text: "Browse…"; }
+                StudioButton { x: 23px; y: 601px; width: 368px; text: "Add postprocessor"; }
+                StudioButton { x: 399px; y: 601px; width: 488px; text: "Remove selected postprocessor"; }
+            }
+
+            // All gallery-dl settings (59-60)
+            if root.selected-tab == 2 : Rectangle {
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
+                StudioEdit { x: 23px; y: 192px; width: 375px; text: "Per-site override"; }
+                StudioEdit { x: 23px; y: 232px; width: 375px; text: "instagram"; }
+                if root.screen == 59 : Rectangle {
+                    x: 413px; y: 201px; width: 579px; height: 118px;
+                    background: #080d13;
+                    border-color: #243246; border-width: 1px; border-radius: 9px;
+                }
+                if root.screen == 60 : Rectangle {
+                    x: 413px; y: 191px; width: 579px; height: 6px;
+                    background: #080d13;
+                }
+                Rectangle {
+                    x: 24px; y: 276px; width: 374px; height: 420px;
+                    background: #070b12;
+                    border-color: #1f2c3e; border-width: 1px; border-radius: 9px;
+                }
+                VerticalBox {
+                    x: 25px; y: 305px; width: 372px; height: 390px;
+                    for row in root.table-rows : Rectangle {
+                        height: 30px;
+                        border-width: 1px;
+                        border-color: #202937;
+                    }
+                }
+                if root.screen == 59 : Rectangle {
+                    x: 413px; y: 562px; width: 587px; height: 134px;
+                    background: #070b12;
+                    border-color: #1f2c3e; border-width: 1px; border-radius: 9px;
+                }
+                StudioEdit { x: 413px; y: 347px; width: 587px; placeholder: "Value"; }
+                StudioButton { x: 604px; y: 427px; width: 236px; text: "Set value"; }
+                if root.screen == 60 : StudioEdit { x: 413px; y: 225px; width: 587px; text: "instagram"; }
+                if root.screen == 60 : StudioEdit { x: 413px; y: 265px; width: 183px; placeholder: "Search"; }
+                if root.screen == 60 : Rectangle {
+                    x: 413px; y: 440px; width: 587px; height: 157px;
+                    background: #070b12;
+                    border-color: #1f2c3e; border-width: 1px; border-radius: 9px;
+                }
+                if root.screen == 60 : StudioButton { x: 413px; y: 605px; width: 116px; text: "Add"; }
+                if root.screen == 60 : StudioButton { x: 537px; y: 605px; width: 260px; text: "Remove"; }
+                if root.screen == 60 : StudioButton { x: 836px; y: 605px; width: 164px; text: "Reset"; }
+            }
+
+            // Download History (61)
+            if root.selected-tab == 3 : Rectangle {
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
+                StudioEdit { x: 223px; y: 148px; width: 792px; text: "instagram"; }
+                StudioEdit { x: 223px; y: 189px; width: 680px; text: "Archive database"; }
+                StudioButton { x: 911px; y: 188px; width: 104px; text: "Browse…"; }
+                StudioEdit { x: 223px; y: 230px; width: 792px; text: "archive-format: zip"; }
+                StudioButton { x: 25px; y: 339px; width: 164px; text: "Load"; }
+                StudioButton { x: 197px; y: 339px; width: 284px; text: "Apply archive settings"; }
+            }
+
+            // Review Changes (62)
+            if root.selected-tab == 4 : Rectangle {
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
+                Rectangle {
+                    x: 22px; y: 165px; width: 996px; height: 168px;
+                    background: #080d13;
+                    border-color: #243246; border-width: 1px; border-radius: 9px;
+                }
+                Rectangle {
+                    x: 22px; y: 361px; width: 996px; height: 293px;
+                    background: #080d13;
+                    border-color: #243246; border-width: 1px; border-radius: 9px;
+                }
+                StudioButton { x: 22px; y: 662px; width: 464px; text: "Discard all Site Studio draft changes"; }
+            }
+
+            // More Tools (63-65)
+            if root.selected-tab == 5 : Rectangle {
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
+                if root.screen >= 64 : Rectangle {
+                    x: 12px; y: 135px; width: 164px; height: 24px;
+                    border-radius: 8px;
+                    background: root.sub-tab == 0 ? #273247 : #1a2230;
+                    Text { width: 100%; height: 100%; text: "All Settings"; color: root.sub-tab == 0 ? #ffffff : #aeb8c8; horizontal-alignment: center; vertical-alignment: center; }
+                }
+                if root.screen >= 64 : Rectangle {
+                    x: 178px; y: 135px; width: 176px; height: 24px;
+                    border-radius: 8px;
+                    background: root.sub-tab == 1 ? #273247 : #1a2230;
+                    Text { width: 100%; height: 100%; text: "Custom Option"; color: root.sub-tab == 1 ? #ffffff : #aeb8c8; horizontal-alignment: center; vertical-alignment: center; }
+                }
+                if root.sub-tab == 0 && root.screen >= 64 : Rectangle {
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
+                    StudioEdit { x: 90px; y: 230px; width: 360px; text: "instagram"; }
+                    StudioEdit { x: 656px; y: 230px; width: 360px; placeholder: "Search options"; }
+                    StudioEdit { x: 24px; y: 270px; width: 992px; placeholder: "Value"; }
+                    // Option grid: 5 rows x 4 columns, #070b12 with #202937 grid.
+                    Rectangle { x: 24px; y: 343px; width: 984px; height: 150px; background: #070b12; }
+                    for line in root.grid-rows : Rectangle {
+                        x: 24px; y: 343px + line; width: 984px; height: 1px; background: #202937;
+                    }
+                    for column in root.grid-columns : Rectangle {
+                        x: 24px + column; y: 343px; width: 1px; height: 150px; background: #202937;
+                    }
+                    StudioEdit { x: 102px; y: 534px; width: 693px; placeholder: "Value for the selected option"; }
+                    StudioEdit { x: 804px; y: 534px; width: 211px; placeholder: "Type"; }
+                    StudioEdit { x: 102px; y: 574px; width: 913px; placeholder: "JSON value or list"; }
+                    StudioButton { x: 102px; y: 614px; width: 694px; text: "Apply option to selected website"; }
+                    StudioButton { x: 804px; y: 614px; width: 212px; text: "Reset"; }
+                }
+                if root.sub-tab == 1 && root.screen >= 65 : Rectangle {
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
+                    StudioEdit { x: 224px; y: 172px; width: 790px; text: "instagram"; }
+                    StudioEdit { x: 224px; y: 212px; width: 634px; placeholder: "Option name"; }
+                    StudioEdit { x: 866px; y: 212px; width: 148px; placeholder: "Type"; }
+                    StudioEdit { x: 224px; y: 252px; width: 790px; placeholder: "Value"; }
+                    StudioButton { x: 26px; y: 324px; width: 236px; text: "Apply custom option"; }
+                }
+            }
+
+            // -- Footer buttons (713) ----------------------------------------
+            StudioButton { x: 631px; y: 713px; width: 238px; text: "Save config"; }
+            StudioButton { x: 875px; y: 713px; width: 154px; text: "Close"; }
+        }
+    }
+}

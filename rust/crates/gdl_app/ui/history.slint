@@ -1,5 +1,6 @@
 import { Theme, HistoryRow } from "theme.slint";
-import { Eyebrow, GdlButton, TableHeader } from "widgets.slint";
+import { Eyebrow, GdlButton } from "widgets.slint";
+import { StretchTableHeader } from "workers.slint";
 import { VerticalBox, HorizontalBox, ScrollView } from "std-widgets.slint";
 
 export component HistoryPage inherits VerticalBox {
@@ -32,9 +33,9 @@ export component HistoryPage inherits VerticalBox {
         clip: true;
         VerticalLayout {
             spacing: 0px;
-            TableHeader {
+            StretchTableHeader {
                 labels: root.indonesian ? ["Waktu", "Status", "Layanan", "ID", "URL"] : ["Time", "Status", "Service", "ID", "URL"];
-                w0: 100px; w1: 100px; w2: 100px; w3: 100px; w4: 200px;
+                w0: 100px; w1: 100px; w2: 100px; w3: 100px; fixed-width: 400px;
             }
             ScrollView {
                 vertical-stretch: 1;

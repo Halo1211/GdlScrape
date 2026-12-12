@@ -1,6 +1,40 @@
 import { Theme, WorkerRowData } from "theme.slint";
-import { TableHeader } from "widgets.slint";
 import { VerticalBox, HorizontalBox, ScrollView } from "std-widgets.slint";
+
+// Table header whose last column stretches to the table width (the
+// shared TableHeader widget keeps its last label in a fixed-width box):
+// fixed centred labels first, then the stretch label centred in the
+// remaining width, like QHeaderView with a stretch section.
+export component StretchTableHeader inherits Rectangle {
+    in property <[string]> labels: [];
+    in property <length> w0: 100px;
+    in property <length> w1: 100px;
+    in property <length> w2: 100px;
+    in property <length> w3: 100px;
+    in property <length> fixed-width: 0px;
+    height: 32px;
+    background: Theme.table-header-bg;
+    HorizontalLayout {
+        x: 0px;
+        spacing: 0px;
+        padding: 0px;
+        for label[idx] in root.labels : Text {
+            text: label;
+            color: Theme.table-header-fg;
+            font-size: 10px;
+            font-weight: 800;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            height: 32px;
+            width: idx == root.labels.length - 1 ? root.width - root.fixed-width : idx == 0 ? root.w0 : idx == 1 ? root.w1 : idx == 2 ? root.w2 : root.w3;
+        }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.table-header-border;
+    }
+}
 
 export component WorkersPage inherits VerticalBox {
     in property <bool> indonesian: false;
@@ -23,9 +57,9 @@ export component WorkersPage inherits VerticalBox {
         clip: true;
         VerticalLayout {
             spacing: 0px;
-            TableHeader {
+            StretchTableHeader {
                 labels: root.indonesian ? ["Worker", "Status", "Link Aktif"] : ["Worker", "Status", "Current Link"];
-                w0: 100px; w1: 100px; w2: 200px;
+                w0: 100px; w1: 100px; fixed-width: 200px;
             }
             ScrollView {
                 vertical-stretch: 1;

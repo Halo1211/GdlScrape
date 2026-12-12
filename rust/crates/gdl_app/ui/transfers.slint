@@ -126,8 +126,8 @@ export component TransfersPage inherits VerticalBox {
                         root.selected-row = row-idx;
                         root.row-selected(row-idx);
                     }
-                    root.ctx-x = Math.min(self.pressed-x, Math.max(0px, parent.width - 224px));
-                    root.ctx-y = Math.min(self.pressed-y, Math.max(0px, parent.height - 335px));
+                    root.ctx-x = Math.min(self.pressed-x, Math.max(0px, parent.width - 244px));
+                    root.ctx-y = Math.min(self.pressed-y, Math.max(0px, parent.height - 307px));
                     ctx-menu-popup.show();
                 }
             }
@@ -135,8 +135,10 @@ export component TransfersPage inherits VerticalBox {
         ctx-menu-popup := PopupWindow {
             x: root.ctx-x;
             y: root.ctx-y;
-            width: 220px;
-            height: 331px;
+            // QMenu geometry from the PySide6 capture (screen 06):
+            // 10 items x 26px + 3 separators x 11px + 6px padding x2.
+            width: 244px;
+            height: 307px;
             close-policy: PopupClosePolicy.close-on-click-outside;
             Rectangle {
                 width: parent.width;

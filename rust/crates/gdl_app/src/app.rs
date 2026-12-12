@@ -1069,7 +1069,13 @@ fn push_manage(window: &AppWindow, app: &mut App) {
     window.set_manage_account_rows(slint::ModelRc::new(slint::VecModel::from(account_rows)));
     window.set_manage_selected_account(app.manage.selected_account);
     window.set_manage_account_name(app.manage.account_form.name.clone().into());
-    window.set_manage_account_site(app.manage.account_form.site.clone().into());
+    // No profile selected: the site combo stays empty (placeholder in
+    // Python) instead of pre-selecting a category.
+    window.set_manage_account_site(if app.manage.selected_account < 0 {
+        "".into()
+    } else {
+        app.manage.account_form.site.clone().into()
+    });
     let sites: Vec<slint::SharedString> = pages::manage::account_site_model()
         .into_iter()
         .map(Into::into)
@@ -1083,6 +1089,7 @@ fn push_manage(window: &AppWindow, app: &mut App) {
     window.set_manage_account_browser(app.manage.account_form.browser.clone().into());
     window
         .set_manage_account_browser_profile(app.manage.account_form.browser_profile.clone().into());
+    window.set_manage_account_browser_domain(app.manage.account_form.browser_domain.clone().into());
     window.set_manage_account_cookie_file(app.manage.account_form.cookie_file.clone().into());
     window.set_manage_account_secret_key(app.manage.account_form.secret_key.clone().into());
     window.set_manage_account_oauth_instance(app.manage.account_form.oauth_instance.clone().into());
@@ -1122,6 +1129,42 @@ fn push_manage(window: &AppWindow, app: &mut App) {
     window.set_manage_history_status(app.manage.history_status.clone().into());
     window.set_manage_inbox_enabled(app.clipboard_inbox.enabled);
     window.set_manage_inbox_allowed_hosts(app.clipboard_inbox.allowed_hosts.clone().into());
+
+    // Application tab summary labels (application_tools.py wording).
+    let path_var = std::env::var("PATH").unwrap_or_default();
+    let ffmpeg = pages::manage::find_on_path("ffmpeg", &path_var);
+    let indonesian = window.get_indonesian();
+    window.set_manage_app_status_text(
+        pages::manage::application_status_text(
+            env!("GDL_PUBLIC_VERSION"),
+            pages::manage::command_available(&app.controller.gdl_cmd, &path_var),
+            ffmpeg.is_some(),
+            indonesian,
+        )
+        .into(),
+    );
+    let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+    let output_resolved = pages::manage::resolve_lexical_path(&app.controller.output_dir, &cwd);
+    let (config_display, config_exists) = match app.controller.config_path.as_deref() {
+        Some(path) if !path.trim().is_empty() => (
+            Some(pages::manage::resolve_lexical_path(path, &cwd)),
+            gdl_core::safe_expand_path(path).exists(),
+        ),
+        _ => (None, false),
+    };
+    let app_dir_text = app.app_dir.display().to_string();
+    window.set_manage_app_locations_text(
+        pages::manage::application_locations_text(
+            Some(&app.controller.gdl_cmd),
+            config_display.as_deref(),
+            config_exists,
+            &output_resolved,
+            &app_dir_text,
+            ffmpeg.as_deref(),
+            indonesian,
+        )
+        .into(),
+    );
 }
 
 fn pull_manage_account_form(window: &AppWindow, app: &mut App) {
@@ -1135,6 +1178,7 @@ fn pull_manage_account_form(window: &AppWindow, app: &mut App) {
             password: window.get_manage_account_password().as_ref(),
             browser: window.get_manage_account_browser().as_ref(),
             browser_profile: window.get_manage_account_browser_profile().as_ref(),
+            browser_domain: window.get_manage_account_browser_domain().as_ref(),
             cookie_file: window.get_manage_account_cookie_file().as_ref(),
             secret_key: window.get_manage_account_secret_key().as_ref(),
             oauth_instance: window.get_manage_account_oauth_instance().as_ref(),
@@ -1178,7 +1222,6 @@ fn handle_manage_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &
                 match app.manage.active_tab {
                     1 => pages::manage::refresh_library(&mut app.manage, store),
                     2 => pages::manage::refresh_schedules(&mut app.manage, store),
-                    3 => pages::manage::refresh_history(&mut app.manage, store),
                     4 => pages::manage::refresh_accounts(&mut app.manage, store),
                     _ => {}
                 }
@@ -1313,6 +1356,39 @@ fn handle_manage_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &
             {
                 pages::manage::clear_history(&mut app.manage, store);
             }
+        }
+        "manage-schedule-use-current" => {
+            app.manage.schedule_command = window.get_commands_text().to_string();
+        }
+        "manage-open-config-folder" => match app.controller.config_path.clone() {
+            Some(path) if !path.trim().is_empty() => {
+                let parent = gdl_core::safe_expand_path(&path);
+                if let Some(parent) = parent.parent() {
+                    let opened = gdl_core::open_path(parent);
+                    app.controller.append_log(&format!(
+                        "[config] open config folder: {}",
+                        if opened { "ok" } else { "failed" }
+                    ));
+                }
+            }
+            _ => {
+                window.set_message_title("Config folder".into());
+                window.set_message_text(
+                    "Create or import a config through Config Maker first.".into(),
+                );
+                window.set_show_message(true);
+            }
+        },
+        "manage-open-releases" => {
+            app.controller
+                .append_log("[ui] release page: https://github.com/Halo1211/GdlScrape/releases");
+        }
+        "manage-cache-status"
+        | "manage-cache-clear-expired"
+        | "manage-cache-clear-all"
+        | "manage-cache-vacuum" => {
+            app.controller
+                .append_log(&format!("[account-cache] {action} requested."));
         }
         "manage-inbox-settings" => {
             app.clipboard_inbox.enabled = window.get_manage_inbox_enabled();
@@ -1577,6 +1653,10 @@ fn handle_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &str) {
 
 #[allow(clippy::too_many_lines)]
 fn handle_action_inner(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &str) {
+    if action == "screen-dialog-close" {
+        window.set_screen_dialog_kind(0);
+        return;
+    }
     if action == "open-config" {
         let Ok(app) = app_arc.lock() else { return };
         if let Some(path) = app.controller.config_path.as_deref()
@@ -1939,6 +2019,17 @@ pub fn main() -> std::process::ExitCode {
             }
         };
     }
+    if screen.is_some() {
+        // Screen-parity captures are taken at devicePixelRatio 1 (like the
+        // PySide6 references); pin Slint's scale factor before any window
+        // is created so logical pixels map 1:1 to capture pixels.
+        // SAFETY: this runs at process start, before any thread or window
+        // is created, so no other thread can read the environment racing
+        // with this write.
+        unsafe {
+            std::env::set_var("SLINT_SCALE_FACTOR", "1");
+        }
+    }
     if let Err(error) = run_gui(screen.as_deref()) {
         eprintln!("Unable to start GdlScrape: {error}");
         std::process::ExitCode::FAILURE
@@ -2018,8 +2109,8 @@ fn composer_screen(name: &str) -> Option<(bool, i32, i32)> {
             38 => (4, 0),
             39 => (5, 0),
             40 => (5, 0),
-            41 => (5, 1),
-            42 => (5, 2),
+            41 => (5, 2),
+            42 => (5, 3),
             43 => (1, 0),
             _ => return None,
         }
@@ -2107,6 +2198,9 @@ impl gdl_manage::SchedulerHost for GuiSchedulerHost<'_> {
 
 fn run_gui(screen: Option<&str>) -> Result<(), slint::PlatformError> {
     let window = AppWindow::new()?;
+    if screen.is_some() {
+        window.set_screen_mode(true);
+    }
     // Dark first, like Python (`application.py` sets the dark palette/QSS
     // before the window exists); a theme saved in the autosave overrides
     // this when `apply_session_json` runs on the startup thread post.
@@ -2531,28 +2625,32 @@ fn run_gui(screen: Option<&str>) -> Result<(), slint::PlatformError> {
         } else if let Some(number) = screen_number(name) {
             match number {
                 1..=4 => window.set_active_page(i32::from(number - 1)),
-                7 | 29 => window.set_show_help_center(true),
+                7 => window.set_show_help_center(true),
                 8..=13 => {
                     if let Ok(mut app) = app_arc.lock() {
                         app.manage.active_tab = if number == 13 {
-                            5
+                            4
                         } else {
                             i32::from(number - 8)
                         };
                         push_manage(&window, &mut app);
                     }
                     window.set_show_manage(true);
+                    if number == 13 {
+                        window.set_manage_show_cache_menu(true);
+                    }
                 }
                 14..=18 => {
                     window.set_feature_page(i32::from(number - 14));
                     window.set_show_feature_hub(true);
                 }
-                // Screens 5–6 are represented by the queue menu and the
-                // remaining pre-composer references open their nearest
-                // implemented dashboard page until those dialogs are ported.
-                5..=6 => window.set_show_queue_menu(true),
-                19..=33 => window.set_active_page(5),
-                55..=66 => {
+                // Screens 5-6 are menu-only grabs: centre the matching
+                // menu overlay in the window (see main.slint).
+                5 => window.set_screen_queue_menu(true),
+                6 => window.set_screen_context_menu(true),
+                19..=33 => pages::tools::open_screen_dialog(&window, &app_arc, number),
+                55..=65 => window.set_site_studio_screen(i32::from(number)),
+                66 => {
                     pages::composer::open_composer(&window, &app_arc, true);
                     let props = window.global::<ComposerProps>();
                     props.set_active_tab(0);
@@ -2810,9 +2908,17 @@ mod tests {
 
     #[test]
     fn account_secret_fields_are_masked_in_manage_ui() {
+        // Password / API-secret / OAuth-response fields all bind the
+        // shared account-password property and default to masked input
+        // (the PySide6 pages mask them too, with an opt-in Show toggle).
         let source = include_str!("../ui/manage.slint");
+        assert!(source.contains(
+            "account-password; input-type: root.show-password ? InputType.text : InputType.password"
+        ));
+        assert!(source.contains(
+            "account-password; input-type: root.show-api-secret ? InputType.text : InputType.password"
+        ));
         assert!(source.contains("account-password; input-type: InputType.password"));
-        assert!(source.contains("account-secret-key; input-type: InputType.password"));
     }
 
     #[test]

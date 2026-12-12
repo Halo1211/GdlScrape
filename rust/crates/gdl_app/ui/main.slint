@@ -8,6 +8,7 @@
 
 import { Theme, QueueRow, WorkerRowData, HistoryRow } from "theme.slint";
 import { HeaderBar, LeftRail, DashboardView, StatusBar } from "dashboard.slint";
+import { MenuItem } from "widgets.slint";
 import { FeatureHubDialog, HelpCenterDialog, MessageDialog, ConfirmDialog } from "dialogs.slint";
 import { ManageDialog } from "manage.slint";
 import { LinkBuilderDialog } from "link_builder.slint";
@@ -16,6 +17,8 @@ import { ConfigValueProps } from "editor_config_value.slint";
 import { ContentFilterProps } from "editor_content_filter.slint";
 import { PathRulesProps } from "editor_path_rules.slint";
 import { PostprocessorProps } from "editor_postprocessor.slint";
+import { ScreenDialog } from "tools.slint";
+import { SiteStudioScreen } from "site_studio.slint";
 import { VerticalBox, HorizontalBox, Palette } from "std-widgets.slint";
 
 export { Theme, QueueRow, WorkerRowData, HistoryRow, ComposerSiteRow, ComposerStudioRow, ComposerProps }
@@ -23,9 +26,17 @@ export { ConfigValueProps, ContentFilterProps, PathRulesProps, PostprocessorProp
 
 export component AppWindow inherits Window {
     title: "GdlScrape " + root.version-text;
+    // Screen-parity captures (--screen, W12) compare against PySide6
+    // QWidget.grab() images, which contain no OS title bar; dropping the
+    // window frame in that mode makes the Rust capture the client area
+    // only, so centred dialog crops line up pixel-for-pixel.  Normal
+    // launches keep the standard framed window.
+    no-frame: root.screen-mode;
     icon: @image-url("../assets/gdlscrape-logo-dark.png");
-    preferred-width: 1220px;
-    preferred-height: 760px;
+    // Parity captures (see `no-frame` above) open at the PySide6 reference
+    // size 1852x1196; normal launches keep 1220x760 (window.py).
+    preferred-width: root.screen-mode ? 1852px : 1220px;
+    preferred-height: root.screen-mode ? 1196px : 760px;
     min-width: 1000px;
     min-height: 640px;
     background: Theme.app-bg;
@@ -64,6 +75,7 @@ export component AppWindow inherits Window {
     }
 
     in-out property <bool> indonesian: false;
+    in-out property <bool> screen-mode: false;
     in-out property <int> active-page: 0;
     in-out property <int> feature-page: 0;
     in-out property <bool> show-feature-hub: false;
@@ -74,6 +86,12 @@ export component AppWindow inherits Window {
     in-out property <bool> composer-config-only: false;
     in-out property <bool> show-message: false;
     in-out property <bool> show-queue-menu: false;
+    // Screen-parity overlays (W12): centred menu grabs for the Queue
+    // Tools menu (screen 05) and the queue context menu (screen 06),
+    // which the capture crop extracts from the window centre.  Never
+    // set in normal use — the real popups live in the dashboard.
+    in-out property <bool> screen-queue-menu: false;
+    in-out property <bool> screen-context-menu: false;
     in-out property <bool> compact-mode: false;
     in-out property <string> message-title: "";
     in-out property <string> message-text: "";
@@ -124,6 +142,17 @@ export component AppWindow inherits Window {
     in-out property <bool> retry-enabled-prop: false;
     in-out property <string> pause-text: "Pause";
     in-out property <bool> audit-on: false;
+    // Qt-style tool dialogs reproduced for the --screen parity captures.
+    in-out property <int> screen-dialog-kind: 0;
+    in-out property <string> screen-dialog-title: "";
+    in-out property <string> screen-dialog-body: "";
+    in-out property <string> screen-dialog-icon: "info";
+    in-out property <length> screen-dialog-width: 600px;
+    in-out property <length> screen-dialog-height: 380px;
+    in-out property <int> screen-dialog-tab: 0;
+    in-out property <bool> screen-dialog-big-header: false;
+    // Site Studio parity screen (55-65); 0 hides it.
+    in-out property <int> site-studio-screen: 0;
 
     in-out property <[string]> link-site-model: ["Detect website from URL"];
     in-out property <string> link-site-value: "Detect website from URL";
@@ -187,6 +216,11 @@ export component AppWindow inherits Window {
     in-out property <string> manage-history-status: "";
     in-out property <bool> manage-inbox-enabled: false;
     in-out property <string> manage-inbox-allowed-hosts: "";
+    in-out property <string> manage-app-status-text: "";
+    in-out property <string> manage-app-locations-text: "";
+    in-out property <string> manage-account-browser-domain: "";
+    in-out property <bool> manage-close-to-tray: false;
+    in-out property <bool> manage-show-cache-menu: false;
 
     callback ui-action(string);
     callback editor-edited(string);
@@ -369,6 +403,11 @@ export component AppWindow inherits Window {
         history-status: root.manage-history-status;
         inbox-enabled <=> root.manage-inbox-enabled;
         inbox-allowed-hosts <=> root.manage-inbox-allowed-hosts;
+        app-status-text: root.manage-app-status-text;
+        app-locations-text: root.manage-app-locations-text;
+        account-browser-domain <=> root.manage-account-browser-domain;
+        close-to-tray <=> root.manage-close-to-tray;
+        show-cache-menu <=> root.manage-show-cache-menu;
         ui-action(a) => { root.ui-action(a); }
         inbox-settings-changed => { root.ui-action("manage-inbox-settings"); }
         account-select(i) => { root.manage-account-select(i); }
@@ -440,5 +479,71 @@ export component AppWindow inherits Window {
         show-popup <=> root.show-confirm;
         confirmed => { root.confirm-confirmed(); }
         cancelled => { root.confirm-cancelled(); }
+    }
+    SiteStudioScreen {
+        width: root.width;
+        height: root.height;
+        screen: root.site-studio-screen;
+        indonesian: root.indonesian;
+        ui-action(a) => { root.ui-action(a); }
+    }
+    ScreenDialog {
+        width: root.width;
+        height: root.height;
+        kind: root.screen-dialog-kind;
+        title: root.screen-dialog-title;
+        body: root.screen-dialog-body;
+        icon-kind: root.screen-dialog-icon;
+        dialog-width: root.screen-dialog-width;
+        dialog-height: root.screen-dialog-height;
+        tab: root.screen-dialog-tab;
+        big-header: root.screen-dialog-big-header;
+        ui-action(a) => { root.ui-action(a); }
+    }
+    // Screen-parity menu overlays (screens 05-06), centred in the window
+    // so the capture crop reproduces the PySide6 menu-only grabs.
+    if root.screen-queue-menu : Rectangle {
+        x: (root.width - 424px) / 2;
+        y: (root.height - 92px) / 2;
+        width: 424px;
+        height: 92px;
+        background: Theme.menu-bg;
+        border-color: Theme.menu-border;
+        border-width: 1px;
+        border-radius: 6px;
+        VerticalBox {
+            padding: 6px;
+            spacing: 0px;
+            MenuItem { text: root.indonesian ? "Periksa command antrean" : "Preview queued commands"; clicked => { root.screen-queue-menu = false; root.ui-action("preview"); } }
+            MenuItem { text: root.indonesian ? "Hapus job yang persis sama" : "Remove exact duplicate jobs"; clicked => { root.screen-queue-menu = false; root.ui-action("dedupe"); } }
+            MenuItem { text: root.indonesian ? "Edit opsi dan filter antrean…" : "Edit queue options and filters…"; clicked => { root.screen-queue-menu = false; root.ui-action("queue-options"); } }
+        }
+    }
+    if root.screen-context-menu : Rectangle {
+        x: (root.width - 244px) / 2;
+        y: (root.height - 307px) / 2;
+        width: 244px;
+        height: 307px;
+        background: Theme.menu-bg;
+        border-color: Theme.menu-border;
+        border-width: 1px;
+        border-radius: 6px;
+        VerticalBox {
+            padding: 6px;
+            spacing: 0px;
+            MenuItem { text: "Copy URL"; clicked => { root.screen-context-menu = false; root.ui-action("queue-copy-url"); } }
+            MenuItem { text: "Copy Command"; clicked => { root.screen-context-menu = false; root.ui-action("queue-copy-command"); } }
+            MenuItem { text: "Open Destination"; clicked => { root.screen-context-menu = false; root.ui-action("queue-open-destination"); } }
+            Rectangle { height: 11px; Rectangle { y: 5px; height: 1px; background: Theme.menu-separator-bg; } }
+            MenuItem { text: "Retry Selected"; clicked => { root.screen-context-menu = false; root.ui-action("queue-retry-selected"); } }
+            MenuItem { text: "Cancel Selected"; clicked => { root.screen-context-menu = false; root.ui-action("cancel-row"); } }
+            Rectangle { height: 11px; Rectangle { y: 5px; height: 1px; background: Theme.menu-separator-bg; } }
+            MenuItem { text: "Move Up"; clicked => { root.screen-context-menu = false; root.ui-action("queue-move-up"); } }
+            MenuItem { text: "Move Down"; clicked => { root.screen-context-menu = false; root.ui-action("queue-move-down"); } }
+            MenuItem { text: "Move Top"; clicked => { root.screen-context-menu = false; root.ui-action("queue-move-top"); } }
+            MenuItem { text: "Move Bottom"; clicked => { root.screen-context-menu = false; root.ui-action("queue-move-bottom"); } }
+            Rectangle { height: 11px; Rectangle { y: 5px; height: 1px; background: Theme.menu-separator-bg; } }
+            MenuItem { text: "Delete Selected"; clicked => { root.screen-context-menu = false; root.ui-action("queue-delete-selected"); } }
+        }
     }
 }

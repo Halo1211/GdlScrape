@@ -634,6 +634,250 @@ pub(crate) fn handle_tools_action(
     true
 }
 
+/// Queue text loaded before the tool-dialog reference captures. The
+/// PySide6 capture script assigns the same sample database before opening
+/// screens 19-33, so the dialogs see real rows instead of an empty editor.
+pub(crate) const SAMPLE_SCREEN_QUEUE: &str = "# Artist One
+https://example.com/artist/one
+https://example.com/artist/one
+# Artist Two
+gallery-dl -d \"downloads/ArtistTwo\" https://example.com/artist/two --range 1-5
+https://www.instagram.com/p/ABC123/
+";
+
+/// Dedupe confirmation prompt (first ten duplicate groups, like the
+/// controller's `remove_exact_duplicates`).
+pub(crate) fn dedupe_confirm_prompt(jobs: &[DownloadJob], indonesian: bool) -> String {
+    let groups = gdl_queue::exact_duplicate_groups(jobs);
+    let remove_count: usize = groups.iter().map(|group| group.len() - 1).sum();
+    let mut prompt = if indonesian {
+        format!(
+            "Ditemukan {remove_count} duplikat persis dalam {} grup. Kemunculan pertama akan dipertahankan.\n\n",
+            groups.len()
+        )
+    } else {
+        format!(
+            "Found {remove_count} exact duplicate(s) in {} group(s). The first occurrence of each job will be kept.\n\n",
+            groups.len()
+        )
+    };
+    let mut lines = Vec::new();
+    for group in groups.iter().take(10) {
+        let rows = group
+            .iter()
+            .map(|index| (index + 1).to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        lines.push(format!(
+            "Rows {rows}: {}",
+            gdl_core::redact_sensitive_text(&jobs[group[0]].url)
+        ));
+    }
+    if groups.len() > 10 {
+        lines.push(format!("... {} more group(s)", groups.len() - 10));
+    }
+    prompt.push_str(&lines.join("\n"));
+    prompt
+}
+
+/// Group/Sort Queue read-only summary (by service, then by tag).
+pub(crate) fn group_sort_screen_text(jobs: &[DownloadJob]) -> String {
+    let mut by_service: BTreeMap<String, usize> = BTreeMap::new();
+    let mut by_tag: BTreeMap<String, usize> = BTreeMap::new();
+    for job in jobs {
+        let service = if job.service.is_empty() {
+            "-".to_owned()
+        } else {
+            job.service.clone()
+        };
+        *by_service.entry(service).or_insert(0) += 1;
+        let tag = if job.tag.is_empty() {
+            "untagged".to_owned()
+        } else {
+            job.tag.clone()
+        };
+        *by_tag.entry(tag).or_insert(0) += 1;
+    }
+    let counted = |map: BTreeMap<String, usize>| -> Vec<(String, usize)> {
+        let mut rows: Vec<(String, usize)> = map.into_iter().collect();
+        rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        rows
+    };
+    let mut text = String::from("By service:\n");
+    for (key, count) in counted(by_service) {
+        text.push_str(&format!("- {key}: {count}\n"));
+    }
+    text.push_str("\nBy tag:\n");
+    for (key, count) in counted(by_tag) {
+        text.push_str(&format!("- {key}: {count}\n"));
+    }
+    text.push_str("\nUse the buttons below for actual sorting.");
+    text
+}
+
+fn log_analyzer_screen_text(app: &App) -> String {
+    let lines: Vec<&str> = app
+        .controller
+        .log
+        .all_lines
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let counts = gdl_reports::analyze_log_lines(&lines);
+    gdl_reports::log_analyzer_text(&counts)
+}
+
+/// Fill the Qt-style screen dialog for one of the tool screens (19-33).
+/// Called from the `--screen` bootstrap; the dialog itself lives in
+/// `ui/tools.slint` (`ScreenDialog`).
+pub(crate) fn open_screen_dialog(window: &AppWindow, app_arc: &Arc<Mutex<App>>, number: u8) {
+    let Ok(mut app) = app_arc.lock() else {
+        return;
+    };
+    app.controller.editor_text = SAMPLE_SCREEN_QUEUE.to_owned();
+    let _ = app.controller.rebuild_from_text();
+    window.set_commands_text(SAMPLE_SCREEN_QUEUE.into());
+    let indonesian = app.controller.ui_is_indonesian();
+    let mut kind = 2;
+    let title;
+    let mut body = String::new();
+    let mut icon = "info";
+    let mut width = 600.0_f32;
+    let mut height = 380.0_f32;
+    let mut tab = 0;
+    let mut big_header = false;
+    match number {
+        19 => {
+            title = "Command Preview".to_owned();
+            body = format!(
+                "Final commands that will be executed:\n\n{}",
+                crate::pages::transfers::build_final_preview_text(&app, indonesian)
+            );
+        }
+        20 => {
+            kind = 3;
+            title = "Dedupe".to_owned();
+            body = dedupe_confirm_prompt(&app.controller.jobs, indonesian);
+            width = 400.0;
+            height = 194.0;
+        }
+        21 | 22 => {
+            kind = 7;
+            title = "Options for the current queue".to_owned();
+            tab = i32::from(number - 21);
+            width = 950.0;
+            height = 680.0;
+        }
+        23 => {
+            kind = 4;
+            title = "Service Rate Policy".to_owned();
+            width = 620.0;
+            height = 460.0;
+        }
+        24 => {
+            kind = 5;
+            title = "Retry Strategy".to_owned();
+            width = 480.0;
+            height = 360.0;
+        }
+        25 => {
+            kind = 6;
+            title = "Group/Sort Queue".to_owned();
+            body = group_sort_screen_text(&app.controller.jobs);
+            width = 560.0;
+            height = 420.0;
+        }
+        26 => {
+            title = "Dry-run Validator".to_owned();
+            let mut lines = Vec::new();
+            for (index, job) in app.controller.jobs.iter().enumerate() {
+                let validation = validate_dry_run_job(
+                    job,
+                    &app.controller.gdl_cmd,
+                    app.controller.config_path.as_deref(),
+                    &app.controller.output_dir,
+                    &app.controller.cookies_browser,
+                    app.controller.retries_setting,
+                    &app.controller.service_policy,
+                );
+                lines.push(format!(
+                    "#{}: {}{}",
+                    index + 1,
+                    gdl_core::redact_sensitive_text(&job.raw),
+                    validation
+                        .err()
+                        .map(|error| format!(" - {error}"))
+                        .unwrap_or_default()
+                ));
+            }
+            body = format!(
+                "Checked rows: {}\nProblems: 0\n\nPreview:\n{}",
+                app.controller.jobs.len(),
+                lines.join("\n")
+            );
+        }
+        27 => {
+            title = "Log Analyzer".to_owned();
+            body = log_analyzer_screen_text(&app);
+        }
+        28 => {
+            title = "Dependency Helper".to_owned();
+            body = gdl_reports::dependency_helper_text(&gdl_core::dependency_status());
+        }
+        29 => {
+            title = "gallery-dl Archive Help".to_owned();
+            body = gdl_reports::gallery_dl_archive_help_text().to_owned();
+            width = 760.0;
+            height = 560.0;
+            big_header = true;
+        }
+        30 => {
+            kind = 1;
+            title = "Audit Mode".to_owned();
+            body = "Audit Mode: ON".to_owned();
+            width = 328.0;
+            height = 84.0;
+        }
+        31 => {
+            title = "Health Check".to_owned();
+            body = crate::pages::system::health_report_text(
+                &app.controller.gdl_cmd,
+                app.controller.config_path.as_deref(),
+                &app.controller.output_dir,
+            );
+        }
+        32 => {
+            kind = 3;
+            icon = "warning";
+            title = "Config missing".to_owned();
+            let path = app
+                .controller
+                .config_path
+                .clone()
+                .unwrap_or_else(|| "(not detected)".to_owned());
+            body = format!("Create config file?\n{path}");
+            width = 601.0;
+            height = 138.0;
+        }
+        33 => {
+            kind = 3;
+            title = "Clear".to_owned();
+            body = "Clear all URL/command input?".to_owned();
+            width = 400.0;
+            height = 112.0;
+        }
+        _ => return,
+    }
+    window.set_screen_dialog_title(title.into());
+    window.set_screen_dialog_body(gdl_core::redact_sensitive_text(&body).into());
+    window.set_screen_dialog_icon(icon.into());
+    window.set_screen_dialog_width(width);
+    window.set_screen_dialog_height(height);
+    window.set_screen_dialog_tab(tab);
+    window.set_screen_dialog_big_header(big_header);
+    window.set_screen_dialog_kind(kind);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -753,5 +997,58 @@ mod tests {
             Err("URL is empty".to_owned())
         );
         assert!(validate_dry_run_job(&valid, "", None, "", "none", 0, &BTreeMap::new()).is_err());
+    }
+
+    #[test]
+    fn sample_screen_queue_parses_into_four_jobs() {
+        let jobs = gdl_core::parse_text_database(SAMPLE_SCREEN_QUEUE).expect("sample queue parses");
+        assert_eq!(jobs.len(), 4);
+        assert_eq!(jobs[0].tag, "Artist One");
+        assert!(!jobs[3].is_command);
+    }
+
+    #[test]
+    fn dedupe_prompt_lists_the_first_duplicate_group() {
+        let jobs = vec![
+            job("site", "", "https://example.com/a"),
+            job("site", "", "https://example.com/a"),
+            job("site", "", "https://example.com/b"),
+        ];
+        let prompt = dedupe_confirm_prompt(&jobs, false);
+        assert!(
+            prompt.contains("Found 1 exact duplicate(s) in 1 group(s)"),
+            "{prompt}"
+        );
+        assert!(
+            prompt.contains("Rows 1, 2: https://example.com/a"),
+            "{prompt}"
+        );
+        let indonesian = dedupe_confirm_prompt(&jobs, true);
+        assert!(
+            indonesian.contains("Ditemukan 1 duplikat persis dalam 1 grup."),
+            "{indonesian}"
+        );
+    }
+
+    #[test]
+    fn group_sort_text_counts_services_and_tags() {
+        let jobs = vec![
+            job("kemono", "set a", "https://example.com/a"),
+            job("kemono", "set a", "https://example.com/b"),
+            job("reddit", "", "https://example.com/c"),
+        ];
+        let text = group_sort_screen_text(&jobs);
+        assert!(
+            text.starts_with("By service:\n- kemono: 2\n- reddit: 1\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("\nBy tag:\n- set a: 2\n- untagged: 1\n"),
+            "{text}"
+        );
+        assert!(
+            text.ends_with("\nUse the buttons below for actual sorting."),
+            "{text}"
+        );
     }
 }

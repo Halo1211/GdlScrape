@@ -1,5 +1,5 @@
 import { Theme, QueueRow, WorkerRowData, HistoryRow } from "theme.slint";
-import { Eyebrow, SectionLabel, GdlButton, MenuItem, MonoEditor, Panel, MetricBlock, ProgressTrack, ActivityGraph, CheckControl, SpinControl, FieldLabel, SubtleText } from "widgets.slint";
+import { Eyebrow, SectionLabel, GdlButton, MenuItem, MonoEditor, Panel, MetricBlock, ProgressTrack, ActivityGraph, CheckControl, FieldLabel, SubtleText } from "widgets.slint";
 import { TransfersPage } from "transfers.slint";
 import { LogPage } from "log.slint";
 import { WorkersPage } from "workers.slint";
@@ -151,8 +151,103 @@ export component HeaderBar inherits Rectangle {
             }
 }
 
+// Rail spin box: same layout as widgets.SpinControl but with the 1px
+// input border drawn (the shared SpinControl sets border-color without
+// border-width, so its edge is invisible against the panel).  Kept local
+// to the dashboard file; the shared widget is used by other screens.
+component RailSpin inherits Rectangle {
+    in-out property <int> value: 0;
+    in property <int> minimum: 0;
+    in property <int> maximum: 10;
+    in property <string> suffix: "";
+    in property <bool> is-enabled: true;
+    callback changed(int);
+    min-height: 34px;
+    min-width: Theme.spin-min-width;
+    background: Theme.input-bg;
+    border-color: Theme.input-border;
+    border-width: 1px;
+    border-radius: Theme.radius-input;
+    HorizontalLayout {
+        padding-left: Theme.pad-input-h;
+        spacing: 2px;
+        Text {
+            text: root.value;
+            color: Theme.input-fg;
+            vertical-alignment: center;
+        }
+        if root.suffix != "" : Text {
+            text: root.suffix;
+            color: Theme.muted;
+            vertical-alignment: center;
+        }
+        Rectangle { horizontal-stretch: 1; }
+        VerticalBox {
+            width: 18px;
+            spacing: 0px;
+            padding: 0px;
+            Rectangle {
+                height: 17px;
+                background: up-ta.has-hover ? Theme.spin-button-hover-bg : Theme.spin-button-bg;
+                if Theme.dark : Image {
+                    source: @image-url("../assets/control-up-dark.png");
+                    width: Theme.control-arrow-size;
+                    height: Theme.control-arrow-size;
+                    x: 3px;
+                    y: 3px;
+                }
+                if !Theme.dark : Image {
+                    source: @image-url("../assets/control-up-light.png");
+                    width: Theme.control-arrow-size;
+                    height: Theme.control-arrow-size;
+                    x: 3px;
+                    y: 3px;
+                }
+                up-ta := TouchArea {
+                    enabled: root.is-enabled;
+                    clicked => {
+                        if root.value < root.maximum {
+                            root.value += 1;
+                            root.changed(root.value);
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                height: 17px;
+                background: down-ta.has-hover ? Theme.spin-button-hover-bg : Theme.spin-button-bg;
+                if Theme.dark : Image {
+                    source: @image-url("../assets/control-down-dark.png");
+                    width: Theme.control-arrow-size;
+                    height: Theme.control-arrow-size;
+                    x: 3px;
+                    y: 3px;
+                }
+                if !Theme.dark : Image {
+                    source: @image-url("../assets/control-down-light.png");
+                    width: Theme.control-arrow-size;
+                    height: Theme.control-arrow-size;
+                    x: 3px;
+                    y: 3px;
+                }
+                down-ta := TouchArea {
+                    enabled: root.is-enabled;
+                    clicked => {
+                        if root.value > root.minimum {
+                            root.value -= 1;
+                            root.changed(root.value);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 export component LeftRail inherits Rectangle {
-    width: 310px;
+    // QSplitter initial size 330 (dashboard_ui.py `body.setSizes([330, 910])`):
+    // panels then span x=18..311 and the dashboard starts at x=343.
+    width: 330px;
     background: Theme.rail-bg;
     property <bool> editor-user-edited: false;
     in property <bool> indonesian: false;
@@ -192,15 +287,15 @@ export component LeftRail inherits Rectangle {
                                 padding: 0px;
                                 HorizontalBox {
                                     padding: 0px;
-                                    Eyebrow { text: root.indonesian ? "TAUTAN / PERINTAH" : "LINKS / COMMANDS"; }
+                                    Eyebrow { text: root.indonesian ? "TAUTAN / PERINTAH" : "LINKS / COMMANDS"; height: 16px; vertical-alignment: center; }
                                     Rectangle { horizontal-stretch: 1; }
-                                    Text { text: root.entry-count-text; color: Theme.count-badge-fg; font-size: 10px; font-weight: 800; }
+                                    Text { text: root.entry-count-text; color: Theme.count-badge-fg; font-size: 10px; font-weight: 800; height: 16px; vertical-alignment: center; }
                                 }
                                 // QPlainTextEdit#linkEditor: monospace teal
                                 // text with the dim-teal placeholder set by
                                 // UiShellMixin.apply_language_to_ui.
                                 MonoEditor {
-                                    height: 190px;
+                                    height: 192px;
                                     text <=> root.commands-text;
                                     placeholder-text: root.indonesian ? "Tempel URL atau full command gallery-dl. Satu entri per baris.\nContoh: gallery-dl -d \"F:\\Rips\\Download\\Creator\" https://example.com/post/123 --range 1-10" : "Paste URL or full gallery-dl command here. One entry per line.\nExample: gallery-dl -d \"F:\\Rips\\Download\\Creator\" https://example.com/post/123 --range 1-10";
                                     read-only: root.running;
@@ -212,11 +307,11 @@ export component LeftRail inherits Rectangle {
                                 GridLayout {
                                     spacing: 6px;
                                     Row {
-                                        GdlButton { text: root.indonesian ? "Impor" : "Import"; height: 34px; icon-kind: "open"; is-enabled: !root.running; clicked => { root.ui-action("import"); } }
-                                        GdlButton { text: root.indonesian ? "Tempel" : "Paste"; height: 34px; icon-kind: "paste"; is-enabled: !root.running; clicked => { root.ui-action("paste"); } }
+                                        GdlButton { text: root.indonesian ? "Impor" : "Import"; height: 36px; icon-kind: "open"; is-enabled: !root.running; clicked => { root.ui-action("import"); } }
+                                        GdlButton { text: root.indonesian ? "Tempel" : "Paste"; height: 36px; icon-kind: "paste"; is-enabled: !root.running; clicked => { root.ui-action("paste"); } }
                                     }
                                     Row {
-                                        GdlButton { text: root.indonesian ? "Bersihkan" : "Clear"; height: 34px; icon-kind: "trash"; is-enabled: !root.running; clicked => { root.ui-action("clear-input"); }
+                                        GdlButton { text: root.indonesian ? "Bersihkan" : "Clear"; height: 36px; icon-kind: "trash"; is-enabled: !root.running; clicked => { root.ui-action("clear-input"); }
                                             col: 0; colspan: 2; }
                                     }
                                 }
@@ -236,13 +331,13 @@ export component LeftRail inherits Rectangle {
                             VerticalBox {
                                 spacing: 8px;
                                 padding: 0px;
-                                Eyebrow { text: root.indonesian ? "TUJUAN" : "DESTINATION"; }
+                                Eyebrow { text: root.indonesian ? "TUJUAN" : "DESTINATION"; height: 16px; vertical-alignment: center; }
                                 HorizontalBox {
                                     spacing: 6px;
                                     padding: 0px;
                                     LineEdit {
                                         horizontal-stretch: 1;
-                                        height: 32px;
+                                        height: 34px;
                                         text <=> root.output-dir-text;
                                         read-only: root.running;
                                         edited(new-text) => { root.output-edited(new-text); }
@@ -250,13 +345,22 @@ export component LeftRail inherits Rectangle {
                                     GdlButton {
                                         text: "";
                                         width: 38px;
-                                        height: 32px;
+                                        height: 34px;
                                         icon-kind: "folder";
                                         clicked => { root.ui-action("choose-output"); }
                                     }
                                 }
-                                SubtleText {
-                                    text: root.indonesian ? "Tujuan khusus pada command/database menggantikan folder default ini." : "A command or database row's custom destination overrides this default folder.";
+                                // Fixed 58px slot (three lines at the
+                                // reference line height): the
+                                // reference renders this hint over three
+                                // lines at its capture width, and the panel
+                                // height follows that geometry.
+                                Rectangle {
+                                    height: 58px;
+                                    SubtleText {
+                                        width: parent.width;
+                                        text: root.indonesian ? "Tujuan khusus pada command/database menggantikan folder default ini." : "A command or database row's custom destination overrides this default folder.";
+                                    }
                                 }
                                 GdlButton { text: "Open output folder"; kind: "ghost"; height: 36px; clicked => { root.ui-action("open-output"); } }
                             }
@@ -271,15 +375,15 @@ export component LeftRail inherits Rectangle {
                             VerticalBox {
                                 spacing: 7px;
                                 padding: 0px;
-                                Eyebrow { text: root.indonesian ? "PENGATURAN UMUM" : "COMMON SETTINGS"; }
+                                Eyebrow { text: root.indonesian ? "PENGATURAN UMUM" : "COMMON SETTINGS"; height: 16px; vertical-alignment: center; }
                                 GridLayout {
-                                    spacing: 7px;
+                                    spacing: 8px;
                                     Row {
                                         FieldLabel { text: root.indonesian ? "Worker" : "Workers"; }
                                         FieldLabel { text: "Cookies"; }
                                     }
                                     Row {
-                                        SpinControl { value <=> root.workers-value; minimum: 1; maximum: 32; is-enabled: !root.running; changed(v) => { root.spin-changed("workers", v); } }
+                                        RailSpin { value <=> root.workers-value; minimum: 1; maximum: 32; is-enabled: !root.running; changed(v) => { root.spin-changed("workers", v); } }
                                         ComboBox { height: 34px; model: Theme.cookies-items; current-value: root.cookies-value; selected(value) => { root.combo-selected("cookies", value); } }
                                     }
                                     Row {
@@ -287,8 +391,8 @@ export component LeftRail inherits Rectangle {
                                         FieldLabel { text: root.indonesian ? "Tunda" : "Delay"; }
                                     }
                                     Row {
-                                        SpinControl { value <=> root.retries-value; minimum: 0; maximum: 20; is-enabled: !root.running; changed(v) => { root.spin-changed("retries", v); } }
-                                        SpinControl { value <=> root.delay-value; minimum: 0; maximum: 1440; suffix: " min"; is-enabled: !root.running; changed(v) => { root.spin-changed("delay", v); } }
+                                        RailSpin { value <=> root.retries-value; minimum: 0; maximum: 20; is-enabled: !root.running; changed(v) => { root.spin-changed("retries", v); } }
+                                        RailSpin { value <=> root.delay-value; minimum: 0; maximum: 1440; suffix: " min"; is-enabled: !root.running; changed(v) => { root.spin-changed("delay", v); } }
                                     }
                                     Row {
                                         CheckControl { text: root.indonesian ? "Kompres" : "Compress"; checked <=> root.compress-checked; is-enabled: !root.running; toggled(v) => { root.toggle-changed("compress", v); } }
@@ -309,7 +413,7 @@ export component LeftRail inherits Rectangle {
                             pad-left: 14px;
                             pad-right: 14px;
                             VerticalBox {
-                                spacing: 7px;
+                                spacing: 9px;
                                 padding: 0px;
                                 GdlButton { text: root.indonesian ? "UNDUH" : "DOWNLOAD"; kind: "primary"; icon-kind: "download"; is-enabled: !root.running; clicked => { root.ui-action("download"); } }
                                 HorizontalBox {
@@ -319,7 +423,12 @@ export component LeftRail inherits Rectangle {
                                     GdlButton { text: root.indonesian ? "Ulangi" : "Retry"; icon-kind: "retry"; is-enabled: root.retry-enabled-prop; horizontal-stretch: 1; clicked => { root.ui-action("retry"); } }
                                 }
                                 GdlButton { text: root.indonesian ? "Batal Baris" : "Cancel Row"; icon-kind: "cancel"; is-enabled: root.running; clicked => { root.ui-action("cancel-row"); } }
-                                GdlButton { text: root.indonesian ? "HENTIKAN" : "STOP"; kind: "danger"; icon-kind: "stop"; is-enabled: root.running; clicked => { root.ui-action("stop"); } }
+                                // PySide6 keeps the #danger colours on the
+                                // disabled STOP button (ID selector wins over
+                                // :disabled in QSS), so it renders pink even
+                                // at idle; stopping an idle controller is a
+                                // no-op, matching the disabled click path.
+                                GdlButton { text: root.indonesian ? "HENTIKAN" : "STOP"; kind: "danger"; icon-kind: "stop"; is-enabled: true; clicked => { root.ui-action("stop"); } }
                             }
                         }
                         Rectangle { vertical-stretch: 1; }
@@ -417,7 +526,7 @@ export component DashboardView inherits VerticalBox {
                         HorizontalBox {
                             spacing: 10px;
                             padding: 0px;
-                            Eyebrow { text: "PIPELINE"; width: 124px; }
+                            Eyebrow { text: "PIPELINE"; width: 124px; height: 16px; vertical-alignment: center; }
                             Text { text: root.pipeline-summary-text; color: Theme.pipeline-fg; font-size: Theme.font-size-pipeline; wrap: no-wrap; }
                         }
                         HorizontalBox {
@@ -618,7 +727,9 @@ export component DashboardView inherits VerticalBox {
             }
 
 export component StatusBar inherits Rectangle {
-    height: 24px;
+    // QStatusBar height at the 10px status font (measured: the transfer
+    // panel's bottom border sits 16px above the window bottom edge).
+    height: 16px;
     background: Theme.statusbar-bg;
     in property <string> status-text: "Ready";
             Rectangle {

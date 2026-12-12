@@ -1,6 +1,8 @@
 //! GUI-facing management helpers; persistence and policy live in `gdl_manage`
 //! and `gdl_store`, with blocking operations kept out of Slint callbacks.
 
+use std::path::{Path, PathBuf};
+
 use gdl_manage::accounts::{
     self, AccountEditorState, ActivateProfileOutcome, DeleteProfileOutcome, ForgetSecretOutcome,
     ProfileForm, SaveProfileOutcome,
@@ -114,27 +116,30 @@ pub struct ManageState {
 impl ManageState {
     pub fn new() -> Self {
         Self {
+            // Python scheduler form defaults: QTimeEdit(02:00) and the
+            // weekday list "0,1,2,3,4,5,6" (Monday=0).
             schedule_name: "Daily archive check".to_owned(),
             schedule_mode: "interval".to_owned(),
             schedule_interval: 60,
-            schedule_daily: "09:00".to_owned(),
-            schedule_weekly: "mon".to_owned(),
-            schedule_weekly_time: "09:00".to_owned(),
+            schedule_daily: "02:00".to_owned(),
+            schedule_weekly: "0,1,2,3,4,5,6".to_owned(),
+            schedule_weekly_time: "02:00".to_owned(),
             schedule_enabled: true,
             ..Self::default()
         }
     }
 }
 
-/// Account and schedule table headings, kept in the same order as Python.
-pub fn management_tabs(indonesian: bool) -> [&'static str; 6] {
+/// Manage-dialog tab headings in the Python order (`open_management_center`
+/// in management.py): Application and Files, Library, Schedules, Clipboard
+/// URLs, Accounts / Login.  (Job history lives on the main HISTORY tab.)
+pub fn management_tabs(indonesian: bool) -> [&'static str; 5] {
     if indonesian {
         [
             "Aplikasi dan File",
             "Library",
             "Jadwal",
             "URL Clipboard",
-            "Riwayat",
             "Akun / Login",
         ]
     } else {
@@ -143,7 +148,6 @@ pub fn management_tabs(indonesian: bool) -> [&'static str; 6] {
             "Library",
             "Schedules",
             "Clipboard URLs",
-            "History",
             "Accounts / Login",
         ]
     }
@@ -169,7 +173,7 @@ pub fn auth_label_to_kind(label: &str) -> String {
         "cookies.txt" => "cookies_file",
         "Username + password" => "username_password",
         "API key / token" => "api_key",
-        "OAuth" => "oauth",
+        "OAuth — connect in browser" | "OAuth" => "oauth",
         _ => "browser",
     }
     .to_owned()
@@ -180,10 +184,200 @@ pub fn auth_kind_to_label(kind: &str) -> String {
         "cookies_file" => "cookies.txt",
         "username_password" => "Username + password",
         "api_key" => "API key / token",
-        "oauth" => "OAuth",
+        "oauth" => "OAuth — connect in browser",
         _ => "Browser cookies",
     }
     .to_owned()
+}
+
+/// Find an executable by bare name on a PATH-style variable value
+/// (`shutil.which` equivalent, kept pure for testing).
+pub fn find_on_path(name: &str, path_var: &str) -> Option<String> {
+    if name.is_empty() {
+        return None;
+    }
+    let separator = if cfg!(windows) { ';' } else { ':' };
+    let candidates: Vec<String> = if cfg!(windows) {
+        let mut tried = vec![name.to_owned()];
+        for ext in [".exe", ".cmd", ".bat"] {
+            if !name.to_ascii_lowercase().ends_with(ext) {
+                tried.push(format!("{name}{ext}"));
+            }
+        }
+        tried
+    } else {
+        vec![name.to_owned()]
+    };
+    for dir in path_var.split(separator) {
+        let dir = dir.trim();
+        if dir.is_empty() {
+            continue;
+        }
+        for candidate in &candidates {
+            let path = Path::new(dir).join(candidate);
+            if path.is_file() {
+                return Some(path.display().to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Whether a download command resolves to an existing executable
+/// (mirrors `command_executable_available` in the Python core).
+pub fn command_available(command: &str, path_var: &str) -> bool {
+    // The stored command may carry arguments (the Rust engine mode is
+    // "<exe> --gallery-dl"); availability is decided by the executable
+    // token, like Python's shlex-based check.
+    let command = command.trim();
+    let exe = if let Some(rest) = command.strip_prefix('"') {
+        rest.split('"').next().unwrap_or_default()
+    } else {
+        command.split_whitespace().next().unwrap_or_default()
+    };
+    if exe.is_empty() {
+        return false;
+    }
+    if exe.contains('/') || exe.contains('\\') {
+        Path::new(exe).is_file()
+    } else {
+        find_on_path(exe, path_var).is_some()
+    }
+}
+
+/// Lexically resolve `path` against `cwd` (no filesystem access):
+/// relative paths are anchored at `cwd`, `.`/`..` segments folded.
+pub fn resolve_lexical_path(path: &str, cwd: &Path) -> String {
+    let raw = path.trim();
+    let parsed = Path::new(raw);
+    let mut out: PathBuf = if parsed.is_absolute() {
+        // Rebuild the anchor (drive prefix + root) from the leading
+        // components, then fold the remaining segments below.
+        let mut anchor = PathBuf::new();
+        for component in parsed.components() {
+            use std::path::Component::{Normal, Prefix, RootDir};
+            match component {
+                Prefix(prefix) => anchor.push(prefix.as_os_str()),
+                RootDir => anchor.push(std::path::MAIN_SEPARATOR.to_string()),
+                Normal(_) => break,
+                _ => {}
+            }
+        }
+        if anchor.as_os_str().is_empty() {
+            cwd.to_path_buf()
+        } else {
+            anchor
+        }
+    } else {
+        cwd.to_path_buf()
+    };
+    for component in parsed.components() {
+        use std::path::Component::{CurDir, Normal, ParentDir};
+        match component {
+            CurDir => {}
+            ParentDir => {
+                out.pop();
+            }
+            Normal(part) => out.push(part),
+            _ => {}
+        }
+    }
+    if out.as_os_str().is_empty() {
+        out = cwd.to_path_buf();
+    }
+    out.display().to_string()
+}
+
+/// The `applicationStatus` label of the Python Application tab
+/// (application_tools.build_application_tools), source-run wording.
+pub fn application_status_text(
+    version: &str,
+    download_available: bool,
+    ffmpeg_found: bool,
+    indonesian: bool,
+) -> String {
+    if indonesian {
+        format!(
+            "GdlScrape {version}\nModul gallery-dl yang dipakai GUI: tidak tersedia\nProgram unduhan: {}\nFFmpeg di PATH: {}",
+            if download_available {
+                "tersedia"
+            } else {
+                "tidak ditemukan — periksa file hasil ekstraksi"
+            },
+            if ffmpeg_found {
+                "ditemukan"
+            } else {
+                "tidak ditemukan; diperlukan untuk konversi media"
+            }
+        )
+    } else {
+        format!(
+            "GdlScrape {version}\nGallery-dl module used by the GUI: unavailable\nDownload command: {}\nFFmpeg on PATH: {}",
+            if download_available {
+                "available"
+            } else {
+                "missing — check the extracted application files"
+            },
+            if ffmpeg_found {
+                "found"
+            } else {
+                "not found; needed only for media conversion"
+            }
+        )
+    }
+}
+
+/// The `applicationLocations` label of the Python Application tab.
+/// `config` is the already-resolved display path when a config is
+/// selected; `config_exists` appends the "(file exists)" / "(not created
+/// yet)" state exactly like Python.
+pub fn application_locations_text(
+    command: Option<&str>,
+    config: Option<&str>,
+    config_exists: bool,
+    output_resolved: &str,
+    app_dir: &str,
+    ffmpeg: Option<&str>,
+    indonesian: bool,
+) -> String {
+    let command = command.filter(|value| !value.is_empty());
+    let ffmpeg = ffmpeg.filter(|value| !value.is_empty());
+    let text = if indonesian {
+        let config_text = match config {
+            Some(path) => format!(
+                "{path}{}",
+                if config_exists {
+                    " (file tersedia)"
+                } else {
+                    " (belum dibuat)"
+                }
+            ),
+            None => "Belum dipilih; buat/impor lewat Config Maker".to_owned(),
+        };
+        format!(
+            "Program unduhan: {}\nConfig: {config_text}\nFolder unduhan bersama: {output_resolved}\nData aplikasi: {app_dir}\nFFmpeg: {}",
+            command.unwrap_or("tidak ditemukan"),
+            ffmpeg.unwrap_or("—"),
+        )
+    } else {
+        let config_text = match config {
+            Some(path) => format!(
+                "{path}{}",
+                if config_exists {
+                    " (file exists)"
+                } else {
+                    " (not created yet)"
+                }
+            ),
+            None => "Not selected; create/import through Config Maker".to_owned(),
+        };
+        format!(
+            "Download program: {}\nConfig: {config_text}\nShared download folder: {output_resolved}\nApplication data: {app_dir}\nFFmpeg: {}",
+            command.unwrap_or("not found"),
+            ffmpeg.unwrap_or("—"),
+        )
+    };
+    gdl_core::redact_sensitive_text(&text)
 }
 
 pub fn refresh_accounts(state: &mut ManageState, store: &FeatureStore) {
@@ -234,6 +428,7 @@ pub struct AccountFormValues<'a> {
     pub password: &'a str,
     pub browser: &'a str,
     pub browser_profile: &'a str,
+    pub browser_domain: &'a str,
     pub cookie_file: &'a str,
     pub secret_key: &'a str,
     pub oauth_instance: &'a str,
@@ -250,6 +445,7 @@ pub fn pull_account_form(state: &mut ManageState, values: &AccountFormValues<'_>
     state.account_form.api_secret = values.password.to_owned();
     state.account_form.browser = values.browser.to_owned();
     state.account_form.browser_profile = values.browser_profile.to_owned();
+    state.account_form.browser_domain = values.browser_domain.to_owned();
     state.account_form.cookie_file = values.cookie_file.to_owned();
     state.account_form.secret_key = values.secret_key.to_owned();
     state.account_form.oauth_instance = values.oauth_instance.to_owned();
@@ -446,9 +642,9 @@ pub fn new_schedule(state: &mut ManageState) {
     state.schedule_command.clear();
     state.schedule_mode = "interval".to_owned();
     state.schedule_interval = 60;
-    state.schedule_daily = "09:00".to_owned();
-    state.schedule_weekly = "mon".to_owned();
-    state.schedule_weekly_time = "09:00".to_owned();
+    state.schedule_daily = "02:00".to_owned();
+    state.schedule_weekly = "0,1,2,3,4,5,6".to_owned();
+    state.schedule_weekly_time = "02:00".to_owned();
     state.schedule_enabled = true;
     state.schedule_status = String::new();
 }
@@ -767,16 +963,89 @@ mod tests {
     #[test]
     fn tab_labels_keep_python_order() {
         assert_eq!(
-            management_tabs(false)[1..],
+            management_tabs(false),
             [
+                "Application and Files",
                 "Library",
                 "Schedules",
                 "Clipboard URLs",
-                "History",
                 "Accounts / Login"
             ]
         );
         assert_eq!(management_tabs(true)[1], "Library");
+        assert_eq!(management_tabs(true)[4], "Akun / Login");
+    }
+
+    #[test]
+    fn application_status_text_matches_python_wording() {
+        let text = application_status_text("1.0.5", true, false, false);
+        assert!(
+            text.starts_with("GdlScrape 1.0.5\nGallery-dl module used by the GUI: unavailable")
+        );
+        assert!(text.contains("Download command: available"));
+        assert!(text.contains("FFmpeg on PATH: not found; needed only for media conversion"));
+        let text_id = application_status_text("1.0.5", false, true, true);
+        assert!(text_id.contains("Program unduhan: tidak ditemukan"));
+        assert!(text_id.contains("FFmpeg di PATH: ditemukan"));
+    }
+
+    #[test]
+    fn application_locations_text_matches_python_layout() {
+        let text = application_locations_text(
+            Some("gallery-dl"),
+            None,
+            false,
+            "D:\\work\\downloads",
+            "D:\\work\\appdata",
+            None,
+            false,
+        );
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 5);
+        assert_eq!(lines[0], "Download program: gallery-dl");
+        assert_eq!(
+            lines[1],
+            "Config: Not selected; create/import through Config Maker"
+        );
+        assert_eq!(lines[2], "Shared download folder: D:\\work\\downloads");
+        assert_eq!(lines[4], "FFmpeg: —");
+        let with_config = application_locations_text(
+            None,
+            Some("D:\\work\\config.json"),
+            true,
+            "out",
+            "app",
+            Some("C:\\bin\\ffmpeg.exe"),
+            false,
+        );
+        assert!(with_config.contains("Config: D:\\work\\config.json (file exists)"));
+        assert!(with_config.starts_with("Download program: not found"));
+    }
+
+    #[test]
+    fn command_available_and_find_on_path() {
+        assert!(!command_available("", "C:\\bin"));
+        assert!(!command_available("definitely-not-a-real-tool-xyz", ""));
+        assert!(!command_available("missing\\tool.exe", "C:\\bin"));
+        assert!(!command_available(
+            "definitely-not-a-real-tool-xyz --version",
+            ""
+        ));
+        assert_eq!(find_on_path("ffmpeg", ""), None);
+        assert_eq!(find_on_path("", "C:\\bin"), None);
+    }
+
+    #[test]
+    fn resolve_lexical_path_anchors_relative_paths() {
+        let cwd = Path::new("D:\\work");
+        assert_eq!(
+            resolve_lexical_path("./downloads", cwd),
+            "D:\\work\\downloads"
+        );
+        assert_eq!(resolve_lexical_path("a\\..\\b", cwd), "D:\\work\\b");
+        if cfg!(windows) {
+            assert_eq!(resolve_lexical_path("C:\\x\\y.json", cwd), "C:\\x\\y.json");
+        }
     }
 
     #[test]

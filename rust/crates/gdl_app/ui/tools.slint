@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
-import { SectionLabel, SubtleText, Panel, ToolRow } from "widgets.slint";
-import { VerticalBox, ScrollView } from "std-widgets.slint";
+import { SectionLabel, SubtleText, Panel, ToolRow, CheckControl } from "widgets.slint";
+import { VerticalBox, HorizontalBox, ScrollView } from "std-widgets.slint";
 import { ReportsPanel, ArchivePanel } from "reports.slint";
 
 export component ToolsPage inherits ScrollView {
@@ -51,3 +51,624 @@ export component ToolsPage inherits ScrollView {
                             Rectangle { vertical-stretch: 1; }
                         }
                     }
+
+// ---------------------------------------------------------------------------
+// Qt-style dialogs used by the --screen parity captures (screens 19-33).
+// The PySide6 references are standalone widget grabs, so every dialog keeps
+// the Qt client-area geometry recorded in .oc-logs/screens/py/index.md.
+// ---------------------------------------------------------------------------
+
+export struct CatalogRow {
+    flag: string,
+    description: string,
+    needs_value: string,
+}
+
+// QLineEdit under the dark stylesheet: #070b12 bg, #28384c border, 8px radius.
+component QtLineEdit inherits Rectangle {
+    in property <string> text;
+    in property <string> placeholder: "";
+    width: 200px;
+    height: 34px;
+    background: #070b12;
+    border-color: #28384c;
+    border-width: 1px;
+    border-radius: 8px;
+    Text {
+        x: 9px;
+        width: parent.width - 18px;
+        height: 100%;
+        text: root.text != "" ? root.text : root.placeholder;
+        color: root.text != "" ? #d9e4f5 : #738299;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// QComboBox: same line-edit chrome plus the drop-down arrow column.
+component QtCombo inherits QtLineEdit {
+    in property <string> current: "";
+    text: root.current;
+    Rectangle {
+        x: parent.width - 21px;
+        y: (parent.height - 8px) / 2;
+        width: 9px;
+        height: 8px;
+        Text {
+            width: 100%;
+            height: 100%;
+            text: "v";
+            color: #8291aa;
+            font-size: 9px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// QPushButton under the dark stylesheet: #101725 bg, #304057 border, radius 8.
+component QtButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> is-enabled: true;
+    callback clicked();
+    width: 90px;
+    height: 36px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: root.is-enabled ? #304057 : #252e39;
+    background: !root.is-enabled ? #171d25 : ta.pressed || ta.has-hover ? #2a3646 : #101725;
+    Text {
+        width: 100%;
+        height: 100%;
+        text: root.text;
+        color: root.is-enabled ? #c4cede : #667386;
+        font-size: 12px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        enabled: root.is-enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// show_compact_message(): icon column + wrapped body + OK at the bottom right.
+component CompactMessage inherits Rectangle {
+    in property <string> body;
+    in property <string> icon-kind: "info";
+    callback ui-action(string);
+    width: 100%;
+    height: 100%;
+    Rectangle {
+        x: 12px;
+        y: 10px;
+        width: 24px;
+        height: 20px;
+        Text {
+            width: 100%;
+            height: 100%;
+            text: root.icon-kind == "warning" ? "!" : root.icon-kind == "error" ? "x" : "i";
+            color: #d2dbe7;
+            font-size: 14px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    Text {
+        x: 46px;
+        y: 10px;
+        width: parent.width - 58px;
+        height: 30px;
+        text: root.body;
+        color: #aeb8c8;
+        font-size: 12px;
+        wrap: word-wrap;
+        vertical-alignment: top;
+    }
+    QtButton {
+        x: parent.width - 12px - self.width;
+        y: parent.height - 42px;
+        width: 72px;
+        height: 36px;
+        text: "OK";
+        clicked => { root.ui-action("screen-dialog-close"); }
+    }
+}
+
+// show_scroll_message(): bold header, QPlainTextEdit and an OK button.
+component ScrollMessage inherits Rectangle {
+    in property <string> title;
+    in property <string> body;
+    in property <bool> big-header: false;
+    callback ui-action(string);
+    width: 100%;
+    height: 100%;
+    Text {
+        x: 10px;
+        y: 10px;
+        width: parent.width - 20px;
+        height: root.big-header ? 24px : 18px;
+        text: root.title;
+        color: root.big-header ? #aeb8c8 : #ffffff;
+        font-size: root.big-header ? 18px : 13px;
+        font-weight: 900;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        x: 10px;
+        y: 35px;
+        width: parent.width - 20px;
+        height: parent.height - 88px;
+        background: #080d13;
+        border-color: root.big-header ? #243246 : #38daca;
+        border-width: 1px;
+        border-radius: 9px;
+        clip: true;
+        Text {
+            x: 6px;
+            y: 6px;
+            width: parent.width - 12px;
+            text: root.body;
+            color: #f4f7ff;
+            font-family: Theme.font-mono-family;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+    QtButton {
+        x: parent.width - (root.big-header ? 93px : 82px);
+        y: parent.height - (root.big-header ? 47px : 42px);
+        width: root.big-header ? 82px : 72px;
+        text: root.big-header ? "Close" : "OK";
+        clicked => { root.ui-action("screen-dialog-close"); }
+    }
+}
+
+// QMessageBox.question(): question icon, wrapped prompt, Yes/No buttons.
+component QuestionMessage inherits Rectangle {
+    in property <string> body;
+    callback ui-action(string);
+    width: 100%;
+    height: 100%;
+    Rectangle {
+        x: 17px;
+        y: 17px;
+        width: 36px;
+        height: 36px;
+        border-radius: 18px;
+        background: #46a2da;
+        Text {
+            width: 100%;
+            height: 100%;
+            text: "?";
+            color: #ffffff;
+            font-size: 20px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    Text {
+        x: 90px;
+        y: 17px;
+        width: parent.width - 90px - 11px;
+        height: parent.height - 17px - 47px;
+        text: root.body;
+        wrap: word-wrap;
+        color: #eef3ff;
+        font-size: 12px;
+        vertical-alignment: top;
+    }
+    QtButton {
+        x: parent.width - 197px;
+        y: parent.height - 47px;
+        text: "Yes";
+        clicked => { root.ui-action("screen-dialog-close"); }
+    }
+    QtButton {
+        x: parent.width - 101px;
+        y: parent.height - 47px;
+        text: "No";
+        clicked => { root.ui-action("screen-dialog-close"); }
+    }
+}
+
+// Service Rate Policy editor: note, empty policy table and Save/Cancel.
+component PolicyTable inherits Rectangle {
+    property <[int]> table-rows: [1, 2, 3, 4, 5, 6, 7, 8];
+    property <[length]> row-lines: [30px, 60px, 90px, 120px, 150px, 180px, 210px, 240px];
+    property <[length]> column-lines: [299px, 394px, 474px];
+    callback ui-action(string);
+    width: 100%;
+    height: 100%;
+    Text {
+        x: 11px;
+        y: 9px;
+        width: parent.width - 22px;
+        height: 48px;
+        text: "Optional GUI scheduler policy. Format: service, worker limit, retry count, delay seconds. Leave service empty rows unused.";
+        color: #aeb8c8;
+        font-size: 12px;
+        wrap: word-wrap;
+        vertical-alignment: top;
+    }
+    Rectangle {
+        x: 10px;
+        y: 57px;
+        width: parent.width - 20px;
+        height: 350px;
+        background: #070b12;
+        border-color: #1f2c3e;
+        border-width: 1px;
+        border-radius: 9px;
+        clip: true;
+        Rectangle {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: 32px;
+            background: #090e17;
+            Rectangle {
+                y: parent.height - 1px;
+                width: 100%;
+                height: 1px;
+                background: #28364a;
+            }
+            HorizontalBox {
+                Rectangle {
+                    width: 32px;
+                    height: 100%;
+                    background: #1a1f25;
+                    border-width: 1px;
+                    border-color: #28364a;
+                }
+                Text { width: 299px; text: "Service"; color: #8291aa; font-size: 10px; font-weight: 800; vertical-alignment: center; }
+                Text { width: 95px; text: "Worker limit"; color: #8291aa; font-size: 10px; font-weight: 800; vertical-alignment: center; }
+                Text { width: 80px; text: "Retries"; color: #8291aa; font-size: 10px; font-weight: 800; vertical-alignment: center; }
+                Text { width: 90px; text: "Delay sec"; color: #8291aa; font-size: 10px; font-weight: 800; vertical-alignment: center; }
+            }
+        }
+        // Row-number header strip (QTableWidget vertical header) and grid.
+        Rectangle {
+            x: 1px;
+            y: 33px;
+            width: 32px;
+            height: parent.height - 34px;
+            background: #090e17;
+            VerticalBox {
+                for row in root.table-rows : Rectangle {
+                    height: 30px;
+                    Text {
+                        width: 100%;
+                        height: 100%;
+                        text: row;
+                        color: #8291aa;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+        for line in root.row-lines : Rectangle {
+            x: 1px;
+            y: 33px + line;
+            width: parent.width - 2px;
+            height: 1px;
+            background: #202937;
+        }
+        for column in root.column-lines : Rectangle {
+            x: 33px + column;
+            y: 33px;
+            width: 1px;
+            height: parent.height - 34px;
+            background: #202937;
+        }
+    }
+    QtButton {
+        x: parent.width - 11px - 94px - 6px - 156px;
+        y: parent.height - 11px - self.height;
+        width: 156px;
+        text: "Save Policy";
+        clicked => { root.ui-action("screen-dialog-close"); }
+    }
+    QtButton {
+        x: parent.width - 11px - self.width;
+        y: parent.height - 11px - self.height;
+        width: 94px;
+        text: "Cancel";
+        clicked => { root.ui-action("screen-dialog-close"); }
+    }
+}
+
+// Retry Strategy editor: seven safe-to-retry checkboxes.
+component RetryChecks inherits Rectangle {
+    callback ui-action(string);
+    width: 100%;
+    height: 100%;
+    VerticalBox {
+        padding: 9px;
+        spacing: 6px;
+        Text {
+            text: "Choose which error types Retry Failed may retry. Auth, config, path, and not-found errors are usually unsafe to retry blindly.";
+            wrap: word-wrap;
+            color: Theme.text-base;
+            font-size: 12px;
+        }
+        CheckControl { text: "network"; checked: true; }
+        CheckControl { text: "rate-limit"; checked: true; }
+        CheckControl { text: "unknown"; checked: true; }
+        CheckControl { text: "path"; checked: false; }
+        CheckControl { text: "config"; checked: false; }
+        CheckControl { text: "auth/cookies"; checked: false; }
+        CheckControl { text: "not-found"; checked: false; }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalBox {
+            spacing: 6px;
+            Rectangle { horizontal-stretch: 1; }
+            QtButton { text: "Save"; width: 80px; clicked => { root.ui-action("screen-dialog-close"); } }
+            QtButton { text: "Cancel"; width: 80px; clicked => { root.ui-action("screen-dialog-close"); } }
+        }
+    }
+}
+
+// Group/Sort Queue: read-only counts plus the three Qt buttons.
+component GroupSortMessage inherits Rectangle {
+    in property <string> body;
+    callback ui-action(string);
+    width: 100%;
+    height: 100%;
+    VerticalBox {
+        padding: 9px;
+        spacing: 6px;
+        Rectangle {
+            vertical-stretch: 1;
+            background: #080d13;
+            border-color: #243246;
+            border-width: 1px;
+            border-radius: 9px;
+            clip: true;
+            Text {
+                x: 6px;
+                y: 6px;
+                width: parent.width - 12px;
+                text: root.body;
+                color: #eef3ff;
+                font-family: Theme.font-mono-family;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+        HorizontalBox {
+            spacing: 6px;
+            Rectangle { horizontal-stretch: 1; }
+            QtButton { text: "Sort by Service"; width: 110px; clicked => { root.ui-action("sort-service"); } }
+            QtButton { text: "Sort by Tag"; width: 96px; clicked => { root.ui-action("sort-tag"); } }
+            QtButton { text: "Close"; width: 72px; clicked => { root.ui-action("screen-dialog-close"); } }
+        }
+    }
+}
+
+// Queue options dialog: Options Catalog and Visual Filter Builder tabs.
+component QueueOptions inherits Rectangle {
+    in property <int> tab: 0;
+    callback ui-action(string);
+    property <[CatalogRow]> catalog: [
+        { flag: "--Print", description: "Like --print, but downloads files as well", needs_value: "Yes" },
+        { flag: "--Print-to-file", description: "Like --print-to-file, but downloads files as well", needs_value: "Yes" },
+        { flag: "--abort", description: "Stop current extractor(s) after N consecutive file downloads were skipped", needs_value: "Yes" },
+        { flag: "--blacklist", description: "Ignore the given comma-separated category names or category:subcategory pairs", needs_value: "Yes" },
+        { flag: "--cache-clear", description: "Delete cached login sessions, cookies, etc. for MODULE", needs_value: "Yes" },
+        { flag: "--cache-file", description: "Use PATH as cache file", needs_value: "Yes" },
+        { flag: "--cache-show", description: "Show cached values for MODULE", needs_value: "Yes" },
+        { flag: "--cache-status", description: "Show cache file information", needs_value: "No" },
+        { flag: "--cache-vacuum", description: "Clean up the cache database by removing unused space", needs_value: "No" },
+        { flag: "--cbz", description: "Store downloaded files in a CBZ archive", needs_value: "No" },
+        { flag: "--child-filter", description: "Like '--filter', but for child extractors", needs_value: "Yes" },
+        { flag: "--child-range", description: "Like '--range', but for child extractors", needs_value: "Yes" },
+        { flag: "--chunk-size", description: "Size of in-memory data chunks (default: 32k)", needs_value: "Yes" },
+        { flag: "--compat", description: "Restore legacy 'category' names", needs_value: "No" },
+        { flag: "--config", description: "Additional configuration files in default format", needs_value: "Yes" },
+        { flag: "--config-create", description: "Create a basic configuration file", needs_value: "No" },
+        { flag: "--config-ignore", description: "Do not load default configuration files", needs_value: "No" },
+        { flag: "--config-json", description: "Additional configuration files in JSON format", needs_value: "Yes" },
+        { flag: "--config-open", description: "Open configuration file in external application", needs_value: "No" },
+        { flag: "--cookies", description: "File to load additional cookies from", needs_value: "Yes" },
+    ];
+    width: 100%;
+    height: 100%;
+    Text {
+        x: 11px;
+        y: 9px;
+        width: parent.width - 22px;
+        height: 40px;
+        text: "Options here are added to the current queue input. Open Config for saved website settings.";
+        color: #aeb8c8;
+        font-size: 12px;
+        wrap: word-wrap;
+        vertical-alignment: top;
+    }
+    // QTabWidget pane (#303a48, radius 10) below the tab bar.
+    Rectangle {
+        x: 20px;
+        y: 75px;
+        width: parent.width - 40px;
+        height: 543px;
+        background: #11161d;
+        border-color: #303a48;
+        border-width: 1px;
+        border-radius: 10px;
+    }
+    // QTabBar tabs: padding 6px 10px, #1a2230 / selected #273247.
+    Rectangle {
+        x: 20px;
+        y: 52px;
+        width: 200px;
+        height: 24px;
+        border-radius: 8px;
+        background: root.tab == 0 ? #273247 : #1a2230;
+        Text { width: 100%; height: 100%; text: "Options Catalog"; color: root.tab == 0 ? #ffffff : #aeb8c8; horizontal-alignment: center; vertical-alignment: center; }
+    }
+    Rectangle {
+        x: 222px;
+        y: 52px;
+        width: 272px;
+        height: 24px;
+        border-radius: 8px;
+        background: root.tab == 1 ? #273247 : #1a2230;
+        Text { width: 100%; height: 100%; text: "Visual Filter Builder"; color: root.tab == 1 ? #ffffff : #aeb8c8; horizontal-alignment: center; vertical-alignment: center; }
+    }
+    if root.tab == 0 : Rectangle {
+        // Search field (QLineEdit #070b12, 34px with padding/border).
+        QtLineEdit { x: 30px; y: 85px; width: 890px; height: 34px; placeholder: "Search installed gallery-dl options"; }
+        // Options table (QTableWidget #070b12, 890x400).
+        Rectangle {
+            x: 30px;
+            y: 125px;
+            width: 890px;
+            height: 400px;
+            background: #070b12;
+            border-color: #1f2c3e;
+            border-width: 1px;
+            border-radius: 9px;
+            clip: true;
+            Rectangle {
+                x: 1px;
+                y: 1px;
+                width: parent.width - 2px;
+                height: 32px;
+                background: #090e17;
+                Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: #28364a; }
+                HorizontalBox {
+                    Text { width: 220px; text: "Option"; color: #8291aa; font-size: 10px; font-weight: 800; vertical-alignment: center; }
+                    Text { width: 90px; text: "Value?"; color: #8291aa; font-size: 10px; font-weight: 800; vertical-alignment: center; }
+                    Text { horizontal-stretch: 1; text: "Description"; color: #8291aa; font-size: 10px; font-weight: 800; vertical-alignment: center; }
+                }
+            }
+            VerticalBox {
+                y: 33px;
+                for row in root.catalog : HorizontalBox {
+                    height: 30px;
+                    Rectangle {
+                        width: 220px;
+                        height: 100%;
+                        border-width: 1px;
+                        border-color: #1d2638;
+                        Text { width: 100%; height: 100%; text: row.flag; color: #c7d2e4; font-family: Theme.font-mono-family; vertical-alignment: center; overflow: elide; }
+                    }
+                    Rectangle {
+                        width: 90px;
+                        height: 100%;
+                        border-width: 1px;
+                        border-color: #1d2638;
+                        Text { width: 100%; height: 100%; text: row.needs_value; color: #c7d2e4; vertical-alignment: center; }
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        height: 100%;
+                        border-width: 1px;
+                        border-color: #1d2638;
+                        Text { x: 6px; width: parent.width - 12px; height: 100%; text: row.description; color: #c7d2e4; vertical-alignment: center; overflow: elide; }
+                    }
+                }
+            }
+            // Vertical scrollbar strip for the 110-row catalog.
+            Rectangle {
+                x: parent.width - 11px;
+                y: 33px;
+                width: 10px;
+                height: parent.height - 34px;
+                background: #0b1118;
+                Rectangle { y: 2px; width: 8px; height: 120px; x: 1px; border-radius: 4px; background: #3a4657; }
+            }
+        }
+        QtLineEdit { x: 30px; y: 532px; width: 890px; height: 34px; placeholder: "Value for the selected option"; }
+        QtButton { x: 30px; y: 573px; width: 890px; height: 34px; text: "Apply Selected Option to Current Input"; clicked => { root.ui-action("queue-option-apply"); } }
+    }
+    if root.tab == 1 : Rectangle {
+        Text { x: 30px; y: 86px; width: 200px; height: 14px; text: "Metadata field"; color: #aeb8c8; font-weight: 600; }
+        Text { x: 400px; y: 86px; width: 120px; height: 14px; text: "Operator"; color: #aeb8c8; font-weight: 600; }
+        Text { x: 556px; y: 86px; width: 120px; height: 14px; text: "Value"; color: #aeb8c8; font-weight: 600; }
+        QtLineEdit { x: 30px; y: 105px; width: 364px; height: 34px; text: "extension"; }
+        QtCombo { x: 400px; y: 105px; width: 150px; height: 34px; current: "in"; }
+        QtLineEdit { x: 556px; y: 105px; width: 364px; height: 34px; text: "(\"jpg\", \"png\")"; }
+        QtLineEdit { x: 30px; y: 145px; width: 364px; height: 34px; text: "width"; }
+        QtCombo { x: 400px; y: 145px; width: 150px; height: 34px; current: ">="; }
+        QtLineEdit { x: 556px; y: 145px; width: 364px; height: 34px; text: "1920"; }
+        QtLineEdit { x: 30px; y: 185px; width: 364px; height: 34px; }
+        QtCombo { x: 400px; y: 185px; width: 150px; height: 34px; current: "=="; }
+        QtLineEdit { x: 556px; y: 185px; width: 364px; height: 34px; }
+        Text { x: 30px; y: 226px; width: 200px; height: 14px; text: "Join rules with"; color: #aeb8c8; font-weight: 600; }
+        QtCombo { x: 30px; y: 246px; width: 890px; height: 34px; current: "and"; }
+        Text { x: 30px; y: 286px; width: 200px; height: 14px; text: "Expression preview"; color: #aeb8c8; font-weight: 600; }
+        QtLineEdit { x: 30px; y: 306px; width: 890px; height: 34px; }
+        QtButton { x: 30px; y: 345px; width: 242px; text: "Build"; clicked => { root.ui-action("filter-build"); } }
+        QtButton { x: 278px; y: 345px; width: 242px; text: "Copy"; clicked => { root.ui-action("filter-copy"); } }
+        QtButton { x: 526px; y: 345px; width: 394px; text: "Apply --filter to Current Input"; clicked => { root.ui-action("filter-apply"); } }
+    }
+    QtButton {
+        x: parent.width - 11px - self.width;
+        y: parent.height - 11px - self.height;
+        width: 82px;
+        text: "Close";
+        clicked => { root.ui-action("screen-dialog-close"); }
+    }
+}
+
+// Full-window host for the Qt-style dialogs above. `kind` selects the dialog
+// and 0 hides everything; the dialog is centred so the capture crop matches
+// the standalone PySide6 widget grab.
+export component ScreenDialog inherits Rectangle {
+    in property <int> kind: 0;
+    in property <string> title: "";
+    in property <string> body: "";
+    in property <string> icon-kind: "info";
+    in property <length> dialog-width: 600px;
+    in property <length> dialog-height: 380px;
+    in property <int> tab: 0;
+    in property <bool> big-header: false;
+    callback ui-action(string);
+
+    if root.kind > 0 : Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #00000000;
+        dialog := Rectangle {
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            width: root.dialog-width;
+            height: root.dialog-height;
+            background: Theme.dialog-bg;
+            if root.kind == 1 : CompactMessage {
+                body: root.body;
+                icon-kind: root.icon-kind;
+                ui-action(a) => { root.ui-action(a); }
+            }
+            if root.kind == 2 : ScrollMessage {
+                title: root.title;
+                body: root.body;
+                big-header: root.big-header;
+                ui-action(a) => { root.ui-action(a); }
+            }
+            if root.kind == 3 : QuestionMessage {
+                body: root.body;
+                ui-action(a) => { root.ui-action(a); }
+            }
+            if root.kind == 4 : PolicyTable {
+                ui-action(a) => { root.ui-action(a); }
+            }
+            if root.kind == 5 : RetryChecks {
+                ui-action(a) => { root.ui-action(a); }
+            }
+            if root.kind == 6 : GroupSortMessage {
+                body: root.body;
+                ui-action(a) => { root.ui-action(a); }
+            }
+            if root.kind == 7 : QueueOptions {
+                tab: root.tab;
+                ui-action(a) => { root.ui-action(a); }
+            }
+        }
+    }
+}
