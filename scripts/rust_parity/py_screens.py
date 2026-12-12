@@ -13,9 +13,17 @@ Usage:
     python scripts/rust_parity/py_screens.py --keep-sandbox
 
 Design notes:
+- The native ``windows`` Qt platform plugin is used by default, so the
+  reference images use the real Windows fonts. The ``offscreen`` plugin has no
+  font database and renders every string as tofu boxes, which makes the
+  references useless for parity work.
 - ``HOME``/``USERPROFILE``/``APPDATA``/... point at a throw-away directory, so
   autosave, sessions, the library database and config edits never touch the
   developer's real profile. The sandbox is deleted at the end.
+- Screen numbers are fixed (01-66) by ``SCREEN_SLOTS``. A failing screen is
+  reported under its reserved number and never shifts the following images;
+  the names match the ``--screen`` stems understood by
+  ``rust/crates/gdl_app`` and ``scripts/rust_parity/rust_screens.py``.
 - Modal ``QDialog.exec()`` calls are stubbed to ``show()`` + ``Rejected`` so the
   walker can drive nested dialogs (Composer -> Site Studio) without blocking.
 - ``QFileDialog`` is stubbed: native file pickers are OS chrome, not app UI.
@@ -75,7 +83,9 @@ def _configure_environment(sandbox: Path) -> None:
     os.environ["TEMP"] = str(sandbox / "Temp")
     # The capture target is 1852x1196 *physical* pixels. A scale factor of 1
     # keeps devicePixelRatio at 1 so a logical resize produces exactly that.
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    # ``windows`` keeps the real font database (``offscreen`` renders tofu).
+    default_platform = "windows" if sys.platform == "win32" else "offscreen"
+    os.environ.setdefault("QT_QPA_PLATFORM", default_platform)
     os.environ.setdefault("QT_SCALE_FACTOR", "1")
     os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "0")
     os.environ.setdefault("QT_AUTO_SCREEN_SCALE_FACTOR", "0")
@@ -116,6 +126,101 @@ https://example.com/artist/one
 gallery-dl -d "downloads/ArtistTwo" https://example.com/artist/two --range 1-5
 https://www.instagram.com/p/ABC123/
 """
+
+
+# --------------------------------------------------------------------------- #
+# Fixed screen list                                                            #
+# --------------------------------------------------------------------------- #
+@dataclass(frozen=True)
+class ScreenSlot:
+    """One reserved screenshot number and the capture name that fills it."""
+
+    number: int
+    name: str
+
+
+# The numbering is part of the contract with the Rust parity runner: it feeds
+# each file stem to ``GdlScrape.exe --screen <stem>``. Keep this list in sync
+# with ``.oc-logs/screens/py/index.md`` and never renumber to hide a failure.
+SCREEN_SLOTS: tuple[ScreenSlot, ...] = (
+    ScreenSlot(1, "main_transfer"),
+    ScreenSlot(2, "main_log"),
+    ScreenSlot(3, "main_workers"),
+    ScreenSlot(4, "main_history"),
+    ScreenSlot(5, "main_queue_tools_menu"),
+    ScreenSlot(6, "main_queue_context_menu"),
+    ScreenSlot(7, "help_center"),
+    ScreenSlot(8, "manage_application_and_files"),
+    ScreenSlot(9, "manage_library"),
+    ScreenSlot(10, "manage_schedules"),
+    ScreenSlot(11, "manage_clipboard_urls"),
+    ScreenSlot(12, "manage_accounts_login"),
+    ScreenSlot(13, "manage_menu_cache_tools"),
+    ScreenSlot(14, "feature_hub_profiles"),
+    ScreenSlot(15, "feature_hub_archive"),
+    ScreenSlot(16, "feature_hub_compress"),
+    ScreenSlot(17, "feature_hub_system"),
+    ScreenSlot(18, "feature_hub_interface"),
+    ScreenSlot(19, "queue_tools_command_preview"),
+    ScreenSlot(20, "queue_tools_dedupe_confirmation"),
+    ScreenSlot(21, "queue_options_options_catalog"),
+    ScreenSlot(22, "queue_options_visual_filter_builder"),
+    ScreenSlot(23, "advanced_service_rate_policy"),
+    ScreenSlot(24, "advanced_retry_strategy"),
+    ScreenSlot(25, "advanced_group_sort_queue"),
+    ScreenSlot(26, "advanced_dry_run_validator"),
+    ScreenSlot(27, "report_log_analyzer"),
+    ScreenSlot(28, "report_dependency_helper"),
+    ScreenSlot(29, "report_archive_help"),
+    ScreenSlot(30, "report_audit_mode_message"),
+    ScreenSlot(31, "system_health_check"),
+    ScreenSlot(32, "system_validate_config_confirmation"),
+    ScreenSlot(33, "confirm_clear_input"),
+    ScreenSlot(34, "composer_how_to_use"),
+    ScreenSlot(35, "composer_1_links_and_destination"),
+    ScreenSlot(36, "composer_2_options_for_these_jobs"),
+    ScreenSlot(37, "composer_login_for_these_jobs"),
+    ScreenSlot(38, "composer_sites"),
+    ScreenSlot(39, "composer_preview"),
+    ScreenSlot(40, "composer_preview_final_command"),
+    ScreenSlot(41, "composer_preview_merged_config"),
+    ScreenSlot(42, "composer_preview_config_helper"),
+    ScreenSlot(43, "composer_link_builder"),
+    ScreenSlot(44, "config_builder_start_here"),
+    ScreenSlot(45, "config_builder_how_to_use"),
+    ScreenSlot(46, "config_builder_defaults"),
+    ScreenSlot(47, "config_builder_options"),
+    ScreenSlot(48, "config_builder_login_cookies"),
+    ScreenSlot(49, "config_builder_sites"),
+    ScreenSlot(50, "config_builder_preview"),
+    ScreenSlot(51, "config_builder_preview_final_command"),
+    ScreenSlot(52, "config_builder_preview_changes_explained"),
+    ScreenSlot(53, "config_builder_preview_merged_config"),
+    ScreenSlot(54, "config_builder_preview_config_helper"),
+    ScreenSlot(55, "site_studio_website_settings"),
+    ScreenSlot(56, "site_studio_website_settings_filter_editor"),
+    ScreenSlot(57, "site_studio_website_settings_path_rules"),
+    ScreenSlot(58, "site_studio_after_downloading"),
+    ScreenSlot(59, "site_studio_all_gallery_dl_settings"),
+    ScreenSlot(60, "site_studio_all_gallery_dl_settings_structured_editor"),
+    ScreenSlot(61, "site_studio_download_history"),
+    ScreenSlot(62, "site_studio_review_changes"),
+    ScreenSlot(63, "site_studio_more_tools"),
+    ScreenSlot(64, "site_studio_more_tools_all_settings"),
+    ScreenSlot(65, "site_studio_more_tools_custom_option"),
+    # ``--screen 66`` in gdl_app opens Config Builder with tab 0 and preview 0.
+    ScreenSlot(66, "config_builder_start_here_preview"),
+)
+
+EXPECTED_SCREEN_COUNT = 66
+
+SLOT_BY_NAME: dict[str, ScreenSlot] = {slot.name: slot for slot in SCREEN_SLOTS}
+if len(SLOT_BY_NAME) != len(SCREEN_SLOTS):
+    raise RuntimeError("SCREEN_SLOTS contains duplicate capture names")
+if len(SCREEN_SLOTS) != EXPECTED_SCREEN_COUNT:
+    raise RuntimeError(f"SCREEN_SLOTS must contain exactly {EXPECTED_SCREEN_COUNT} screens")
+if [slot.number for slot in SCREEN_SLOTS] != list(range(1, EXPECTED_SCREEN_COUNT + 1)):
+    raise RuntimeError("SCREEN_SLOTS must be numbered consecutively from 01")
 
 
 # --------------------------------------------------------------------------- #
@@ -216,7 +321,8 @@ class ScreenRecorder:
     out_dir: Path
     app: QApplication
     entries: list[ScreenEntry] = field(default_factory=list)
-    failures: list[tuple[str, str]] = field(default_factory=list)
+    failures: list[tuple[int | None, str, str]] = field(default_factory=list)
+    saved_numbers: set[int] = field(default_factory=set)
     started_at: str = field(default_factory=lambda: time.strftime("%Y-%m-%d %H:%M:%S"))
 
     def save(
@@ -229,15 +335,21 @@ class ScreenRecorder:
     ) -> None:
         if widget is None:
             raise RuntimeError(f"{name}: widget is None")
+        slot = SLOT_BY_NAME.get(name)
+        if slot is None:
+            raise RuntimeError(f"{name}: capture name is not in SCREEN_SLOTS")
+        if slot.number in self.saved_numbers:
+            raise RuntimeError(f"{name}: screen {slot.number:02d} was already captured")
         settle(self.app, 30)
         pixmap = widget.grab()
         if pixmap.isNull():
             raise RuntimeError(f"{name}: QWidget.grab() returned a null pixmap")
-        number = len(self.entries) + 1
+        number = slot.number
         filename = f"{number:02d}_{slug(name)}.png"
         path = self.out_dir / filename
         if not pixmap.save(str(path), "PNG"):
             raise RuntimeError(f"{name}: could not write {path}")
+        self.saved_numbers.add(number)
         self.entries.append(
             ScreenEntry(
                 number=number,
@@ -251,9 +363,12 @@ class ScreenRecorder:
         print(f"[{number:02d}] {filename:<58} {pixmap.width()}x{pixmap.height()}  {title}")
 
     def fail(self, name: str, error: object) -> None:
+        slot = SLOT_BY_NAME.get(name)
+        number = slot.number if slot else None
         message = str(error) or error.__class__.__name__
-        self.failures.append((name, message))
-        print(f"[!!] {name}: {message}", file=sys.stderr)
+        self.failures.append((number, name, message))
+        label = f"{number:02d}" if number is not None else "??"
+        print(f"[!!] [{label}] {name}: {message}", file=sys.stderr)
         traceback.print_exc()
 
     def write_index(self) -> Path:
@@ -265,23 +380,26 @@ class ScreenRecorder:
             f"{self.started_at}.",
             "",
             f"- Window: {TARGET_WIDTH}x{TARGET_HEIGHT} physical pixels (devicePixelRatio 1).",
+            "- Qt platform: native Windows plugin (real Windows fonts).",
             "- Theme: Dark. Language: English.",
             "- Every image is a `QWidget.grab()` of the widget named in the table.",
+            "- Screen numbers are fixed 01-66; a failed screen keeps its number.",
             "- The app runs with a temporary `HOME`/`USERPROFILE`/`APPDATA`, so no "
             "user setting or autosave is preserved.",
             "",
             "| # | File | Screen | Widget | Size | How to open |",
             "| --- | --- | --- | --- | --- | --- |",
         ]
-        for entry in self.entries:
+        for entry in sorted(self.entries, key=lambda item: item.number):
             lines.append(
                 f"| {entry.number} | `{entry.filename}` | {entry.title} | "
                 f"`{entry.widget}` | {entry.size} | {entry.how_to_open} |"
             )
         if self.failures:
             lines.extend(["", "## Not captured", ""])
-            for name, message in self.failures:
-                lines.append(f"- `{name}`: {message}")
+            for number, name, message in self.failures:
+                label = f"[{number:02d}] " if number is not None else ""
+                lines.append(f"- {label}`{name}`: {message}")
         path = self.out_dir / "index.md"
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return path
@@ -353,10 +471,10 @@ def patched_dialogs(app: QApplication):
         return QMessageBox.StandardButton.Ok
 
     QDialog.exec = fake_exec
-    QMessageBox.question = question
-    QMessageBox.information = information
-    QMessageBox.warning = warning
-    QMessageBox.critical = critical
+    QMessageBox.question = staticmethod(question)
+    QMessageBox.information = staticmethod(information)
+    QMessageBox.warning = staticmethod(warning)
+    QMessageBox.critical = staticmethod(critical)
     QFileDialog.getOpenFileName = staticmethod(lambda *args, **kwargs: ("", ""))
     QFileDialog.getOpenFileNames = staticmethod(lambda *args, **kwargs: ([], ""))
     QFileDialog.getSaveFileName = staticmethod(lambda *args, **kwargs: ("", ""))
@@ -704,6 +822,22 @@ def capture_composer(recorder: ScreenRecorder, window, *, config_only: bool) -> 
                             "LinkBuilder",
                         )
                     break
+        else:
+            # ``--screen 66`` opens Config Builder at tab 0 with preview tab 0.
+            tabs.setCurrentIndex(0)
+            preview_page = tabs.widget(tabs.count() - 1)
+            preview_tabs = preview_page.findChild(QTabWidget) if preview_page is not None else None
+            if preview_tabs is not None:
+                preview_tabs.setCurrentIndex(0)
+            settle(app)
+            recorder.save(
+                dialog,
+                "config_builder_start_here_preview",
+                "Config Builder - Start here (preview 0)",
+                f"`{method}` -> `composerTabs.setCurrentIndex(0)` -> `previewTabs.setCurrentIndex(0)` "
+                "(parity target for `--screen 66`)",
+                "QDialog (downloadComposerDialog/configBuilderDialog)",
+            )
 
     capture_screen(
         recorder,
