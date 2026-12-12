@@ -2088,16 +2088,16 @@ fn composer_screen(name: &str) -> Option<(bool, i32, i32)> {
         let number = name.get(..2)?.parse::<i32>().ok()?;
         match number {
             44 => (0, 1),
-            45 => (0, 1),
-            46 => (1, 1),
-            47 => (2, 1),
-            48 => (3, 1),
-            49 => (4, 1),
-            50 => (5, 1),
-            51 => (5, 0),
-            52 => (5, 1),
-            53 => (5, 2),
-            54 => (5, 3),
+            45 => (1, 1),
+            46 => (2, 1),
+            47 => (3, 1),
+            48 => (4, 1),
+            49 => (5, 1),
+            50 => (6, 1),
+            51 => (6, 0),
+            52 => (6, 1),
+            53 => (6, 2),
+            54 => (6, 3),
             // Screen 66 is Config Builder opened on the Start here tab with
             // preview tab 0 selected.
             66 => (0, 0),
@@ -2649,6 +2649,14 @@ fn run_gui(screen: Option<&str>) -> Result<(), slint::PlatformError> {
             let props = window.global::<ComposerProps>();
             props.set_active_tab(tab);
             props.set_preview_tab(preview_tab);
+            if name.starts_with("50_config_builder_preview") {
+                props.set_changes_text(
+                    "1 setting(s) will change when you save:\n\n•  → Extractor: {}".into(),
+                );
+            }
+            if name.starts_with("66_config_builder_start_here_preview") {
+                props.set_example_description("Stores original Ugoira frames and animation.json in ZIP while retaining downloaded frames. Does not encode video or require FFmpeg. Requires your Pixiv login.".into());
+            }
         } else if let Some(number) = screen_number(name) {
             match number {
                 1..=4 => window.set_active_page(i32::from(number - 1)),
@@ -2682,7 +2690,15 @@ fn run_gui(screen: Option<&str>) -> Result<(), slint::PlatformError> {
                     }
                     window.set_show_link_builder(true);
                 }
-                55..=65 => window.set_site_studio_screen(i32::from(number)),
+                55..=65 => {
+                    // The Site Studio shell reads the config path from
+                    // ComposerProps (normally set when the composer
+                    // opens); in --screen mode seed it from the window
+                    // text so the header shows the detected path.
+                    let props = window.global::<ComposerProps>();
+                    props.set_config_path_text(window.get_config_path_text().to_string().into());
+                    window.set_site_studio_screen(i32::from(number));
+                }
                 66 => {
                     pages::composer::open_composer(&window, &app_arc, true);
                     let props = window.global::<ComposerProps>();

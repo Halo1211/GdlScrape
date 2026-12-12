@@ -242,7 +242,9 @@ component ScrollMessage inherits Rectangle {
         clip: true;
         Text {
             x: 5px;
-            y: 7px;
+            // Qt's plain-text viewport insets the first line by ~5px;
+            // Slint's glyphs land 2px lower with a 7px inset.
+            y: 5px;
             width: parent.width - 10px;
             text: root.body;
             color: #f4f7ff;

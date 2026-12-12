@@ -607,6 +607,7 @@ export component DashboardView inherits VerticalBox {
                             Text { text: "COMPLETION"; color: Theme.label-fg; font-size: 11px; font-weight: 600; width: 124px; wrap: no-wrap; }
                             Rectangle {
                                 horizontal-stretch: 1;
+                                height: 16px;
                                 VerticalLayout {
                                     alignment: center;
                                     ProgressTrack { fraction: root.completion-fraction; }
@@ -620,6 +621,7 @@ export component DashboardView inherits VerticalBox {
                             Text { text: "ACTIVE WORKERS"; color: Theme.label-fg; font-size: 11px; font-weight: 600; width: 124px; wrap: no-wrap; }
                             Rectangle {
                                 horizontal-stretch: 1;
+                                height: 16px;
                                 VerticalLayout {
                                     alignment: center;
                                     ProgressTrack { fraction: root.active-fraction; }
@@ -660,7 +662,7 @@ export component DashboardView inherits VerticalBox {
                     HorizontalBox {
                         spacing: 0px;
                         padding: 0px;
-                        height: 35px;
+                        height: 40px;
                         for page[idx] in ["TRANSFER", "LOG", root.indonesian ? "WORKER" : "WORKERS", root.indonesian ? "RIWAYAT" : "HISTORY"] : Rectangle {
                             background: #00000000;
                             VerticalBox {
@@ -669,14 +671,14 @@ export component DashboardView inherits VerticalBox {
                                 HorizontalLayout {
                                     padding-left: 16px;
                                     padding-right: 16px;
-                                    height: 33px;
+                                    height: 38px;
                                     Text {
                                         text: page;
                                         color: root.active-page == idx ? Theme.tab-selected-fg : Theme.tab-fg;
                                         font-size: 10px;
                                         font-weight: 800;
                                         vertical-alignment: center;
-                                        height: 33px;
+                                        height: 38px;
                                     }
                                 }
                                 Rectangle {

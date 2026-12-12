@@ -59,6 +59,28 @@ component HubToolRow inherits HorizontalBox {
     }
 }
 
+// Feature Hub tool-page card (QFrame#card + QGridLayout in
+// ui_shell.py): margins 10/9/10/10, header is a sectionTitle QLabel
+// (min-height 18px).  The shared Panel stretches its title label
+// beyond 18px, which pushed every action row ~13px too low.
+component HubCard inherits Rectangle {
+    in property <string> title: "";
+    background: Theme.panel-bg;
+    border-color: Theme.panel-border;
+    border-width: 1px;
+    border-radius: Theme.radius-card;
+    vertical-stretch: 0;
+    VerticalBox {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 9px;
+        padding-bottom: 10px;
+        spacing: 6px;
+        SectionLabel { text: root.title; height: 18px; vertical-stretch: 0; }
+        @children
+    }
+}
+
 // Archive tool-page action row (`_make_action_tool_page`): 28px-minimum
 // button (min 145px wide) with its hint label beside it.
 component HubActionRow inherits HorizontalBox {
@@ -73,12 +95,13 @@ component HubActionRow inherits HorizontalBox {
         min-width: 145px;
         clicked => { root.activated(root.action-id); }
     }
-    // 11.5px: Slint's Segoe metrics run ~4% wider than Qt's at 12px, which
-    // wrapped these one-line hints onto a second line (screen 15).
+    // 12.5px: at 12px Slint's metrics run ~9% narrower than Qt's for
+    // these hints (screen 15: 282px vs 310px), which misaligns every
+    // glyph; 12.5px brings the hint width back onto the Qt measure.
     Text {
         text: root.hint;
         color: Theme.subtle-fg;
-        font-size: 11.5px;
+        font-size: 12.5px;
         wrap: word-wrap;
         horizontal-stretch: 1;
         vertical-alignment: center;
@@ -124,7 +147,7 @@ export component FeatureHubDialog inherits Rectangle {
                         SubtleText { text: "Project, archive, compression, system, and interface helpers. Queue and Reports stay in the main Tools tab."; }
                         for nav[idx] in ["Profiles", "Archive", "Compress", "System", "Interface"] : GdlButton {
                             text: nav;
-                            height: 36px;
+                            height: 34px;
                             kind: "normal";
                             clicked => { root.feature-page = idx; }
                         }
@@ -152,6 +175,7 @@ export component FeatureHubDialog inherits Rectangle {
                                 pad-right: 8px;
                                 inner-spacing: 4px;
                                 VerticalBox {
+                                    padding: 0px;
                                     spacing: 4px;
                                     HubToolRow { label: "Export Current TXT"; hint: "Export current commands to a .txt input database."; action-id: "export-txt"; activated(id) => { root.ui-action(id); } }
                                     HubToolRow { label: "Save Project Profile"; hint: "Save current settings and commands as a reusable project profile."; action-id: "save-profile"; activated(id) => { root.ui-action(id); } }
@@ -167,30 +191,20 @@ export component FeatureHubDialog inherits Rectangle {
                                 spacing: 10px;
                                 SectionLabel { text: "Archive & Backups"; height: 18px; }
                                 SubtleText { text: "gallery-dl archive skips already downloaded media. GUI backups/session files remain separate."; }
-                                Panel {
-                                    show-title: true;
+                                HubCard {
                                     title: "gallery-dl Archive";
-                                    pad-top: 9px;
-                                    pad-bottom: 10px;
-                                    pad-left: 10px;
-                                    pad-right: 10px;
-                                    inner-spacing: 6px;
                                     VerticalBox {
+                                        padding: 0px;
                                         spacing: 6px;
                                         HubActionRow { label: "Archive Help"; hint: "Explain --download-archive and extractor.archive behavior."; action-id: "archive-help"; activated(id) => { root.ui-action(id); } }
                                         HubActionRow { label: "Archive Path Assistant"; hint: "Build a gallery-dl archive path snippet for config or command use."; action-id: "archive-path"; activated(id) => { root.ui-action(id); } }
                                         HubActionRow { label: "Export Archive Config"; hint: "Create a safe config snippet that enables gallery-dl archive SQLite."; action-id: "archive-config"; activated(id) => { root.ui-action(id); } }
                                     }
                                 }
-                                Panel {
-                                    show-title: true;
+                                HubCard {
                                     title: "Backups";
-                                    pad-top: 9px;
-                                    pad-bottom: 10px;
-                                    pad-left: 10px;
-                                    pad-right: 10px;
-                                    inner-spacing: 6px;
                                     VerticalBox {
+                                        padding: 0px;
                                         spacing: 6px;
                                         HubActionRow { label: "Backup Config"; hint: "Copy the active gallery-dl config to the backup folder."; action-id: "backup-config"; activated(id) => { root.ui-action(id); } }
                                         HubActionRow { label: "Backup App Data"; hint: "Create a zip backup of sessions, history, profiles, and reports."; action-id: "backup-app-data"; activated(id) => { root.ui-action(id); } }
@@ -208,12 +222,16 @@ export component FeatureHubDialog inherits Rectangle {
                                 SubtleText { text: "Optional post-processing. The main download flow still uses gallery-dl through subprocess."; }
                                 Panel {
                                     show-title: false;
-                                    pad-top: 12px;
+                                    // 12px grid margin + 5px: Slint's
+                                    // checkbox/combo glyphs sit ~5px
+                                    // higher in their rows than Qt's.
+                                    pad-top: 17px;
                                     pad-bottom: 12px;
                                     pad-left: 12px;
                                     pad-right: 12px;
                                     inner-spacing: 10px;
                                     VerticalBox {
+                                        padding: 0px;
                                         spacing: 10px;
                                         CheckControl { text: "Compress after successful download"; checked <=> root.compress-checked; toggled(v) => { root.toggle-changed("compress", v); } }
                                         HorizontalBox {
@@ -247,6 +265,7 @@ export component FeatureHubDialog inherits Rectangle {
                                 pad-right: 8px;
                                 inner-spacing: 4px;
                                 VerticalBox {
+                                    padding: 0px;
                                     spacing: 4px;
                                     HubToolRow { label: "Open/Create Config"; hint: "Open selected config, or create it if missing."; action-id: "open-config"; activated(id) => { root.ui-action(id); } }
                                     HubToolRow { label: "Config Template"; hint: "Create a starter gallery-dl JSON config template."; action-id: "config-template"; activated(id) => { root.ui-action(id); } }
@@ -262,7 +281,7 @@ export component FeatureHubDialog inherits Rectangle {
                             Panel {
                                 show-title: false;
                                 pad-top: 8px;
-                                pad-bottom: 8px;
+                                pad-bottom: 13px;
                                 pad-left: 8px;
                                 pad-right: 8px;
                                 inner-spacing: 5px;
@@ -275,7 +294,7 @@ export component FeatureHubDialog inherits Rectangle {
                             }
                             Panel {
                                 show-title: false;
-                                pad-top: 8px;
+                                pad-top: 14px;
                                 pad-bottom: 8px;
                                 pad-left: 8px;
                                 pad-right: 8px;
@@ -283,12 +302,12 @@ export component FeatureHubDialog inherits Rectangle {
                                 GridLayout {
                                     spacing: 8px;
                                     Row {
-                                        GdlButton { text: "Toggle Theme"; height: 36px; clicked => { root.ui-action("toggle-theme-action"); } }
-                                        GdlButton { text: "Toggle Compact Mode"; height: 36px; clicked => { root.ui-action("toggle-compact"); } }
+                                        GdlButton { text: "Toggle Theme"; height: 34px; clicked => { root.ui-action("toggle-theme-action"); } }
+                                        GdlButton { text: "Toggle Compact Mode"; height: 34px; clicked => { root.ui-action("toggle-compact"); } }
                                     }
                                     Row {
-                                        GdlButton { text: root.audit-on ? "Audit Mode: On" : "Audit Mode"; height: 36px; clicked => { root.ui-action("toggle-audit"); } }
-                                        GdlButton { text: "Settings Snapshot"; height: 36px; clicked => { root.ui-action("settings-snapshot"); } }
+                                        GdlButton { text: root.audit-on ? "Audit Mode: On" : "Audit Mode"; height: 34px; clicked => { root.ui-action("toggle-audit"); } }
+                                        GdlButton { text: "Settings Snapshot"; height: 34px; clicked => { root.ui-action("settings-snapshot"); } }
                                     }
                                 }
                             }
@@ -328,7 +347,7 @@ export component HelpCenterDialog inherits Rectangle {
                     clip: true;
                     ScrollText {
                         x: 8px;
-                        y: 6px;
+                        y: 4px;
                         width: parent.width - 28px;
                         height: parent.height - 12px;
                         text: root.help-text;
@@ -383,7 +402,7 @@ export component MessageDialog inherits Rectangle {
                     clip: true;
                     ScrollText {
                         x: 8px;
-                        y: 6px;
+                        y: 4px;
                         width: parent.width - 16px;
                         height: parent.height - 12px;
                         text: root.message-text;

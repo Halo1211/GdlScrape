@@ -70,7 +70,7 @@ use gdl_composer::{
 use slint::ComponentHandle;
 
 use crate::app::{
-    App, AppWindow, ComposerProps, ConfigValueProps, ContentFilterProps, PathRulesProps,
+    App, AppWindow, ComposerProps, ComposerSitePair, ConfigValueProps, ContentFilterProps, PathRulesProps,
     PostprocessorProps, lock, refresh, spawn_and_post,
 };
 
@@ -5798,6 +5798,22 @@ fn sync_site_rows(window: &AppWindow, app: &App) {
                 selected,
             })
             .collect();
+    let pairs: Vec<ComposerSitePair> = rows
+        .chunks(2)
+        .filter_map(|pair| {
+            let left = pair.first()?;
+            let right = pair.get(1)?;
+            Some(ComposerSitePair {
+                left_key: left.key.clone(),
+                left_label: left.label.clone(),
+                left_selected: left.selected,
+                right_key: right.key.clone(),
+                right_label: right.label.clone(),
+                right_selected: right.selected,
+            })
+        })
+        .collect();
+    props.set_site_pair_model(slint::ModelRc::new(slint::VecModel::from(pairs)));
     props.set_site_model(slint::ModelRc::new(slint::VecModel::from(rows)));
 }
 

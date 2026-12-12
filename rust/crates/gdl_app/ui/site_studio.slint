@@ -32,21 +32,37 @@ component StudioEdit inherits Rectangle {
     }
 }
 
+// Editable QComboBox: StudioEdit chrome plus the drop-down chevron.
+component StudioCombo inherits StudioEdit {
+    width: 200px;
+    Text {
+        x: parent.width - 22px;
+        width: 14px;
+        height: 100%;
+        text: "▾";
+        color: #aeb8c8;
+        font-size: 10px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
 // QPushButton under the dark stylesheet.
 component StudioButton inherits Rectangle {
     in property <string> text: "";
     in property <bool> primary: false;
+    in property <bool> enabled: true;
     width: 120px;
     height: 36px;
     border-radius: 8px;
     border-width: 1px;
-    border-color: root.primary ? #277e79 : #304057;
-    background: root.primary ? #0b2c2d : #101725;
+    border-color: !root.enabled ? #252e39 : root.primary ? #277e79 : #304057;
+    background: !root.enabled ? #171d25 : root.primary ? #0b2c2d : #101725;
     Text {
         width: 100%;
         height: 100%;
         text: root.text;
-        color: root.primary ? #58eee0 : #c4cede;
+        color: !root.enabled ? #667386 : root.primary ? #58eee0 : #c4cede;
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;
@@ -189,185 +205,417 @@ export component SiteStudioScreen inherits Rectangle {
             // Tab content, positioned from the PySide6 captures.
             // =============================================================
 
-            // Website Settings (55-57)
+            // Website Settings (55-57): fixed header block, then the
+            // starter sections (55/56) or the path-rules editor (57).
             if root.selected-tab == 0 : Rectangle {
                 x: 0px; y: 0px; width: parent.width; height: parent.height;
-                Text { x: 27px; y: 119px; width: 986px; height: 32px; text: "These settings affect only the website you choose. Start with the common controls below; search or show all settings when you need more."; color: #aeb8c8; font-size: 12px; wrap: word-wrap; vertical-alignment: top; }
-                Text { x: 27px; y: 154px; width: 45px; height: 34px; text: "Website"; color: #aeb8c8; font-size: 12px; vertical-alignment: center; }
-                StudioEdit { x: 77px; y: 154px; width: 465px; text: "instagram"; }
-                StudioEdit { x: 549px; y: 154px; width: 465px; placeholder: "Find a setting, e.g. comments or cookies"; }
-                StudioEdit { x: 27px; y: 197px; width: 986px; text: "Start with the essentials"; }
-                StudioCheck { x: 26px; y: 239px; width: 400px; text: "Show all settings (advanced)"; }
-                Text { x: 27px; y: 264px; width: 986px; height: 32px; text: "instagram: 24 settings shown · 0 change(s) ready to apply."; color: #aeb8c8; font-size: 12px; wrap: word-wrap; vertical-alignment: top; }
-                StudioButton { x: 29px; y: 478px; width: 131px; text: "Apply site settings"; }
-                // Scrollable starter cards (starter page only; screen 57 shows
-                // the PathRulesEditor instead).
-                if root.screen != 57 : Rectangle { x: 30px; y: 529px; width: 972px; height: 158px; background: #0a0f18; }
+                Text { x: 27px; y: 130px; width: 986px; height: 17px; text: "These settings affect only the website you choose. Start with the common controls below; search or show all settings when you need more."; color: #aeb8c8; font-size: 12px; }
+                Text { x: 27px; y: 154px; width: 50px; height: 34px; text: "Website"; color: #aeb8c8; font-size: 12px; vertical-alignment: center; }
+                StudioCombo { x: 77px; y: 154px; width: 464px; text: "instagram"; }
+                StudioEdit { x: 549px; y: 154px; width: 464px; placeholder: "Find a setting, e.g. comments or cookies"; }
+                if root.screen == 57 : StudioCombo { x: 26px; y: 197px; width: 987px; text: "Choose folders and file names"; }
+                if root.screen != 57 : StudioCombo { x: 26px; y: 197px; width: 987px; text: "Start with the essentials"; }
+                StudioCheck { x: 26px; y: 237px; width: 400px; text: "Show all settings (advanced)"; }
+                if root.screen == 57 : Text { x: 27px; y: 266px; width: 986px; height: 17px; text: "instagram: 3 settings shown · 100 more under Show all settings · 0 change(s) ready to apply."; color: #aeb8c8; font-size: 12px; }
+                if root.screen != 57 : Text { x: 27px; y: 266px; width: 986px; height: 17px; text: "instagram: 11 settings shown · 92 more under Show all settings · 0 change(s) ready to apply."; color: #aeb8c8; font-size: 12px; }
+                StudioButton { x: 27px; y: 292px; width: 196px; height: 34px; text: "Apply changes for instagram (0)"; enabled: false; }
+                // Scrollbar of the content area below the header.
+                Rectangle {
+                    x: 1005px; y: 336px; width: 8px; height: 352px; background: #080c13;
+                    if root.screen == 57 : Rectangle { width: 8px; height: 96px; y: 79px; border-radius: 4px; background: #2c3c51; }
+                    if root.screen != 57 : Rectangle { width: 8px; height: 109px; y: 1px; border-radius: 4px; background: #2c3c51; }
+                }
+
                 if root.screen != 57 : Rectangle {
-                    x: 0px; y: 0px; width: 100%; height: 100%;
-                    for line in root.grid-rows : Rectangle {
-                        x: 30px; y: 559px + line; width: 972px; height: 1px; background: #1d2638;
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
+                    Text { x: 27px; y: 345px; width: 986px; height: 17px; text: "Which file types should be saved?"; color: #d9e4f5; font-size: 12px; }
+                    Text { x: 27px; y: 370px; width: 986px; height: 17px; text: "Filter in the draft: from shared settings or gallery-dl defaults."; color: #aeb8c8; font-size: 12px; }
+                    StudioCombo { x: 28px; y: 394px; width: 975px; text: "All file types (disable the file filter for this website)"; }
+                    Text { x: 27px; y: 438px; width: 986px; height: 34px; text: "Filters files by extension, after the website lists them. Does not reduce page requests or enable disabled videos. Existing post filters and website settings still apply. Use these file types updates the draft; save config to use it on future downloads."; color: #aeb8c8; font-size: 12px; wrap: word-wrap; vertical-alignment: top; }
+                    StudioButton { x: 27px; y: 479px; width: 132px; height: 34px; text: "Use these file types"; }
+                    StudioButton { x: 170px; y: 479px; width: 157px; height: 34px; text: "Use shared/default filter"; enabled: false; }
+                    // "What to download" card with two inner panels.
+                    Rectangle {
+                        x: 27px; y: 528px; width: 986px; height: 180px;
+                        background: #0a0f18;
+                        border-color: #253344; border-width: 1px; border-radius: 10px;
+                        Text { x: 17px; y: 15px; width: 400px; height: 18px; text: "What to download"; color: #ffffff; font-size: 13px; font-weight: 900; }
+                        Rectangle {
+                            x: 9px; y: 37px; width: 471px; height: 140px;
+                            background: #11161d;
+                            border-color: #202937; border-width: 1px; border-radius: 9px;
+                            Text { x: 9px; y: 3px; width: 440px; height: 17px; text: "Include profile sections · default"; color: #c7d2e4; font-size: 12px; }
+                            Text { x: 9px; y: 28px; width: 453px; height: 17px; text: "A (comma-separated) list of subcategories to include when processing a user profile."; color: #aeb8c8; font-size: 12px; }
+                            StudioCheck { x: 8px; y: 50px; width: 185px; height: 28px; text: "Posts (photos and videos)"; checked: true; }
+                            StudioCheck { x: 201px; y: 50px; width: 120px; height: 28px; text: "Reels"; }
+                            StudioCheck { x: 8px; y: 78px; width: 185px; height: 28px; text: "Tagged posts"; }
+                            StudioCheck { x: 201px; y: 78px; width: 120px; height: 28px; text: "Stories"; }
+                            StudioCheck { x: 8px; y: 106px; width: 185px; height: 28px; text: "Story highlights"; }
+                            StudioCheck { x: 201px; y: 106px; width: 170px; height: 28px; text: "Profile information"; }
+                            StudioButton { x: 379px; y: 79px; width: 76px; height: 34px; text: "Use default"; enabled: false; }
+                        }
+                        Rectangle {
+                            x: 489px; y: 37px; width: 487px; height: 140px;
+                            background: #11161d;
+                            border-color: #202937; border-width: 1px; border-radius: 9px;
+                            Text { x: 9px; y: 3px; width: 440px; height: 17px; text: "Video downloads · default"; color: #c7d2e4; font-size: 12px; }
+                            Text { x: 9px; y: 28px; width: 469px; height: 17px; text: "Choose how videos are downloaded. The selected mode is explained below."; color: #aeb8c8; font-size: 12px; }
+                            Text { x: 9px; y: 53px; width: 469px; height: 17px; text: "Enabled — Download videos using the default mode (yt-dlp)."; color: #aeb8c8; font-size: 12px; }
+                            StudioCombo { x: 8px; y: 79px; width: 369px; text: "Enabled"; }
+                            StudioButton { x: 385px; y: 79px; width: 80px; height: 34px; text: "Use default"; enabled: false; }
+                        }
                     }
                 }
-                if root.screen != 57 : Text { x: 36px; y: 535px; width: 400px; height: 17px; text: "content · Content filters"; color: #aeb8c8; font-size: 12px; }
-                if root.screen != 57 : Text { x: 36px; y: 565px; width: 400px; height: 17px; text: "directory · Download directory"; color: #aeb8c8; font-size: 12px; }
-                if root.screen != 57 : Text { x: 36px; y: 595px; width: 400px; height: 17px; text: "filename · File name format"; color: #aeb8c8; font-size: 12px; }
-                if root.screen != 57 : Text { x: 36px; y: 625px; width: 400px; height: 17px; text: "sleep-request · Request delay"; color: #aeb8c8; font-size: 12px; }
-                if root.screen != 57 : Text { x: 36px; y: 655px; width: 400px; height: 17px; text: "cookies · Cookies file"; color: #aeb8c8; font-size: 12px; }
-                if root.screen != 57 : Rectangle {
-                    x: 1004px; y: 529px; width: 8px; height: 158px; background: #080c13;
-                    Rectangle { y: 2px; width: 8px; height: 60px; border-radius: 4px; background: #2c3c51; }
-                }
-                if root.screen != 57 : Text { x: 39px; y: 690px; width: 900px; height: 17px; text: "Tip: search by option name or description."; color: #8b98aa; font-size: 12px; }
-                if root.screen == 57 : StudioButton { x: 28px; y: 439px; width: 116px; text: "New rule"; }
-                if root.screen == 57 : StudioButton { x: 28px; y: 481px; width: 982px; height: 34px; text: "Update rule in draft"; }
+
                 if root.screen == 57 : Rectangle {
-                    x: 29px; y: 541px; width: 981px; height: 82px;
-                    background: #080d13;
-                    border-color: #243246; border-width: 1px; border-radius: 9px;
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
+                    Rectangle {
+                        x: 29px; y: 322px; width: 974px; height: 101px;
+                        background: #00000000;
+                        border-color: #22262d; border-width: 1px; border-radius: 8px;
+                    }
+                    StudioButton { x: 27px; y: 434px; width: 75px; height: 34px; text: "New rule"; }
+                    StudioButton { x: 110px; y: 434px; width: 72px; height: 34px; text: "Move up"; enabled: false; }
+                    StudioButton { x: 190px; y: 434px; width: 89px; height: 34px; text: "Move down"; enabled: false; }
+                    StudioButton { x: 287px; y: 434px; width: 95px; height: 34px; text: "Remove rule"; enabled: false; }
+                    StudioCombo { x: 28px; y: 478px; width: 975px; text: "Otherwise"; }
+                    Text { x: 27px; y: 522px; width: 986px; height: 17px; text: "Subfolders: one folder level per line (blank = base folder)"; color: #aeb8c8; font-size: 12px; }
+                    Rectangle {
+                        x: 27px; y: 546px; width: 986px; height: 85px;
+                        background: #080d13;
+                        border-color: #303a48; border-width: 1px;
+                        Text { x: 9px; y: 10px; width: 968px; height: 34px; text: "instagram\nSelected"; color: #7e8289; font-family: Theme.font-mono-family; font-size: Theme.font-size-mono; }
+                    }
+                    Text { x: 27px; y: 640px; width: 986px; height: 17px; text: "Example result when this rule matches (sample data): Base folder"; color: #aeb8c8; font-size: 12px; }
+                    StudioButton { x: 27px; y: 666px; width: 133px; height: 34px; text: "Update rule in draft"; }
+                    StudioButton { x: 171px; y: 666px; width: 134px; height: 34px; text: "Discard this rule edit"; }
                 }
-                if root.screen == 57 : StudioButton { x: 28px; y: 652px; width: 260px; height: 28px; text: "Move up"; }
-                if root.screen == 57 : StudioButton { x: 296px; y: 652px; width: 284px; height: 28px; text: "Move down"; }
             }
 
             // After downloading (58) - PostprocessorEditor
             if root.selected-tab == 1 : Rectangle {
-                x: 4px; y: -26px; width: parent.width; height: parent.height;
-                StudioEdit { x: 23px; y: 198px; width: 994px; text: "instagram"; }
-                StudioEdit { x: 23px; y: 279px; width: 786px; placeholder: "Command or path"; }
-                StudioButton { x: 817px; y: 278px; width: 200px; text: "Browse…"; }
-                StudioButton { x: 23px; y: 601px; width: 368px; text: "Add postprocessor"; }
-                StudioButton { x: 399px; y: 601px; width: 488px; text: "Remove selected postprocessor"; }
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
+                Text { x: 27px; y: 134px; width: 986px; height: 17px; text: "Choose what should happen to downloaded files. Adding an action changes your draft; actions run on future downloads after you save config."; color: #aeb8c8; font-size: 12px; }
+                Text { x: 27px; y: 160px; width: 986px; height: 17px; text: "Apply these actions to"; color: #aeb8c8; font-size: 12px; }
+                StudioCombo { x: 31px; y: 184px; width: 977px; height: 37px; text: "instagram"; }
+                Text { x: 27px; y: 230px; width: 986px; height: 17px; text: "instagram: 0 action(s) saved at this level. No local list yet."; color: #aeb8c8; font-size: 12px; }
+                Text { x: 27px; y: 258px; width: 986px; height: 17px; text: "Add a new action"; color: #aeb8c8; font-size: 12px; }
+                StudioCombo { x: 31px; y: 280px; width: 864px; height: 36px; text: "Pack downloaded files into ZIP"; }
+                StudioButton { x: 904px; y: 280px; width: 110px; height: 36px; text: "Add this action"; }
+                Text { x: 27px; y: 325px; width: 986px; height: 17px; text: "When added with default settings: Example: a folder of photos becomes a ZIP beside that folder. Original files are kept by default. JSON/tag sidecar files are separate from the ZIP."; color: #aeb8c8; font-size: 12px; }
+                Text { x: 27px; y: 350px; width: 986px; height: 17px; text: "Actions added at this target (ordered within each event)"; color: #aeb8c8; font-size: 12px; }
+                Rectangle {
+                    x: 27px; y: 375px; width: 986px; height: 114px;
+                    background: #00000000;
+                    border-color: #22262d; border-width: 1px; border-radius: 8px;
+                }
+                StudioButton { x: 27px; y: 500px; width: 76px; height: 34px; text: "Move up"; enabled: false; }
+                StudioButton { x: 110px; y: 500px; width: 90px; height: 34px; text: "Move down"; enabled: false; }
+                StudioButton { x: 207px; y: 500px; width: 158px; height: 34px; text: "Remove selected action"; enabled: false; }
+                Text { x: 27px; y: 544px; width: 986px; height: 17px; text: "Settings for the selected action"; color: #aeb8c8; font-size: 12px; }
+                Text { x: 27px; y: 569px; width: 986px; height: 17px; text: "Select or add an action. Existing advanced actions can be edited through More options. Save config to use these actions on future downloads."; color: #aeb8c8; font-size: 12px; }
+                StudioButton { x: 27px; y: 595px; width: 192px; height: 34px; text: "More options for this action..."; }
+                StudioButton { x: 229px; y: 595px; width: 236px; height: 34px; text: "Remove this target's additional actions"; }
             }
 
             // All gallery-dl settings (59-60)
             if root.selected-tab == 2 : Rectangle {
                 x: 0px; y: 0px; width: parent.width; height: parent.height;
-                Text { x: 27px; y: 123px; width: 986px; height: 17px; text: "Choose from 168 available extractor categories. Type a site name to search, then pick a result."; color: #aeb8c8; font-size: 12px; }
-                StudioEdit { x: 27px; y: 154px; width: 120px; text: "Per-site override"; }
-                StudioEdit { x: 155px; y: 154px; width: 160px; text: "instagram"; }
-                StudioEdit { x: 323px; y: 154px; width: 668px; placeholder: "Search option name, group, or description"; }
-                // Options table (27,240)-(991,687).
-                Rectangle {
-                    x: 27px; y: 240px; width: 965px; height: 448px;
-                    background: #070b12;
-                    border-color: #1f2c3e; border-width: 1px; border-radius: 9px;
-                    clip: true;
-                    Rectangle {
-                        x: 1px; y: 1px; width: parent.width - 2px; height: 44px; background: #090e17;
-                        Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: #28364a; }
-                        Text { x: 7px; width: 100px; height: 100%; text: "Option"; color: #8291aa; font-size: 10px; font-weight: 800; vertical-alignment: center; }
-                        Text { x: 363px; width: 300px; height: 100%; text: "Current value"; color: #8291aa; font-size: 10px; font-weight: 800; vertical-alignment: center; }
-                    }
-                    Rectangle { x: 362px; y: 45px; width: 1px; height: parent.height - 46px; background: #202937; }
-                    for line in root.table-lines : Rectangle {
-                        x: 1px; y: 45px + line; width: parent.width - 2px; height: 1px; background: #1d2638;
-                    }
-                    Rectangle {
-                        x: parent.width - 9px; y: 45px; width: 8px; height: parent.height - 46px; background: #080c13;
-                        Rectangle { y: 1px; width: 8px; height: 160px; border-radius: 4px; background: #2c3c51; }
-                    }
-                }
-                // Right-hand detail panel.
-                if root.screen == 59 : Rectangle {
-                    x: 420px; y: 168px; width: 563px; height: 118px;
-                    background: #080d13;
-                    border-color: #243246; border-width: 1px; border-radius: 9px;
-                }
-                StudioEdit { x: 413px; y: 321px; width: 587px; placeholder: "Value"; }
-                StudioButton { x: 604px; y: 407px; width: 236px; text: "Set value"; }
-                StudioButton { x: 848px; y: 407px; width: 152px; text: "Remove / inherit"; }
-                if root.screen == 59 : Rectangle {
-                    x: 413px; y: 539px; width: 587px; height: 145px;
-                    background: #070b12;
-                    border-color: #1f2c3e; border-width: 1px; border-radius: 9px;
-                }
-                if root.screen == 60 : StudioEdit { x: 413px; y: 225px; width: 587px; text: "instagram"; }
-                if root.screen == 60 : StudioEdit { x: 413px; y: 265px; width: 183px; placeholder: "Search"; }
+                // StructuredConfigEditor (60): settings list on the
+                // left, the selected setting's editor on the right.
                 if root.screen == 60 : Rectangle {
-                    x: 413px; y: 440px; width: 587px; height: 157px;
-                    background: #070b12;
-                    border-color: #1f2c3e; border-width: 1px; border-radius: 9px;
+                    x: 0px; y: 0px; width: parent.width; height: parent.height;
+                    Text { x: 27px; y: 131px; width: 986px; height: 17px; text: "All 645 documented settings from gallery-dl 1.32.14. Search by name or purpose, select a setting, then choose a value. Leave settings unchanged to use gallery-dl defaults."; color: #aeb8c8; font-size: 12px; }
+                    StudioCombo { x: 26px; y: 154px; width: 373px; text: "All settings"; }
+                    StudioEdit { x: 26px; y: 197px; width: 373px; placeholder: "Search all documented paths"; }
+                    // Settings list table (26,240)-(399,698): header
+                    // 44px, rows 45px, Setting|Section at x223.
+                    Rectangle {
+                        x: 26px; y: 240px; width: 374px; height: 459px;
+                        background: #070b12;
+                        border-color: #202937; border-width: 1px; border-radius: 9px;
+                        clip: true;
+                        Rectangle { x: 1px; y: 1px; width: parent.width - 2px; height: 44px; background: #090e17; }
+                        Text { x: 0px; y: 0px; width: 197px; height: 45px; text: "Setting"; color: #8291aa; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { x: 197px; y: 0px; width: 177px; height: 45px; text: "Section"; color: #8291aa; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                        Rectangle { x: 197px; y: 0px; width: 1px; height: parent.height; background: #202937; }
+                        for line in [45px, 90px, 135px, 180px, 225px, 270px, 315px, 360px, 405px] : Rectangle {
+                            x: 0px; y: line; width: parent.width; height: 1px; background: #202937;
+                        }
+                        Rectangle { x: 5px; y: 58px; width: 2px; height: 20px; background: #4cc2ff; }
+                        Text { x: 11px; y: 45px; width: 186px; height: 45px; text: "File name"; color: #e8fff2; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 208px; y: 45px; width: 166px; height: 45px; text: "extractor.*"; color: #e8fff2; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 11px; y: 90px; width: 186px; height: 45px; text: "Subfolders"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 208px; y: 90px; width: 166px; height: 45px; text: "extractor.*"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 11px; y: 135px; width: 186px; height: 45px; text: "Save files in"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 208px; y: 135px; width: 166px; height: 45px; text: "extractor.*"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 11px; y: 180px; width: 186px; height: 45px; text: "Follow"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 208px; y: 180px; width: 166px; height: 45px; text: "extractor.*"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 11px; y: 225px; width: 186px; height: 45px; text: "Parent"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 208px; y: 225px; width: 166px; height: 45px; text: "extractor.*"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 11px; y: 270px; width: 186px; height: 45px; text: "Parent directory"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 208px; y: 270px; width: 166px; height: 45px; text: "extractor.*"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 11px; y: 315px; width: 186px; height: 45px; text: "Parent metadata"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 208px; y: 315px; width: 166px; height: 45px; text: "extractor.*"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 11px; y: 360px; width: 186px; height: 45px; text: "Parent session"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 208px; y: 360px; width: 166px; height: 45px; text: "extractor.*"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 11px; y: 405px; width: 186px; height: 45px; text: "Parent skip"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 208px; y: 405px; width: 166px; height: 45px; text: "extractor.*"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Rectangle {
+                            x: parent.width - 9px; y: 1px; width: 8px; height: parent.height - 2px; background: #080c13;
+                            Rectangle { width: 8px; height: 26px; border-radius: 4px; background: #2c3c51; }
+                        }
+                    }
+                    // Right column: description box, scope combo,
+                    // typed-value controls and the pattern table.
+                    Rectangle { x: 418px; y: 154px; width: 574px; height: 41px; background: #080d13; }
+                    Text { x: 424px; y: 154px; width: 562px; height: 41px; text: "A List of keys for a specific one can be acquired by calling gallery-dl with\nthe -K/--list-keywords command-line option. For example: .. code:: $ gallery-dl\n-K http://seiga.nicovideo.jp/seiga/im5977527 Keywords for directory names:"; color: #d9e4f5; font-family: Theme.font-mono-family; font-size: Theme.font-size-mono; wrap: word-wrap; vertical-alignment: top; }
+                    Rectangle { x: 418px; y: 195px; width: 574px; height: 1px; background: #303a48; }
+                    Text { x: 420px; y: 204px; width: 572px; height: 17px; text: "extractor.filename · Manual default"; color: #aeb8c8; font-size: 12px; }
+                    StudioCombo { x: 418px; y: 230px; width: 574px; text: "All websites (shared setting)"; }
+                    StudioCombo { x: 418px; y: 273px; width: 151px; text: "List / named values"; }
+                    StudioButton { x: 579px; y: 317px; width: 316px; height: 34px; text: "Apply this setting"; }
+                    StudioButton { x: 903px; y: 317px; width: 89px; height: 34px; text: "Use default"; enabled: false; }
+                    Text { x: 420px; y: 362px; width: 572px; height: 34px; text: "Conditional patterns: each row has a condition and its result. A blank condition is the fallback when no other row matches. Conditions are saved without being evaluated here."; color: #aeb8c8; font-size: 12px; wrap: word-wrap; vertical-alignment: top; }
+                    Rectangle {
+                        x: 419px; y: 402px; width: 573px; height: 192px;
+                        background: #070b12;
+                        border-color: #1f2c3e; border-width: 1px; border-radius: 9px;
+                        clip: true;
+                        Rectangle { x: 1px; y: 1px; width: parent.width - 2px; height: 44px; background: #090e17; }
+                        Rectangle { y: 45px; width: 100%; height: 1px; background: #28364a; }
+                        Text { x: 0px; y: 0px; width: 191px; height: 45px; text: "Condition (blank = otherwise)"; color: #8291aa; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { x: 191px; y: 0px; width: 191px; height: 45px; text: "Value type"; color: #8291aa; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { x: 382px; y: 0px; width: 191px; height: 45px; text: "Folder / filename pattern"; color: #8291aa; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                    StudioButton { x: 420px; y: 604px; width: 71px; height: 34px; text: "Add item"; }
+                    StudioButton { x: 502px; y: 604px; width: 146px; height: 34px; text: "Remove selected item"; }
+                    StudioButton { x: 905px; y: 604px; width: 86px; height: 34px; text: "Fill example"; }
+                    Text { x: 420px; y: 650px; width: 572px; height: 17px; text: "0 name/value pair(s) will be saved. Click Add item if you need a custom value."; color: #aeb8c8; font-size: 12px; }
+                    Text { x: 420px; y: 673px; width: 572px; height: 17px; text: "Your edits stay in the draft when you choose another setting. Save config checks and saves all edits. For a list,"; color: #aeb8c8; font-size: 12px; }
+                    Rectangle {
+                        x: 1005px; y: 154px; width: 8px; height: 534px; background: #080c13;
+                        Rectangle { y: 73px; width: 8px; height: 417px; border-radius: 4px; background: #2c3c51; }
+                    }
                 }
-                if root.screen == 60 : StudioButton { x: 413px; y: 605px; width: 116px; text: "Add"; }
-                if root.screen == 60 : StudioButton { x: 537px; y: 605px; width: 260px; text: "Remove"; }
-                if root.screen == 60 : StudioButton { x: 836px; y: 605px; width: 164px; text: "Reset"; }
+                // StructuredConfigEditor (59): settings list on the
+                // left, the selected setting's editor on the right.
+                if root.screen == 59 : Rectangle {
+                    x: 0px; y: 0px; width: parent.width; height: parent.height;
+                    Text { x: 27px; y: 131px; width: 986px; height: 17px; text: "All 645 documented settings from gallery-dl 1.32.14. Search by name or purpose, select a setting, then choose a value. Leave settings unchanged to use gallery-dl defaults."; color: #aeb8c8; font-size: 12px; }
+                    StudioCombo { x: 26px; y: 154px; width: 373px; text: "All settings"; }
+                    StudioEdit { x: 26px; y: 197px; width: 373px; placeholder: "Search all documented paths"; }
+                    // Settings list table (26,240)-(399,698): header
+                    // 44px, rows 45px, Setting|Section at x223.
+                    Rectangle {
+                        x: 26px; y: 240px; width: 374px; height: 459px;
+                        background: #070b12;
+                        border-color: #202937; border-width: 1px; border-radius: 9px;
+                        clip: true;
+                        Rectangle { x: 1px; y: 1px; width: parent.width - 2px; height: 44px; background: #090e17; }
+                        Text { x: 0px; y: 0px; width: 197px; height: 45px; text: "Setting"; color: #8291aa; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { x: 197px; y: 0px; width: 177px; height: 45px; text: "Section"; color: #8291aa; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                        Rectangle { x: 197px; y: 0px; width: 1px; height: parent.height; background: #202937; }
+                        for line in [45px, 90px, 135px, 180px, 225px, 270px, 315px, 360px, 405px] : Rectangle {
+                            x: 0px; y: line; width: parent.width; height: 1px; background: #202937;
+                        }
+                        Rectangle { x: 5px; y: 58px; width: 2px; height: 20px; background: #4cc2ff; }
+                        Text { x: 11px; y: 45px; width: 186px; height: 45px; text: "File name"; color: #e8fff2; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 208px; y: 45px; width: 166px; height: 45px; text: "extractor.*"; color: #e8fff2; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 11px; y: 90px; width: 186px; height: 45px; text: "Subfolders"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 208px; y: 90px; width: 166px; height: 45px; text: "extractor.*"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 11px; y: 135px; width: 186px; height: 45px; text: "Save files in"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 208px; y: 135px; width: 166px; height: 45px; text: "extractor.*"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 11px; y: 180px; width: 186px; height: 45px; text: "Follow"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 208px; y: 180px; width: 166px; height: 45px; text: "extractor.*"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 11px; y: 225px; width: 186px; height: 45px; text: "Parent"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 208px; y: 225px; width: 166px; height: 45px; text: "extractor.*"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 11px; y: 270px; width: 186px; height: 45px; text: "Parent directory"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 208px; y: 270px; width: 166px; height: 45px; text: "extractor.*"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 11px; y: 315px; width: 186px; height: 45px; text: "Parent metadata"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 208px; y: 315px; width: 166px; height: 45px; text: "extractor.*"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 11px; y: 360px; width: 186px; height: 45px; text: "Parent session"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 208px; y: 360px; width: 166px; height: 45px; text: "extractor.*"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 11px; y: 405px; width: 186px; height: 45px; text: "Parent skip"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 208px; y: 405px; width: 166px; height: 45px; text: "extractor.*"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
+                        Rectangle {
+                            x: parent.width - 9px; y: 1px; width: 8px; height: parent.height - 2px; background: #080c13;
+                            Rectangle { width: 8px; height: 26px; border-radius: 4px; background: #2c3c51; }
+                        }
+                    }
+                    // Right column: description box, scope combo,
+                    // typed-value controls and the pattern table.
+                    Rectangle { x: 418px; y: 167px; width: 574px; height: 120px; background: #080d13; border-color: #303a48; border-width: 1px; border-radius: 9px; }
+                    Text { x: 424px; y: 174px; width: 562px; height: 112px; text: "A `Format String` to generate filenames for downloaded files. If this is an\nobject, it must contain Conditions_ mapping to the `Format String` to use.\nThese Conditions_ are evaluated in the specified order until one evaluates to\nTrue. When none match, the \"\" entry or the extractor's default filename `Format\nString` is used. The available replacement keys depend on the extractor used.\nA List of keys for a specific one can be acquired by calling gallery-dl with\nthe -K/--list-keywords command-line option. For example: .. code:: $ gallery-dl\n-K http://seiga.nicovideo.jp/seiga/im5977527 Keywords for directory names:"; color: #d9e4f5; font-family: Theme.font-mono-family; font-size: Theme.font-size-mono; wrap: word-wrap; vertical-alignment: top; }
+                    Text { x: 420px; y: 297px; width: 572px; height: 17px; text: "extractor.filename · Manual default"; color: #aeb8c8; font-size: 12px; }
+                    StudioCombo { x: 418px; y: 321px; width: 574px; text: "All websites (shared setting)"; }
+                    StudioCombo { x: 418px; y: 364px; width: 151px; text: "List / named values"; }
+                    StudioButton { x: 579px; y: 408px; width: 316px; height: 34px; text: "Apply this setting"; }
+                    StudioButton { x: 903px; y: 408px; width: 89px; height: 34px; text: "Use default"; enabled: false; }
+                    Text { x: 420px; y: 453px; width: 572px; height: 34px; text: "Conditional patterns: each row has a condition and its result. A blank condition is the fallback when no other row matches. Conditions are saved without being evaluated here."; color: #aeb8c8; font-size: 12px; wrap: word-wrap; vertical-alignment: top; }
+                    Rectangle {
+                        x: 419px; y: 493px; width: 573px; height: 192px;
+                        background: #070b12;
+                        border-color: #1f2c3e; border-width: 1px; border-radius: 9px;
+                        clip: true;
+                        Rectangle { x: 1px; y: 1px; width: parent.width - 2px; height: 44px; background: #090e17; }
+                        Rectangle { y: 45px; width: 100%; height: 1px; background: #28364a; }
+                        Text { x: 0px; y: 0px; width: 191px; height: 45px; text: "Condition (blank = otherwise)"; color: #8291aa; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { x: 191px; y: 0px; width: 191px; height: 45px; text: "Value type"; color: #8291aa; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { x: 382px; y: 0px; width: 191px; height: 45px; text: "Folder / filename pattern"; color: #8291aa; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                    Rectangle {
+                        x: 1005px; y: 154px; width: 8px; height: 534px; background: #080c13;
+                        Rectangle { y: 1px; width: 8px; height: 417px; border-radius: 4px; background: #2c3c51; }
+                    }
+                }
             }
 
             // Download History (61)
             if root.selected-tab == 3 : Rectangle {
-                x: 4px; y: -26px; width: parent.width; height: parent.height;
-                StudioEdit { x: 223px; y: 148px; width: 792px; text: "instagram"; }
-                StudioEdit { x: 223px; y: 189px; width: 680px; text: "Archive database"; }
-                StudioButton { x: 911px; y: 188px; width: 104px; text: "Browse…"; }
-                StudioEdit { x: 223px; y: 230px; width: 792px; text: "archive-format: zip"; }
-                StudioButton { x: 25px; y: 339px; width: 164px; text: "Load"; }
-                StudioButton { x: 197px; y: 339px; width: 284px; text: "Apply archive settings"; }
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
+                Text { x: 27px; y: 131px; width: 100px; height: 34px; text: "Site / extractor"; color: #aeb8c8; font-size: 12px; vertical-alignment: center; }
+                StudioCombo { x: 127px; y: 131px; width: 884px; text: "kemono"; }
+                Text { x: 27px; y: 175px; width: 100px; height: 34px; text: "Archive database"; color: #aeb8c8; font-size: 12px; vertical-alignment: center; }
+                StudioEdit { x: 127px; y: 175px; width: 800px; text: "E:/RIPS/Database/kemono.sqlite3"; }
+                StudioButton { x: 935px; y: 175px; width: 77px; height: 34px; text: "Browse…"; }
+                Text { x: 27px; y: 219px; width: 100px; height: 34px; text: "archive-format"; color: #aeb8c8; font-size: 12px; vertical-alignment: center; }
+                StudioEdit { x: 127px; y: 219px; width: 884px; text: "{service}{user{id}_{num}}"; }
+                StudioCheck { x: 127px; y: 260px; width: 500px; text: "Allow duplicate archive IDs (duplicates: true)"; }
+                Text { x: 27px; y: 288px; width: 986px; height: 34px; text: "One SQLite file per site is supported. With duplicates unchecked, JSON writes \"duplicates\": false. The GUI also normalizes the copied \\_ example to _. Existing unknown site options are preserved."; color: #aeb8c8; font-size: 12px; wrap: word-wrap; vertical-alignment: top; }
+                StudioButton { x: 27px; y: 330px; width: 94px; height: 34px; text: "Load current"; }
+                StudioButton { x: 132px; y: 330px; width: 143px; height: 34px; text: "Apply archive settings"; }
             }
 
             // Review Changes (62)
             if root.selected-tab == 4 : Rectangle {
-                x: 4px; y: -26px; width: parent.width; height: parent.height;
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
+                Text { x: 27px; y: 132px; width: 986px; height: 17px; text: "Effective config (credentials hidden)"; color: #aeb8c8; font-size: 12px; }
                 Rectangle {
-                    x: 22px; y: 165px; width: 996px; height: 168px;
+                    x: 27px; y: 157px; width: 986px; height: 170px;
                     background: #080d13;
-                    border-color: #243246; border-width: 1px; border-radius: 9px;
+                    border-color: #303a48; border-width: 1px;
+                    Text { x: 9px; y: 4px; width: 968px; height: 60px; text: "1 setting(s) will change when you save:\n\n•  → Extractor: {}"; color: #f4f7ff; font-family: Theme.font-mono-family; font-size: Theme.font-size-mono; }
                 }
+                Text { x: 27px; y: 336px; width: 986px; height: 17px; text: "Generated config (advanced preview)"; color: #aeb8c8; font-size: 12px; }
                 Rectangle {
-                    x: 22px; y: 361px; width: 996px; height: 293px;
+                    x: 27px; y: 361px; width: 986px; height: 279px;
                     background: #080d13;
-                    border-color: #243246; border-width: 1px; border-radius: 9px;
+                    border-color: #303a48; border-width: 1px;
+                    Text { x: 9px; y: 4px; width: 968px; height: 60px; text: "{\n  \"extractor\": {}\n}"; color: #f4f7ff; font-family: Theme.font-mono-family; font-size: Theme.font-size-mono; }
                 }
-                StudioButton { x: 22px; y: 662px; width: 464px; text: "Discard all Site Studio draft changes"; }
+                StudioButton { x: 27px; y: 650px; width: 228px; height: 34px; text: "Discard all Site Studio draft changes"; }
             }
 
-            // More Tools (63-65)
+            // More Tools (63-65): nested QTabWidget (sub-tabs y119-146,
+            // inner pane border (17,146)-(1022,698)).
             if root.selected-tab == 5 : Rectangle {
-                x: 4px; y: -26px; width: parent.width; height: parent.height;
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
+                Rectangle {
+                    x: 17px; y: 146px; width: 1006px; height: 552px;
+                    background: #00000000;
+                    border-color: #303a48; border-width: 1px; border-radius: 10px;
+                }
+                if root.screen == 63 : Rectangle {
+                    x: 17px; y: 119px; width: 102px; height: 28px;
+                    border-radius: 8px;
+                    background: #1a2230;
+                    Text { width: 100%; height: 100%; text: "Custom Option"; color: #aeb8c8; horizontal-alignment: center; vertical-alignment: center; }
+                }
                 if root.screen >= 64 : Rectangle {
-                    x: 12px; y: 135px; width: 164px; height: 24px;
+                    x: 17px; y: 119px; width: 79px; height: 28px;
                     border-radius: 8px;
                     background: root.sub-tab == 0 ? #273247 : #1a2230;
                     Text { width: 100%; height: 100%; text: "All Settings"; color: root.sub-tab == 0 ? #ffffff : #aeb8c8; horizontal-alignment: center; vertical-alignment: center; }
                 }
                 if root.screen >= 64 : Rectangle {
-                    x: 178px; y: 135px; width: 176px; height: 24px;
+                    x: 99px; y: 119px; width: 101px; height: 28px;
                     border-radius: 8px;
                     background: root.sub-tab == 1 ? #273247 : #1a2230;
                     Text { width: 100%; height: 100%; text: "Custom Option"; color: root.sub-tab == 1 ? #ffffff : #aeb8c8; horizontal-alignment: center; vertical-alignment: center; }
                 }
                 if root.sub-tab == 0 && root.screen >= 64 : Rectangle {
                 x: 0px; y: 0px; width: parent.width; height: parent.height;
-                    StudioEdit { x: 90px; y: 230px; width: 360px; text: "instagram"; }
-                    StudioEdit { x: 656px; y: 230px; width: 360px; placeholder: "Search options"; }
-                    StudioEdit { x: 24px; y: 270px; width: 992px; placeholder: "Value"; }
-                    // Option grid: 5 rows x 4 columns, #070b12 with #202937 grid.
-                    Rectangle { x: 24px; y: 343px; width: 984px; height: 150px; background: #070b12; }
-                    for line in root.grid-rows : Rectangle {
-                        x: 24px; y: 343px + line; width: 984px; height: 1px; background: #202937;
+                    Text { x: 27px; y: 157px; width: 986px; height: 34px; text: "Choose from 422 available extractor categories. Type a site name to search, then pick a result. The table shows common and site-specific options; select a row, enter a value, and click Set value. Use General defaults only when the value should apply to every site."; color: #aeb8c8; font-size: 12px; wrap: word-wrap; vertical-alignment: top; }
+                    Text { x: 27px; y: 198px; width: 36px; height: 34px; text: "Level"; color: #aeb8c8; font-size: 12px; vertical-alignment: center; }
+                    StudioCombo { x: 63px; y: 198px; width: 428px; text: "Per-site override"; }
+                    Text { x: 501px; y: 198px; width: 84px; height: 34px; text: "Site / extractor"; color: #aeb8c8; font-size: 12px; vertical-alignment: center; }
+                    StudioCombo { x: 585px; y: 198px; width: 427px; text: "instagram"; }
+                    StudioEdit { x: 27px; y: 241px; width: 985px; placeholder: "Search option name, group, or description"; }
+                    // Options table (27,284)-(1012,490): header 44px,
+                    // rows 45px, separators at x166/363/464/803/891.
+                    Rectangle {
+                        x: 27px; y: 284px; width: 985px; height: 206px;
+                        background: #070b12;
+                        border-color: #202937; border-width: 1px; border-radius: 9px;
+                        clip: true;
+                        Rectangle { x: 1px; y: 1px; width: parent.width - 2px; height: 44px; background: #090e17; }
+                        Text { x: 0px; y: 0px; width: 139px; height: 45px; text: "Option"; color: #8291aa; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { x: 139px; y: 0px; width: 197px; height: 45px; text: "Current value"; color: #8291aa; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { x: 336px; y: 0px; width: 101px; height: 45px; text: "Source"; color: #8291aa; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { x: 437px; y: 0px; width: 339px; height: 45px; text: "Default"; color: #8291aa; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { x: 776px; y: 0px; width: 88px; height: 45px; text: "Type"; color: #8291aa; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { x: 864px; y: 0px; width: 121px; height: 45px; text: "Group"; color: #8291aa; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                        for column in [139px, 336px, 437px, 776px, 864px] : Rectangle {
+                            x: column; y: 0px; width: 1px; height: parent.height; background: #202937;
+                        }
+                        for line in [45px, 90px, 135px, 180px] : Rectangle {
+                            x: 0px; y: line; width: parent.width; height: 1px; background: #202937;
+                        }
+                        Text { x: 11px; y: 45px; width: 128px; height: 45px; text: "write-pages"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 150px; y: 45px; width: 186px; height: 45px; text: "false"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 347px; y: 45px; width: 90px; height: 45px; text: "Built-in default"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 448px; y: 45px; width: 328px; height: 45px; text: "false"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 787px; y: 45px; width: 77px; height: 45px; text: "text"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 875px; y: 45px; width: 110px; height: 45px; text: "Documented"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 11px; y: 90px; width: 128px; height: 45px; text: "whitelist"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 347px; y: 90px; width: 90px; height: 45px; text: "Built-in default"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 787px; y: 90px; width: 77px; height: 45px; text: "text"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 875px; y: 90px; width: 110px; height: 45px; text: "Filters"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 11px; y: 135px; width: 128px; height: 45px; text: "wd"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 150px; y: 135px; width: 186px; height: 45px; text: "false"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 347px; y: 135px; width: 90px; height: 45px; text: "Built-in default"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 448px; y: 135px; width: 328px; height: 45px; text: "false"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 787px; y: 135px; width: 77px; height: 45px; text: "boolean"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 875px; y: 135px; width: 110px; height: 45px; text: "Extractor-specific"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 11px; y: 180px; width: 128px; height: 45px; text: "warn-videos"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 150px; y: 180px; width: 186px; height: 45px; text: "true"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 347px; y: 180px; width: 90px; height: 45px; text: "Built-in default"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 448px; y: 180px; width: 328px; height: 45px; text: "true"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 787px; y: 180px; width: 77px; height: 45px; text: "boolean"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 875px; y: 180px; width: 110px; height: 45px; text: "Documented"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
+                        Rectangle {
+                            x: parent.width - 10px; y: 1px; width: 8px; height: parent.height - 2px; background: #080c13;
+                            Rectangle { width: 8px; height: 26px; border-radius: 4px; background: #2c3c51; }
+                        }
                     }
-                    for column in root.grid-columns : Rectangle {
-                        x: 24px + column; y: 343px; width: 1px; height: 150px; background: #202937;
-                    }
-                    StudioEdit { x: 102px; y: 534px; width: 693px; placeholder: "Value for the selected option"; }
-                    StudioEdit { x: 804px; y: 534px; width: 211px; placeholder: "Type"; }
-                    StudioEdit { x: 102px; y: 574px; width: 913px; placeholder: "JSON value or list"; }
-                    StudioButton { x: 102px; y: 614px; width: 694px; text: "Apply option to selected website"; }
-                    StudioButton { x: 804px; y: 614px; width: 212px; text: "Reset"; }
+                    Text { x: 27px; y: 500px; width: 986px; height: 32px; text: "General option · Built-in default · Archive\nSQLite download archive path."; color: #aeb8c8; font-size: 12px; vertical-alignment: top; }
+                    Text { x: 27px; y: 540px; width: 46px; height: 34px; text: "Option"; color: #aeb8c8; font-size: 12px; vertical-alignment: center; }
+                    StudioCombo { x: 73px; y: 540px; width: 780px; text: "archive"; }
+                    StudioCombo { x: 861px; y: 540px; width: 151px; text: "Text"; }
+                    Text { x: 27px; y: 583px; width: 46px; height: 34px; text: "Value"; color: #aeb8c8; font-size: 12px; vertical-alignment: center; }
+                    StudioCombo { x: 73px; y: 583px; width: 939px; placeholder: "Enter a value"; }
+                    StudioButton { x: 73px; y: 627px; width: 780px; height: 34px; text: "Set value"; }
+                    StudioButton { x: 861px; y: 627px; width: 151px; height: 34px; text: "Remove / inherit"; }
+                    Text { x: 27px; y: 669px; width: 986px; height: 17px; text: "General values apply to every extractor. A per-site value overrides General only for that site. Remove / inherit deletes the site override so the General/default value is used again."; color: #aeb8c8; font-size: 12px; }
                 }
                 if root.sub-tab == 1 && root.screen >= 65 : Rectangle {
                 x: 0px; y: 0px; width: parent.width; height: parent.height;
-                    StudioEdit { x: 224px; y: 172px; width: 790px; text: "instagram"; }
-                    StudioEdit { x: 224px; y: 212px; width: 634px; placeholder: "Option name"; }
-                    StudioEdit { x: 866px; y: 212px; width: 148px; placeholder: "Type"; }
-                    StudioEdit { x: 224px; y: 252px; width: 790px; placeholder: "Value"; }
-                    StudioButton { x: 26px; y: 324px; width: 236px; text: "Apply custom option"; }
+                    Text { x: 27px; y: 159px; width: 88px; height: 34px; text: "Site / extractor"; color: #aeb8c8; font-size: 12px; vertical-alignment: center; }
+                    StudioCombo { x: 115px; y: 159px; width: 895px; text: "pixiv"; }
+                    Text { x: 27px; y: 202px; width: 88px; height: 34px; text: "Option key"; color: #aeb8c8; font-size: 12px; vertical-alignment: center; }
+                    StudioEdit { x: 115px; y: 202px; width: 736px; placeholder: "option-name"; }
+                    StudioCombo { x: 859px; y: 202px; width: 151px; text: "Text"; }
+                    Text { x: 27px; y: 245px; width: 88px; height: 34px; text: "Value"; color: #aeb8c8; font-size: 12px; vertical-alignment: center; }
+                    StudioEdit { x: 115px; y: 245px; width: 895px; placeholder: "Typed value"; }
+                    Text { x: 27px; y: 288px; width: 986px; height: 17px; text: "Use the exact option name from the official gallery-dl documentation. JSON accepts lists or objects and is parsed as data only; it is never executed."; color: #aeb8c8; font-size: 12px; }
+                    StudioButton { x: 27px; y: 314px; width: 132px; height: 34px; text: "Apply typed option"; }
                 }
             }
 
-            // -- Footer buttons (708) ----------------------------------------
-            StudioButton { x: 804px; y: 708px; width: 124px; text: "Save config"; }
-            StudioButton { x: 937px; y: 708px; width: 87px; text: "Close"; }
+            // -- Footer buttons (708): finish_site_studio ------------------
+            StudioButton { x: 804px; y: 708px; width: 124px; text: "Keep draft & return"; }
+            StudioButton { x: 937px; y: 708px; width: 87px; text: "Save config"; }
         }
     }
 }

@@ -12,7 +12,7 @@ export component StretchTableHeader inherits Rectangle {
     in property <length> w2: 100px;
     in property <length> w3: 100px;
     in property <length> fixed-width: 0px;
-    height: 32px;
+    height: 44px;
     background: Theme.table-header-bg;
     HorizontalLayout {
         x: 0px;
@@ -25,7 +25,7 @@ export component StretchTableHeader inherits Rectangle {
             font-weight: 800;
             horizontal-alignment: center;
             vertical-alignment: center;
-            height: 32px;
+            height: 44px;
             width: idx == root.labels.length - 1 ? root.width - root.fixed-width : idx == 0 ? root.w0 : idx == 1 ? root.w1 : idx == 2 ? root.w2 : root.w3;
         }
     }

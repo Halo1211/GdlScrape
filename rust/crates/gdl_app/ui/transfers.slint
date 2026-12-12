@@ -19,7 +19,9 @@ export component TransfersPage inherits VerticalBox {
     padding-right: 4px;
     padding-top: 8px;
     padding-bottom: 4px;
-    spacing: 6px;
+    // Qt: 11px from the toolbar row bottom to the table's top
+    // border (layout spacing plus the table frame).
+    spacing: 11px;
     HorizontalBox {
         spacing: 6px;
         padding: 0px;
@@ -57,7 +59,7 @@ export component TransfersPage inherits VerticalBox {
         VerticalLayout {
             spacing: 0px;
             Rectangle {
-                height: 32px;
+                height: 44px;
                 background: #00000000;
                 // The QHeaderView section background spans only the fixed
                 // column widths (38+100+125+250+95+92+105 = 805px); the rest
@@ -65,11 +67,12 @@ export component TransfersPage inherits VerticalBox {
                 Rectangle {
                     x: 0px;
                     width: 805px;
-                    height: 32px;
+                    height: 44px;
                     background: Theme.table-header-bg;
                 }
                 HorizontalLayout {
                     spacing: 0px;
+                    height: 44px;
                     Text { text: "#"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 38px; horizontal-alignment: center; vertical-alignment: center; }
                     Text { text: root.indonesian ? "Layanan" : "Service"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 100px; horizontal-alignment: center; vertical-alignment: center; }
                     Text { text: "ID"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 125px; horizontal-alignment: center; vertical-alignment: center; }

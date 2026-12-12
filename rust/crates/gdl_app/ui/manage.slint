@@ -11,21 +11,26 @@ component GroupBox inherits Rectangle {
     border-width: 1px;
     border-radius: Theme.radius-groupbox;
     VerticalBox {
-        padding-left: 10px;
-        padding-right: 10px;
-        padding-top: 12px;
-        padding-bottom: 10px;
+        // Qt QGroupBox: QSS padding 12px + the grid layout's default
+        // 9px margins + border put the first button row 27px below the
+        // top border (screen 08: border y380, buttons y407) and the
+        // last row 27px above the bottom border.
+        padding-left: 26px;
+        padding-right: 26px;
+        padding-top: 26px;
+        padding-bottom: 26px;
         spacing: 6px;
         @children
     }
     Rectangle {
-        x: 12px;
-        y: -8px;
-        width: group-title.width + 8px;
+        // QSS ::title { left: 16px; padding: 0 8px; } on the margin box.
+        x: 17px;
+        y: -14px;
+        width: group-title.width + 16px;
         height: 17px;
         background: Theme.dialog-bg;
         group-title := Text {
-            x: 4px;
+            x: 8px;
             text: root.title;
             color: Theme.foreground;
             font-size: Theme.font-size-base;
@@ -58,7 +63,11 @@ component ManageTableHeader inherits Rectangle {
             font-size: 10px;
             font-weight: 800;
             horizontal-alignment: center;
-            vertical-alignment: center;
+            // Qt header sections top-align their labels with a small
+            // top padding (glyphs ~5px below the section top), not
+            // centred in the 32px row.
+            y: 2px;
+            vertical-alignment: top;
             height: 32px;
             // Last column takes the remaining table width (stretch
             // section); an explicit width would defeat layout stretch.
@@ -285,9 +294,19 @@ export component ManageDialog inherits Rectangle {
         y: (root.height - self.height) / 2;
         background: Theme.dialog-bg;
         VerticalLayout {
-            padding: 11px;
+            // Qt dialog layout margins: 17px to the intro label and
+            // the Close button (x17 / right edge 962 at 980px wide);
+            // the tab container below compensates with 0px so the
+            // pane stays at x16..963 as before.
+            padding-left: 16px;
+            padding-right: 16px;
+            // Qt's label glyphs sit ~2px below the widget top, Slint's
+            // ~5px; the extra top padding plus tighter dialog spacing
+            // puts the intro glyphs on the Qt baseline without moving
+            // the tab bar (the two 4px spacings compensate).
+            padding-top: 15px;
             padding-bottom: 16px;
-            spacing: 6px;
+            spacing: 4px;
             SubtleText {
                 text: root.indonesian ? "Kelola file dan backup, tautan tersimpan, jadwal, URL clipboard dan akun. Pengaturan unduhan tersimpan ada di Config; filter job saat ini ada di Alat Antrean." : "Manage files and backups, saved links, schedules, clipboard URLs and accounts. Saved download settings are in Config; current job filters are in Queue tools.";
             }
@@ -298,8 +317,8 @@ export component ManageDialog inherits Rectangle {
             VerticalLayout {
                 vertical-stretch: 1;
                 spacing: 0px;
-                padding-left: 5px;
-                padding-right: 5px;
+                padding-left: 0px;
+                padding-right: 0px;
                 HorizontalBox {
                     spacing: 2px;
                     padding: 0px;
@@ -332,16 +351,41 @@ export component ManageDialog inherits Rectangle {
                     VerticalLayout {
                         padding-left: 13px;
                         padding-right: 13px;
-                        padding-bottom: 11px;
+                        // Qt scroll viewport ends 15px above the pane
+                        // bottom border (content clipped at y623,
+                        // border y638 on screen 08).
+                        padding-bottom: 14px;
                         padding-top: 13px;
                         spacing: 6px;
 
-                        if root.active-tab == 0 : ScrollView {
+                        if root.active-tab == 0 : Rectangle {
+                            vertical-stretch: 1;
+                            app-scroll := ScrollView {
+                                width: parent.width;
+                                height: parent.height;
                             VerticalLayout {
-                                padding-top: 11px;
-                                padding-left: 9px;
-                                padding-right: 9px;
-                                spacing: 6px;
+                                // Qt scroll body: page margins 9px + body
+                                // layout margins 9px put the labels at
+                                // x46 (pane border x16); the visible
+                                // scrollbar column plus margins leave the
+                                // group boxes ending at x926.
+                                // Qt scroll body top margin (9px page
+                                // + 9px body) plus the pane padding.
+                                padding-top: 13px;
+                                padding-left: 16px;
+                                // The extra 10px narrows the wrap width
+                                // so the long FFmpeg path wraps after
+                                // "ffmpeg-8.1.1-" exactly like Qt (the
+                                // Rust font metrics are a few px
+                                // narrower and would keep it on one
+                                // line); the group boxes below keep
+                                // their Qt width via an explicit width.
+                                padding-right: 33px;
+                                // Qt: 16px label height + 9px layout
+                                // spacing = 25px widget pitch.  Slint
+                                // single-line text runs a little
+                                // shorter, so the spacing grows by 1px.
+                                spacing: 10px;
                                 Text {
                                     text: root.indonesian ? "Aplikasi dan file" : "Application and files";
                                     color: Theme.label-fg;
@@ -360,11 +404,22 @@ export component ManageDialog inherits Rectangle {
                                     font-size: Theme.font-size-base;
                                     wrap: word-wrap;
                                 }
-                                Text {
-                                    text: root.app-locations-text;
-                                    color: Theme.label-fg;
-                                    font-size: Theme.font-size-base;
-                                    wrap: word-wrap;
+                                // Fixed 870px wrap width so the long
+                                // FFmpeg path breaks onto a second line
+                                // like the Qt label does at this window
+                                // width (Qt breaks after "ffmpeg-8.1.1-";
+                                // Slint's narrower metrics would
+                                // otherwise keep the whole path on one
+                                // line and shift everything below up).
+                                Rectangle {
+                                    height: locations.preferred-height;
+                                    locations := Text {
+                                        width: 870px;
+                                        text: root.app-locations-text;
+                                        color: Theme.label-fg;
+                                        font-size: Theme.font-size-base;
+                                        wrap: word-wrap;
+                                    }
                                 }
                                 Text {
                                     text: root.indonesian ? "Pengaturan situs/job dapat memilih folder unduhan berbeda. FFmpeg juga bisa memakai lokasi khusus dari config. Versi modul dalam aplikasi dapat berbeda dari program unduhan khusus; Periksa versi downloader memeriksa program yang aktif." : "Website/job settings can choose a different download folder. FFmpeg may also use a custom location from config. The included module version can differ from a custom download command; Check downloader version verifies the active command.";
@@ -372,48 +427,94 @@ export component ManageDialog inherits Rectangle {
                                     font-size: Theme.font-size-base;
                                     wrap: word-wrap;
                                 }
-                                GroupBox {
-                                    title: root.indonesian ? "Buka file Anda" : "Open your files";
-                                    GridLayout {
-                                        spacing: 6px;
-                                        Row {
-                                            GdlButton { text: root.indonesian ? "Buka folder unduhan" : "Open downloads"; height: 36px; clicked => { root.ui-action("open-output"); } }
-                                            GdlButton { text: root.indonesian ? "Buka folder config" : "Open config folder"; height: 36px; clicked => { root.ui-action("manage-open-config-folder"); } }
-                                        }
-                                        Row {
-                                            GdlButton { text: root.indonesian ? "Buka data aplikasi" : "Open application data"; height: 36px; clicked => { root.ui-action("open-app-data"); } }
+                                // QGroupBox margin-top (14px in QSS) on
+                                // top of the layout spacing.
+                                Rectangle { height: 2px; }
+                                HorizontalLayout {
+                                    padding: 0px;
+                                    GroupBox {
+                                        width: 881px;
+                                        title: root.indonesian ? "Buka file Anda" : "Open your files";
+                                        // HorizontalBox rows (not a
+                                        // GridLayout) so both columns
+                                        // share the width equally like
+                                        // the Qt button grid; Slint's
+                                        // GridLayout would size the
+                                        // columns from the button texts.
+                                        VerticalBox {
+                                            padding: 0px;
+                                            spacing: 9px;
+                                            HorizontalBox {
+                                                padding: 0px;
+                                                spacing: 9px;
+                                                GdlButton { text: root.indonesian ? "Buka folder unduhan" : "Open downloads"; height: 36px; width: (parent.width - 8px) / 2; clicked => { root.ui-action("open-output"); } }
+                                                GdlButton { text: root.indonesian ? "Buka folder config" : "Open config folder"; height: 36px; width: (parent.width - 8px) / 2; clicked => { root.ui-action("manage-open-config-folder"); } }
+                                            }
+                                            HorizontalBox {
+                                                padding: 0px;
+                                                spacing: 9px;
+                                                GdlButton { text: root.indonesian ? "Buka data aplikasi" : "Open application data"; height: 36px; width: (parent.width - 8px) / 2; clicked => { root.ui-action("open-app-data"); } }
+                                                Rectangle { horizontal-stretch: 1; }
+                                            }
                                         }
                                     }
+                                    Rectangle { horizontal-stretch: 1; }
                                 }
-                                GroupBox {
-                                    title: root.indonesian ? "Backup dan config tersimpan" : "Backups and saved config";
-                                    GridLayout {
-                                        spacing: 6px;
-                                        Row {
-                                            GdlButton { text: root.indonesian ? "Cadangkan config aktif" : "Back up active config"; height: 36px; clicked => { root.ui-action("backup-config"); } }
-                                            GdlButton { text: root.indonesian ? "Cadangkan data aplikasi" : "Back up application data"; height: 36px; clicked => { root.ui-action("backup-app-data"); } }
-                                        }
-                                        Row {
-                                            GdlButton { text: root.indonesian ? "Buka Config Maker" : "Open Config Maker"; height: 36px; clicked => { root.ui-action("config"); } }
+                                Rectangle { height: 2px; }
+                                HorizontalLayout {
+                                    padding: 0px;
+                                    GroupBox {
+                                        width: 881px;
+                                        title: root.indonesian ? "Backup dan config tersimpan" : "Backups and saved config";
+                                        VerticalBox {
+                                            padding: 0px;
+                                            spacing: 9px;
+                                            HorizontalBox {
+                                                padding: 0px;
+                                                spacing: 9px;
+                                                GdlButton { text: root.indonesian ? "Cadangkan config aktif" : "Back up active config"; height: 36px; width: (parent.width - 8px) / 2; clicked => { root.ui-action("backup-config"); } }
+                                                GdlButton { text: root.indonesian ? "Cadangkan data aplikasi" : "Back up application data"; height: 36px; width: (parent.width - 8px) / 2; clicked => { root.ui-action("backup-app-data"); } }
+                                            }
+                                            HorizontalBox {
+                                                padding: 0px;
+                                                spacing: 9px;
+                                                GdlButton { text: root.indonesian ? "Buka Config Maker" : "Open Config Maker"; height: 36px; width: (parent.width - 8px) / 2; clicked => { root.ui-action("config"); } }
+                                                Rectangle { horizontal-stretch: 1; }
+                                            }
                                         }
                                     }
+                                    Rectangle { horizontal-stretch: 1; }
                                 }
-                                GroupBox {
-                                    title: root.indonesian ? "Pemeriksaan dan pembaruan" : "Troubleshooting and updates";
-                                    GridLayout {
-                                        spacing: 6px;
-                                        Row {
-                                            GdlButton { text: root.indonesian ? "Periksa config dan folder" : "Check config and folders"; height: 36px; clicked => { root.ui-action("health"); } }
-                                            GdlButton { text: root.indonesian ? "Periksa versi downloader" : "Check downloader version"; height: 36px; clicked => { root.ui-action("version"); } }
-                                        }
-                                        Row {
-                                            GdlButton { text: root.indonesian ? "Ekspor laporan diagnosis" : "Export diagnostic report"; height: 36px; clicked => { root.ui-action("audit-html"); } }
-                                            GdlButton { text: root.indonesian ? "Buka halaman rilis" : "Open release page"; height: 36px; clicked => { root.ui-action("manage-open-releases"); } }
-                                        }
-                                        Row {
-                                            GdlButton { text: root.indonesian ? "Segarkan ringkasan" : "Refresh this summary"; height: 36px; clicked => { root.ui-action("manage-app-refresh"); } }
+                                Rectangle { height: 2px; }
+                                HorizontalLayout {
+                                    padding: 0px;
+                                    GroupBox {
+                                        width: 881px;
+                                        title: root.indonesian ? "Pemeriksaan dan pembaruan" : "Troubleshooting and updates";
+                                        VerticalBox {
+                                            padding: 0px;
+                                            spacing: 9px;
+                                            HorizontalBox {
+                                                padding: 0px;
+                                                spacing: 9px;
+                                                GdlButton { text: root.indonesian ? "Periksa config dan folder" : "Check config and folders"; height: 36px; width: (parent.width - 8px) / 2; clicked => { root.ui-action("health"); } }
+                                                GdlButton { text: root.indonesian ? "Periksa versi downloader" : "Check downloader version"; height: 36px; width: (parent.width - 8px) / 2; clicked => { root.ui-action("version"); } }
+                                            }
+                                            HorizontalBox {
+                                                padding: 0px;
+                                                spacing: 9px;
+                                                GdlButton { text: root.indonesian ? "Ekspor laporan diagnosis" : "Export diagnostic report"; height: 36px; width: (parent.width - 8px) / 2; clicked => { root.ui-action("audit-html"); } }
+                                                GdlButton { text: root.indonesian ? "Buka halaman rilis" : "Open release page"; height: 36px; width: (parent.width - 8px) / 2; clicked => { root.ui-action("manage-open-releases"); } }
+                                            }
+                                            HorizontalBox {
+                                                padding: 0px;
+                                                spacing: 9px;
+                                                GdlButton { text: root.indonesian ? "Segarkan ringkasan" : "Refresh this summary"; height: 36px; width: (parent.width - 8px) / 2; clicked => { root.ui-action("manage-app-refresh"); } }
+                                                Rectangle { horizontal-stretch: 1; }
+                                            }
                                         }
                                     }
+                                    Rectangle { horizontal-stretch: 1; }
                                 }
                                 Text {
                                     text: root.indonesian ? "Data aplikasi berisi library, jadwal, pengaturan dan sesi akun. Backup dapat berisi data login: simpan secara pribadi. Memperbarui EXE tidak memindahkan folder data ini." : "Application data contains the library, schedules, settings and account sessions. A backup may contain login data: keep it private. Updating the EXE does not move this data folder.";
@@ -422,6 +523,34 @@ export component ManageDialog inherits Rectangle {
                                     wrap: word-wrap;
                                 }
                                 Rectangle { vertical-stretch: 1; }
+                            }
+                            }
+                            // Qt QScrollArea bar (track #080c13, handle
+                            // #2c3c51, 8px wide ending 2px from the
+                            // viewport right edge): Slint's own
+                            // ScrollView scrollbar is a 2px sliver, so
+                            // draw the Qt bar on top, driven by the
+                            // same scroll offset.  Track clicks jump.
+                            if app-scroll.content-height > app-scroll.visible-height : Rectangle {
+                                x: parent.width - 10px;
+                                y: 2px;
+                                width: Theme.scrollbar-width;
+                                height: parent.height - 4px;
+                                background: Theme.scrollbar-track-bg;
+                                Rectangle {
+                                    width: parent.width;
+                                    height: Math.max(18px, parent.height * app-scroll.visible-height / app-scroll.content-height);
+                                    y: -app-scroll.content-y / Math.max(1px, app-scroll.content-height - app-scroll.visible-height) * (parent.height - self.height);
+                                    background: Theme.scrollbar-handle-bg;
+                                }
+                                TouchArea {
+                                    width: parent.width + 6px;
+                                    x: -3px;
+                                    clicked => {
+                                        let ratio = Math.min(1.0, Math.max(0.0, self.mouse-y / Math.max(1px, parent.height)));
+                                        app-scroll.content-y = -ratio * Math.max(0px, app-scroll.content-height - app-scroll.visible-height);
+                                    }
+                                }
                             }
                         }
 
@@ -475,8 +604,12 @@ export component ManageDialog inherits Rectangle {
 
                         if root.active-tab == 2 : VerticalLayout {
                             spacing: 6px;
+                            // Qt scheduler page: the table sits 12px
+                            // below the pane top padding (frame +
+                            // layout margin in the page widget).
+                            Rectangle { height: 12px; }
                             Rectangle {
-                                height: 155px;
+                                height: 143px;
                                 background: Theme.table-bg;
                                 border-color: Theme.table-border;
                                 border-width: 1px;
@@ -539,7 +672,7 @@ export component ManageDialog inherits Rectangle {
                                     spacing: 8px;
                                     padding: 0px;
                                     FieldLabel { text: "Queue snapshot"; width: 94px; vertical-alignment: center; }
-                                    GdlTextArea { horizontal-stretch: 1; height: 130px; text <=> root.schedule-command; placeholder-text: "One URL or gallery-dl command per line"; edited(_) => { root.schedule-field-changed(); } }
+                                    GdlTextArea { horizontal-stretch: 1; height: 160px; text <=> root.schedule-command; placeholder-text: "One URL or gallery-dl command per line"; edited(_) => { root.schedule-field-changed(); } }
                                 }
                             }
                             HorizontalBox {
@@ -591,12 +724,15 @@ export component ManageDialog inherits Rectangle {
                                 // the Qt scroll area leaves inside its width.
                                 padding-right: 8px;
                                 spacing: 6px;
-                                // Fixed three-line slot: Qt wraps this label
-                                // over three lines at the capture width; the
-                                // slot keeps the table offset identical even
-                                // where Slint's narrower metrics fit two.
+                                // Fixed three-line slot: Qt wraps this
+                                // (rich-text, with bold lead-ins) label
+                                // over three lines at the capture
+                                // width; the 66px slot puts the table
+                                // top on the Qt baseline (y154) even
+                                // where Slint's narrower metrics fit
+                                // two lines.
                                 Rectangle {
-                                    height: 51px;
+                                    height: 66px;
                                     Text {
                                         width: parent.width;
                                         text: "Account profiles keep login settings reusable and scoped to one gallery-dl site. Secret simply means a password, API key, or token. Those values are stored by System keyring (Windows Credential Manager); the library database stores only a random reference. A temporary protected config is created only while a download runs. OAuth sessions use a separate private cache per profile.";
@@ -606,7 +742,7 @@ export component ManageDialog inherits Rectangle {
                                     }
                                 }
                                 Rectangle {
-                                    height: 192px;
+                                    height: 176px;
                                     background: Theme.table-bg;
                                     border-color: Theme.table-border;
                                     border-width: 1px;
@@ -634,6 +770,10 @@ export component ManageDialog inherits Rectangle {
                                     }
                                 }
                                 GridLayout {
+                                    // +5px top inset: Qt's form-grid top
+                                    // margin puts the first field row
+                                    // 12px below the table border.
+                                    padding-top: 5px;
                                     spacing: 9px;
                                     Row {
                                         FieldLabel { text: "Profile name"; width: 75px; vertical-alignment: center; }
@@ -660,7 +800,7 @@ export component ManageDialog inherits Rectangle {
                                     // height (Qt sizes it to the tallest
                                     // method page), which pushes the private
                                     // cache row below the fold (screen 12).
-                                    padding-top: 11px;
+                                    padding-top: 16px;
                                     padding-bottom: 49px;
                                     spacing: 9px;
                                     Row {
@@ -674,6 +814,9 @@ export component ManageDialog inherits Rectangle {
                                     Row {
                                         FieldLabel { text: "Limit to domain"; vertical-alignment: center; }
                                         GdlLineEdit { height: 34px; text <=> root.account-browser-domain; placeholder-text: "Optional domain, e.g. .twitter.com"; edited(_) => { root.account-field-changed(); } }
+                                    }
+                                    Row {
+                                        Rectangle { height: 7px; }
                                     }
                                     Row {
                                         Text {
@@ -850,6 +993,9 @@ export component ManageDialog inherits Rectangle {
                     }
                 }
             }
+            // Qt root-layout spacing (6px) minus the tighter dialog
+            // spacing above: puts the pane bottom border on y638.
+            Rectangle { height: 2px; }
             HorizontalLayout {
                 spacing: 6px;
                 Rectangle { horizontal-stretch: 1; }

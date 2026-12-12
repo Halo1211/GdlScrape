@@ -11,17 +11,20 @@ export component SectionLabel inherits Text {
     color: Theme.section-fg;
     font-size: Theme.font-size-section;
     font-weight: 900;
+    font-family: Theme.font-body-family;
 }
 
 export component FieldLabel inherits Text {
     color: Theme.field-label-fg;
     font-size: Theme.font-size-base;
     font-weight: 600;
+    font-family: Theme.font-body-family;
 }
 
 export component SubtleText inherits Text {
     color: Theme.subtle-fg;
     font-size: Theme.font-size-base;
+    font-family: Theme.font-body-family;
     wrap: word-wrap;
 }
 
@@ -434,7 +437,7 @@ export component CheckControl inherits Rectangle {
     in property <string> text;
     in property <bool> is-enabled: true;
     callback toggled(bool);
-    min-height: 20px;
+    min-height: 18px;
     HorizontalLayout {
         spacing: 8px;
         Rectangle {
@@ -455,6 +458,7 @@ export component CheckControl inherits Rectangle {
         Text {
             text: root.text;
             color: root.is-enabled ? Theme.checkbox-fg : Theme.disabled-fg;
+            font-family: Theme.font-body-family;
             vertical-alignment: center;
         }
     }
@@ -622,18 +626,21 @@ export component MonoEditor inherits Rectangle {
     in property <string> placeholder-text: "";
     in property <bool> read-only: false;
     in property <bool> auto-scroll: false;
+    in property <color> text-color: Theme.editor-fg;
+    in property <color> background-color: Theme.editor-bg;
+    in property <length> text-inset-y: 8px;
     callback edited(string);
-    background: Theme.editor-bg;
+    background: root.background-color;
     border-width: 1px;
     border-color: ti.has-focus ? Theme.focus-border : Theme.editor-border;
     border-radius: Theme.radius-editor;
     clip: true;
     forward-focus: ti;
     flick := Flickable {
-        x: 8px;
-        y: 8px;
-        width: parent.width - 16px;
-        height: parent.height - 16px;
+        x: 6px;
+        y: root.text-inset-y;
+        width: parent.width - 12px;
+        height: parent.height - (root.text-inset-y * 2);
         content-width: self.width;
         content-height: max(self.height, ti.preferred-height);
         mouse-drag-pan-enabled: false;
@@ -644,7 +651,7 @@ export component MonoEditor inherits Rectangle {
             text <=> root.text;
             single-line: false;
             wrap: TextWrap.word-wrap;
-            color: Theme.editor-fg;
+            color: root.text-color;
             selection-background-color: Theme.input-selection-bg;
             selection-foreground-color: Theme.highlighted-text;
             font-family: Theme.font-mono-family;
@@ -668,9 +675,9 @@ export component MonoEditor inherits Rectangle {
         }
     }
     if root.placeholder-text != "" && root.text == "" : Text {
-        x: 8px;
-        y: 8px;
-        width: parent.width - 16px;
+        x: 6px;
+        y: root.text-inset-y;
+        width: parent.width - 12px;
         text: root.placeholder-text;
         color: Theme.editor-placeholder-fg;
         font-family: Theme.font-mono-family;
@@ -679,7 +686,7 @@ export component MonoEditor inherits Rectangle {
     }
     if flick.content-height > flick.height : Rectangle {
         x: parent.width - 12px;
-        y: 8px;
+        y: root.text-inset-y;
         width: 5px;
         height: parent.height - 16px;
         border-radius: 2.5px;

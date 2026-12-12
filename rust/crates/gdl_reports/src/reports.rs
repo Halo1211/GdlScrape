@@ -1813,19 +1813,63 @@ pub fn run_preflight_audit(
     confirm(&preflight_confirmation_text(&issues))
 }
 
-/// Text of the dependency helper dialog.
+/// Official gallery-dl references block of the dependency helper
+/// (`_official_gallery_dl_reference_text`, English source-run wording).
+const OFFICIAL_REFERENCE_TEXT: &str = "Official references included in this helper:
+- Official dependencies: https://github.com/mikf/gallery-dl#dependencies
+- Configuration documentation: https://gdl-org.github.io/docs/configuration.html
+- Default gallery-dl.conf example: https://github.com/mikf/gallery-dl/blob/master/docs/gallery-dl.conf
+
+Official-content summary:
+- gallery-dl uses a JSON-based configuration file.
+- extractor.base-directory is the base folder for downloads. Official default: ./gallery-dl/.
+- extractor.cookies may be a cookies.txt path, a cookie name-value object, or a browser-profile list such as [\"firefox\"].
+- extractor.archive stores downloaded file IDs. The archive is an SQLite database and helps skip already-downloaded items.
+- Windows config lookup includes %APPDATA%\\gallery-dl\\config.json, %USERPROFILE%\\gallery-dl\\config.json, and %USERPROFILE%\\gallery-dl.conf.
+- Linux/macOS lookup includes /etc/gallery-dl.conf, $XDG_CONFIG_HOME/gallery-dl/config.json, ~/.config/gallery-dl/config.json, and ~/.gallery-dl.conf.";
+
+/// Text of the dependency helper dialog (`_patched_show_dependency_helper`,
+/// English, non-frozen wording like the other source-run texts).
 pub fn dependency_helper_text(deps: &BTreeMap<String, bool>) -> String {
-    let mut lines: Vec<String> = vec!["Dependency status:".to_owned()];
+    let mut lines: Vec<String> = vec![
+        "Dependency Helper - gallery-dl + GUI".to_owned(),
+        "=".repeat(62),
+        OFFICIAL_REFERENCE_TEXT.to_owned(),
+        String::new(),
+        "Detected status:".to_owned(),
+    ];
     for (name, ok) in deps {
-        lines.push(format!("- {}: {name}", if *ok { "OK" } else { "MISSING" }));
+        lines.push(format!("- {name}: {}", if *ok { "OK" } else { "MISSING" }));
+    }
+    lines.push(String::new());
+    lines.push("Application maintenance:".to_owned());
+    if cfg!(windows) {
+        lines.extend([
+            "py -m pip install --upgrade pip setuptools wheel".to_owned(),
+            "py -m pip install -U gallery-dl PySide6 openpyxl pillow keyring".to_owned(),
+            "py -m pip install -U yt-dlp PySocks brotli zstandard PyYAML toml truststore jinja2".to_owned(),
+        ]);
+    } else {
+        lines.extend([
+            "python3 -m pip install --upgrade pip setuptools wheel".to_owned(),
+            "python3 -m pip install -U gallery-dl PySide6 openpyxl pillow keyring".to_owned(),
+            "python3 -m pip install -U yt-dlp PySocks brotli zstandard PyYAML toml truststore jinja2".to_owned(),
+        ]);
     }
     lines.extend([
         String::new(),
-        "Recommended install commands:".to_owned(),
-        "pip install PySide6 gallery-dl".to_owned(),
-        "pip install openpyxl Pillow".to_owned(),
+        "External tools:".to_owned(),
+        "- Install FFmpeg if you need Pixiv Ugoira/media conversion.".to_owned(),
+        "- Install mkvmerge for accurate Ugoira timecodes.".to_owned(),
+        "- Install 7-Zip if you use 7z/xz archive output in the Feature Hub.".to_owned(),
         String::new(),
-        "Note: 7z/7za/7zz is needed only for 7z/tar style external compression paths. ZIP works with Python's standard library.".to_owned(),
+        "Notes:".to_owned(),
+        "- This GUI still runs gallery-dl through subprocess; dependencies only affect gallery-dl capabilities.".to_owned(),
+        "- openpyxl is only needed for XLSX import/export. Pillow is only needed for PNG\u{2192}WebP post-processing.".to_owned(),
+        String::new(),
+        "Active config checks:".to_owned(),
+        "Choose a config in Config Maker, then use Preview \u{2192} Config helper.".to_owned(),
+        "Link Builder helps with usernames, IDs and batches. Prepare safe test checks access before downloading media.".to_owned(),
     ]);
     lines.join("\n")
 }
@@ -2979,9 +3023,12 @@ mod tests {
         deps.insert("gallery-dl".to_owned(), true);
         deps.insert("openpyxl".to_owned(), false);
         let text = dependency_helper_text(&deps);
-        assert!(text.starts_with("Dependency status:\n- OK: gallery-dl\n- MISSING: openpyxl\n"));
-        assert!(text.contains("pip install PySide6 gallery-dl\npip install openpyxl Pillow"));
-        assert!(text.ends_with("ZIP works with Python's standard library."));
+        assert!(text.starts_with("Dependency Helper - gallery-dl + GUI\n"));
+        assert!(text.contains("Official references included in this helper:"));
+        assert!(text.contains("Detected status:\n- gallery-dl: OK\n- openpyxl: MISSING\n"));
+        assert!(text.contains("Application maintenance:"));
+        assert!(text.contains("pip install -U gallery-dl PySide6 openpyxl pillow keyring"));
+        assert!(text.ends_with("Prepare safe test checks access before downloading media."));
     }
 
     #[test]
