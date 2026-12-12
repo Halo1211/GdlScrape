@@ -271,23 +271,23 @@ component FlowNode inherits Rectangle {
 export component ComposerFlowchart inherits Rectangle {
     in property <bool> indonesian: false;
     in property <bool> compact: false;
-    height: 310px;
+    height: root.compact ? 310px : 314px;
     background: #00000000;
     // Arrows (lines + triangular heads), one Path per connection.
     Path {
-        x: 0px; y: root.compact ? 2px : 0px; width: root.compact ? 860px : 940px; height: 310px;
+        x: 0px; y: root.compact ? 2px : 0px; width: root.compact ? 860px : 940px; height: root.compact ? 310px : 314px;
         stroke: Theme.dark ? #35c8d0 : #087f7b; stroke-width: 2px;
-        commands: root.compact ? "M 210 53 L 218 53 M 218 48 L 228 53 L 218 58 Z M 421 53 L 429 53 M 429 48 L 439 53 L 429 58 Z M 421 53 L 437 200 M 426 197 L 437 206 L 438 196 Z M 537 87 L 537 112 M 532 112 L 537 122 L 542 112 Z M 537 206 L 537 187 M 532 187 L 537 177 L 542 187 Z M 633 138 L 641 138 M 641 133 L 651 138 L 641 143 Z M 748 182 L 748 207 M 743 207 L 748 216 L 753 207 Z" : "M 226 44 L 234 44 M 234 39 L 244 44 L 234 49 Z M 460 44 L 468 44 M 468 39 L 478 44 L 468 49 Z M 460 44 L 480 200 M 469 197 L 480 206 L 481 196 Z M 583 78 L 583 103 M 578 103 L 583 113 L 588 103 Z M 583 206 L 583 187 M 578 187 L 583 177 L 588 187 Z M 686 138 L 694 138 M 694 133 L 704 138 L 694 143 Z M 817 172 L 817 197 M 812 197 L 817 206 L 822 197 Z";
+        commands: root.compact ? "M 210 53 L 218 53 M 218 48 L 228 53 L 218 58 Z M 421 53 L 429 53 M 429 48 L 439 53 L 429 58 Z M 421 53 L 437 200 M 426 197 L 437 206 L 438 196 Z M 537 87 L 537 112 M 532 112 L 537 122 L 542 112 Z M 537 206 L 537 187 M 532 187 L 537 177 L 542 187 Z M 633 138 L 641 138 M 641 133 L 651 138 L 641 143 Z M 748 182 L 748 207 M 743 207 L 748 216 L 753 207 Z" : "M 218 44 L 246 44 M 236 39 L 246 44 L 236 49 Z M 452 44 L 480 44 M 470 39 L 480 44 L 470 49 Z M 452 78 L 480 206 M 475 196 L 480 206 L 485 196 Z M 583 78 L 583 104 M 578 94 L 583 104 L 588 94 Z M 583 206 L 583 172 M 578 182 L 583 172 L 588 182 Z M 686 138 L 714 138 M 704 133 L 714 138 L 704 143 Z M 817 172 L 817 206 M 812 196 L 817 206 L 822 196 Z";
     }
-    FlowNode { compact: root.compact; x: 12px; y: root.compact ? 21px : 10px; width: root.compact ? 195px : 206px; height: 68px; step: "1"; title: root.indonesian ? "Masukkan URL" : "Add URLs"; detail: root.indonesian ? "Satu URL per baris." : "One URL per line."; }
-    FlowNode { compact: root.compact; x: root.compact ? 223px : 246px; y: root.compact ? 21px : 10px; width: root.compact ? 195px : 206px; height: 68px; step: "2"; title: root.indonesian ? "Pilih scope" : "Choose scope"; detail: root.indonesian ? "Sekali pakai atau default." : "One job or saved defaults."; }
-    FlowNode { compact: root.compact; x: root.compact ? 434px : 480px; y: root.compact ? 21px : 10px; width: root.compact ? 195px : 206px; height: 68px; branch: true; step: "A"; title: root.indonesian ? "Override job" : "Job override"; detail: root.indonesian ? "Nilai masuk ke command." : "Values go into the command."; }
-    FlowNode { compact: root.compact; x: root.compact ? 434px : 480px; y: root.compact ? 208px : 206px; width: root.compact ? 195px : 206px; height: 68px; branch: true; step: "B"; title: root.indonesian ? "Default tersimpan" : "Saved defaults"; detail: root.indonesian ? "Simpan config + backup." : "Save config + backup."; }
-    FlowNode { compact: root.compact; x: root.compact ? 434px : 480px; y: root.compact ? 115px : 104px; width: root.compact ? 195px : 206px; height: 68px; step: "3"; title: root.indonesian ? "Periksa Preview" : "Check Preview"; detail: root.indonesian ? "Command dan JSON final." : "Final command and JSON."; }
-    FlowNode { compact: root.compact; x: root.compact ? 645px : 714px; y: root.compact ? 115px : 104px; width: root.compact ? 195px : 206px; height: 68px; step: "4"; title: root.indonesian ? "Tambah antrean" : "Add to queue"; detail: root.indonesian ? "Kirim job ke input utama." : "Send jobs to main input."; }
-    FlowNode { compact: root.compact; x: root.compact ? 645px : 714px; y: root.compact ? 208px : 206px; width: root.compact ? 195px : 206px; height: 68px; step: "5"; title: root.indonesian ? "Mulai download" : "Start download"; detail: root.indonesian ? "Tekan Ctrl+Enter." : "Press Ctrl+Enter."; }
+    FlowNode { compact: root.compact; x: 12px; y: root.compact ? 21px : 21px; width: root.compact ? 195px : 206px; height: 68px; step: "1"; title: root.indonesian ? "Masukkan URL" : "Add URLs"; detail: root.indonesian ? "Satu URL per baris." : "One URL per line."; }
+    FlowNode { compact: root.compact; x: root.compact ? 223px : 246px; y: root.compact ? 21px : 21px; width: root.compact ? 195px : 206px; height: 68px; step: "2"; title: root.indonesian ? "Pilih scope" : "Choose scope"; detail: root.indonesian ? "Sekali pakai atau default." : "One job or saved defaults."; }
+    FlowNode { compact: root.compact; x: root.compact ? 434px : 480px; y: root.compact ? 21px : 21px; width: root.compact ? 195px : 206px; height: 68px; branch: true; step: "A"; title: root.indonesian ? "Override job" : "Job override"; detail: root.indonesian ? "Nilai masuk ke command." : "Values go into the command."; }
+    FlowNode { compact: root.compact; x: root.compact ? 434px : 480px; y: root.compact ? 208px : 209px; width: root.compact ? 195px : 206px; height: 68px; branch: true; step: "B"; title: root.indonesian ? "Default tersimpan" : "Saved defaults"; detail: root.indonesian ? "Simpan config + backup." : "Save config + backup."; }
+    FlowNode { compact: root.compact; x: root.compact ? 434px : 480px; y: root.compact ? 115px : 115px; width: root.compact ? 195px : 206px; height: 68px; step: "3"; title: root.indonesian ? "Periksa Preview" : "Check Preview"; detail: root.indonesian ? "Command dan JSON final." : "Final command and JSON."; }
+    FlowNode { compact: root.compact; x: root.compact ? 645px : 714px; y: root.compact ? 115px : 115px; width: root.compact ? 195px : 206px; height: 68px; step: "4"; title: root.indonesian ? "Tambah antrean" : "Add to queue"; detail: root.indonesian ? "Kirim job ke input utama." : "Send jobs to main input."; }
+    FlowNode { compact: root.compact; x: root.compact ? 645px : 714px; y: root.compact ? 208px : 209px; width: root.compact ? 195px : 206px; height: 68px; step: "5"; title: root.indonesian ? "Mulai download" : "Start download"; detail: root.indonesian ? "Tekan Ctrl+Enter." : "Press Ctrl+Enter."; }
     Text {
-        x: 12px; y: root.compact ? 283px : 280px; width: root.compact ? 830px : 908px; height: 24px;
+        x: 12px; y: root.compact ? 283px : 284px; width: root.compact ? 830px : 908px; height: 24px;
         horizontal-alignment: center;
         color: Theme.dark ? #9aa7ba : #5f6f84;
         font-size: root.compact ? 20px : 10px;
@@ -1165,55 +1165,56 @@ export component ComposerDialog inherits Rectangle {
                                     color: Theme.section-fg;
                                     font-size: 12px;
                                 }
+                                Rectangle { height: 14px; }
                                 SubtleText {
                                     text: root.indonesian ? "Sudah punya tautan? Gunakan Tempel tautan lengkap. Untuk membuatnya, pilih situs dan jenis konten, lalu isi nama pengguna atau ID. Entri Anda tetap tersimpan saat mengganti pilihan." : "Already have a link? Use Paste complete links. To build one, choose a website and content type, then fill in the username or ID. Your entries are kept when switching choices.";
                                 }
                                 VerticalBox {
                                         spacing: 6px;
                                         HorizontalBox {
-                                            spacing: 8px;
-                                            ComboBox {
-                                                horizontal-stretch: 1;
+                                            height: 34px; vertical-stretch: 0; spacing: 8px;
+                                            GdlComboBox {
+                                                horizontal-stretch: 1; height: 34px;
                                                 model: ComposerProps.lb-site-model;
-                                                current-index <=> ComposerProps.lb-site-index;
+                                                current-value: ComposerProps.lb-site-model[ComposerProps.lb-site-index];
                                                 selected(_) => { root.ui-action("composer-lb-site"); }
                                             }
-                                            ComboBox {
-                                                horizontal-stretch: 1;
+                                            GdlComboBox {
+                                                horizontal-stretch: 1; height: 34px;
                                                 model: ComposerProps.lb-mode-model;
-                                                current-index <=> ComposerProps.lb-mode-index;
+                                                current-value: ComposerProps.lb-mode-model[ComposerProps.lb-mode-index];
                                                 selected(_) => { root.ui-action("composer-lb-mode"); }
                                             }
                                         }
                                         HorizontalBox {
-                                            spacing: 8px;
+                                            height: 56px; vertical-stretch: 0; spacing: 8px;
                                             VerticalBox {
-                                                horizontal-stretch: 1; spacing: 2px;
+                                                horizontal-stretch: 1; spacing: 8px;
                                                 Text { text: ComposerProps.lb-field1-label; color: Theme.label-fg; font-size: Theme.font-size-eyebrow; }
-                                                LineEdit {
+                                                GdlLineEdit {
+                                                    height: 34px; is-enabled: !ComposerProps.lb-batch;
                                                     placeholder-text: ComposerProps.lb-field1-placeholder;
                                                     text <=> ComposerProps.lb-field1-text;
-                                                    enabled: !ComposerProps.lb-batch;
                                                     edited(_) => { root.ui-action("composer-lb-changed"); }
                                                 }
                                             }
                                             if ComposerProps.lb-field2-visible : VerticalBox {
                                                 horizontal-stretch: 1; spacing: 2px;
                                                 Text { text: ComposerProps.lb-field2-label; color: Theme.label-fg; font-size: Theme.font-size-eyebrow; }
-                                                LineEdit {
+                                                GdlLineEdit {
+                                                    height: 34px; is-enabled: !ComposerProps.lb-batch;
                                                     placeholder-text: ComposerProps.lb-field2-placeholder;
                                                     text <=> ComposerProps.lb-field2-text;
-                                                    enabled: !ComposerProps.lb-batch;
                                                     edited(_) => { root.ui-action("composer-lb-changed"); }
                                                 }
                                             }
                                             if ComposerProps.lb-field3-visible : VerticalBox {
                                                 horizontal-stretch: 1; spacing: 2px;
                                                 Text { text: ComposerProps.lb-field3-label; color: Theme.label-fg; font-size: Theme.font-size-eyebrow; }
-                                                LineEdit {
+                                                GdlLineEdit {
+                                                    height: 34px; is-enabled: !ComposerProps.lb-batch;
                                                     placeholder-text: ComposerProps.lb-field3-placeholder;
                                                     text <=> ComposerProps.lb-field3-text;
-                                                    enabled: !ComposerProps.lb-batch;
                                                     edited(_) => { root.ui-action("composer-lb-changed"); }
                                                 }
                                             }
@@ -1221,12 +1222,11 @@ export component ComposerDialog inherits Rectangle {
                                         HorizontalBox {
                                             spacing: 6px;
                                             if ComposerProps.lb-mode-index != 0 : GdlButton { text: root.indonesian ? "Isi contoh" : "Fill an example"; kind: "mini"; clicked => { root.ui-action("composer-lb-example"); } }
-                                            GdlButton { width: 136px; text: root.indonesian ? "Tempel tautan lengkap" : "Paste complete links"; kind: "mini"; clicked => { root.ui-action("composer-lb-paste"); } }
-                                            GdlButton { width: 124px; text: root.indonesian ? "Impor TXT…" : "Import links TXT..."; kind: "mini"; clicked => { root.ui-action("composer-lb-import"); } }
-                                            GdlButton { width: 103px; text: root.indonesian ? "Kosongkan" : "Clear this form"; kind: "mini"; clicked => { root.ui-action("composer-lb-clear"); } }
+                                            GdlButton { width: 136px; height: 36px; text: root.indonesian ? "Tempel tautan lengkap" : "Paste complete links"; kind: "mini"; clicked => { root.ui-action("composer-lb-paste"); } }
+                                            GdlButton { width: 124px; height: 36px; text: root.indonesian ? "Impor TXT…" : "Import links TXT..."; kind: "mini"; clicked => { root.ui-action("composer-lb-import"); } }
+                                            GdlButton { width: 103px; height: 36px; text: root.indonesian ? "Kosongkan" : "Clear this form"; kind: "mini"; clicked => { root.ui-action("composer-lb-clear"); } }
                                         }
-                                        CheckControl {
-                                            text: root.indonesian ? "Beberapa target (satu per baris)" : "Several targets (one per line)";
+                                        CheckControl { text: root.indonesian ? "Beberapa target (satu per baris)" : "Several targets (one per line)";
                                             checked <=> ComposerProps.lb-batch;
                                             toggled(value) => { root.ui-action("composer-lb-changed"); }
                                         }
@@ -1237,19 +1237,25 @@ export component ComposerDialog inherits Rectangle {
                                             changed => { root.ui-action("composer-lb-changed"); }
                                         }
                                         SubtleText { text: ComposerProps.lb-help-text; }
+                                        Rectangle { height: 18px; }
                                         SubtleText { text: ComposerProps.lb-note-text; }
+                                        Rectangle { height: 12px; }
                                         EditorBox {
                                             text: ComposerProps.lb-preview-text;
                                             read-only: true;
-                                            box-height: 56px;
+                                            box-height: 70px;
                                         }
                                         HorizontalBox {
                                             spacing: 6px;
-                                            GdlButton { text: root.indonesian ? "Salin tautan" : "Copy links"; kind: "mini"; is-enabled: ComposerProps.lb-can-add; clicked => { root.ui-action("composer-lb-copy"); } }
-                                            GdlButton { text: root.indonesian ? "Ekspor TXT…" : "Export TXT…"; kind: "mini"; is-enabled: ComposerProps.lb-can-add; clicked => { root.ui-action("composer-lb-export"); } }
-                                            GdlButton { text: root.indonesian ? "Simpan tautan ini untuk menyiapkan lainnya" : "Keep these links to prepare more"; kind: "mini"; is-enabled: ComposerProps.lb-can-add; clicked => { root.ui-action("composer-lb-add"); } }
-                                            GdlButton { text: root.indonesian ? "Buka config tersimpan situs ini…" : "Open saved config for this website…"; kind: "mini"; is-enabled: ComposerProps.lb-can-add; clicked => { root.ui-action("composer-lb-configure"); } }
+                                            GdlButton { width: 77px; height: 36px; text: root.indonesian ? "Salin tautan" : "Copy links"; kind: "mini"; is-enabled: ComposerProps.lb-can-add; clicked => { root.ui-action("composer-lb-copy"); } }
+                                            GdlButton { width: 121px; height: 36px; text: "Export links TXT..."; kind: "mini"; is-enabled: ComposerProps.lb-can-add; clicked => { root.ui-action("composer-lb-export"); } }
+                                            GdlButton { width: 207px; height: 36px; text: root.indonesian ? "Simpan tautan ini untuk menyiapkan lainnya" : "Keep these links to prepare more"; kind: "mini"; is-enabled: ComposerProps.lb-can-add; clicked => { root.ui-action("composer-lb-add"); } }
                                         }
+                                }
+                                SubtleText { text: "Ready? Click Add to Queue below to include the current link. To collect several different links first, use Keep these links and change the form. Start Download in the main window when the queue is ready."; }
+                                HorizontalBox {
+                                    spacing: 8px;
+                                    GdlButton { width: 226px; height: 36px; text: "Open saved config for this website..."; kind: "mini"; is-enabled: ComposerProps.lb-can-add; clicked => { root.ui-action("composer-lb-configure"); } }
                                 }
                                 FieldLabel { text: root.indonesian ? "Tautan yang disiapkan" : "Prepared links"; }
                                 EditorBox {
