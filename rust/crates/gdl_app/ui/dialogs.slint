@@ -47,11 +47,24 @@ component HubToolRow inherits HorizontalBox {
     callback activated(string);
     spacing: 8px;
     padding: 0px;
-    GdlButton {
-        text: root.label;
-        min-width: 160px;
-        max-width: 205px;
-        clicked => { root.activated(root.action-id); }
+    // Screen 14/17 measured: the Qt button sits 6px lower and 2px
+    // further right than Slint's at the same panel inset (button top
+    // border y80 vs y74, left border x181 vs x179), while the hint
+    // label already aligns.  Offset only the button inside a 36px
+    // wrapper so the row pitch (40px) is unchanged.
+    Rectangle {
+        // Qt's grid column is 160px wide for every row (buttons
+        // x181..340 on screen 14); a content-sized wrapper let
+        // Slint widen each button to its label (196px for
+        // "Export Current TXT"), pushing the hint right.
+        width: 160px;
+        height: 36px;
+        GdlButton {
+            y: 6px;
+            width: parent.width;
+            text: root.label;
+            clicked => { root.activated(root.action-id); }
+        }
     }
     SubtleText {
         text: root.hint;
@@ -145,19 +158,25 @@ export component FeatureHubDialog inherits Rectangle {
                     border-width: 1px;
                     border-radius: Theme.radius-card;
                     VerticalBox {
-                        // +2px top inset: Qt's nav buttons sit 2px lower
-                        // than Slint's at the same 8px margin (screen 15:
-                        // first button y149 vs y147).
+                        // Qt nav margins are 8px with 5px spacing
+                        // (ui_shell.py nav_l); the note text measured
+                        // 5px lower in Slint at pad-top 10/spacing 7
+                        // (screen 14: first note line y51 vs y46), so
+                        // return to the Qt insets and keep the first
+                        // nav button on y148 with a 1px spacer (the
+                        // buttons are now 36px tall like Qt's: pitch
+                        // 36+5=41 matches the measured 41px pitch).
                         padding-left: 8px;
                         padding-right: 8px;
-                        padding-top: 10px;
+                        padding-top: 8px;
                         padding-bottom: 8px;
-                        spacing: 7px;
+                        spacing: 5px;
                         SectionLabel { text: "Feature Hub"; }
                         SubtleText { text: "Project, archive, compression, system, and interface helpers. Queue and Reports stay in the main Tools tab."; }
+                        Rectangle { height: 1px; }
                         for nav[idx] in ["Profiles", "Archive", "Compress", "System", "Interface"] : GdlButton {
                             text: nav;
-                            height: 34px;
+                            height: 36px;
                             kind: "normal";
                             clicked => { root.feature-page = idx; }
                         }
@@ -181,7 +200,12 @@ export component FeatureHubDialog inherits Rectangle {
                                 show-title: false;
                                 pad-top: 7px;
                                 pad-bottom: 7px;
-                                pad-left: 8px;
+                                // Screen 14 measured: button left border
+                                // x179 vs Qt x181 and hints x348 vs x350
+                                // at the panel's 8px inset, so grow the
+                                // left inset by the same 2px Slint's
+                                // border-box loses elsewhere (HubCard).
+                                pad-left: 10px;
                                 pad-right: 8px;
                                 inner-spacing: 4px;
                                 VerticalBox {
@@ -232,16 +256,17 @@ export component FeatureHubDialog inherits Rectangle {
                                 SubtleText { text: "Optional post-processing. The main download flow still uses gallery-dl through subprocess."; }
                                 Panel {
                                     show-title: false;
-                                    // 12px grid margin + 5px: Slint's
-                                    // checkbox/combo glyphs sit ~5px
-                                    // higher in their rows than Qt's.
-                                    // (13px measured worse on screen 16:
-                                    // 21.26% vs 18.92% — the accumulated
-                                    // row pitch matters more than the
-                                    // first row's offset.)
-                                    pad-top: 17px;
+                                    // Screen 16 measured against Qt:
+                                    // first checkbox text y104 vs y101
+                                    // and labels x191 vs x193, so the
+                                    // panel insets drop 3px at the top
+                                    // and grow 2px at the left.  The
+                                    // combos are 34px tall in Qt
+                                    // (borders y125/y158, y169/y202);
+                                    // at 30px later rows drifted -4px.
+                                    pad-top: 14px;
                                     pad-bottom: 12px;
-                                    pad-left: 12px;
+                                    pad-left: 14px;
                                     pad-right: 12px;
                                     inner-spacing: 10px;
                                     VerticalBox {
@@ -252,13 +277,13 @@ export component FeatureHubDialog inherits Rectangle {
                                             spacing: 10px;
                                             padding: 0px;
                                             FieldLabel { text: "Archive format"; width: 82px; vertical-alignment: center; }
-                                            GdlComboBox { height: 30px; horizontal-stretch: 1; model: Theme.archive-items; current-value: root.archive-value; selected(value) => { root.combo-selected("archive", value); } }
+                                            GdlComboBox { height: 34px; horizontal-stretch: 1; model: Theme.archive-items; current-value: root.archive-value; selected(value) => { root.combo-selected("archive", value); } }
                                         }
                                         HorizontalBox {
                                             spacing: 10px;
                                             padding: 0px;
                                             FieldLabel { text: "Max per part"; width: 82px; vertical-alignment: center; }
-                                            GdlComboBox { height: 30px; horizontal-stretch: 1; model: Theme.part-items; current-value: root.part-value; is-enabled: false; selected(value) => { root.combo-selected("part", value); } }
+                                            GdlComboBox { height: 34px; horizontal-stretch: 1; model: Theme.part-items; current-value: root.part-value; is-enabled: false; selected(value) => { root.combo-selected("part", value); } }
                                         }
                                         CheckControl { text: "Convert PNG to WebP"; checked <=> root.webp-checked; toggled(v) => { root.toggle-changed("webp", v); } }
                                         SubtleText { text: "ZIP works with Python standard library. 7z/tar requires 7z/7za/7zz in PATH. PNG to WebP requires Pillow."; }
@@ -275,7 +300,10 @@ export component FeatureHubDialog inherits Rectangle {
                                 show-title: false;
                                 pad-top: 7px;
                                 pad-bottom: 7px;
-                                pad-left: 8px;
+                                // Same 2px left-inset correction as the
+                                // Profiles panel (screen 17 button left
+                                // border x179 vs Qt x181).
+                                pad-left: 10px;
                                 pad-right: 8px;
                                 inner-spacing: 4px;
                                 VerticalBox {
@@ -296,7 +324,9 @@ export component FeatureHubDialog inherits Rectangle {
                                 show-title: false;
                                 pad-top: 8px;
                                 pad-bottom: 13px;
-                                pad-left: 8px;
+                                // Screen 18 measured: panel text x180
+                                // vs Qt x182 at the 8px inset.
+                                pad-left: 10px;
                                 pad-right: 8px;
                                 inner-spacing: 5px;
                                 Text {
@@ -309,19 +339,35 @@ export component FeatureHubDialog inherits Rectangle {
                             Panel {
                                 show-title: false;
                                 pad-top: 14px;
-                                pad-bottom: 8px;
-                                pad-left: 8px;
+                                // Screen 18 measured: Qt buttons are
+                                // 36px tall (borders y288/y323,
+                                // y330/y365) and equal-width columns
+                                // (245px straight top borders each);
+                                // Slint's GridLayout sized them by
+                                // content (225px vs 272px) at 34px
+                                // tall, so use stretched rows instead.
+                                // The card bottom border sits 4px
+                                // below the last row in Qt (y369).
+                                pad-bottom: 4px;
+                                pad-left: 10px;
                                 pad-right: 8px;
                                 inner-spacing: 6px;
-                                GridLayout {
-                                    spacing: 8px;
-                                    Row {
-                                        GdlButton { text: "Toggle Theme"; height: 34px; clicked => { root.ui-action("toggle-theme-action"); } }
-                                        GdlButton { text: "Toggle Compact Mode"; height: 34px; clicked => { root.ui-action("toggle-compact"); } }
+                                VerticalLayout {
+                                    spacing: 6px;
+                                    // Stretch wrappers (not the buttons
+                                    // themselves, whose preferred widths
+                                    // differ by label) so both columns
+                                    // come out equal like Qt's
+                                    // columnStretch(1, 1) grid.
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Rectangle { width: 260px; height: 36px; GdlButton { width: parent.width; height: 36px; text: "Toggle Theme"; clicked => { root.ui-action("toggle-theme-action"); } } }
+                                        Rectangle { width: 260px; height: 36px; GdlButton { width: parent.width; height: 36px; text: "Toggle Compact Mode"; clicked => { root.ui-action("toggle-compact"); } } }
                                     }
-                                    Row {
-                                        GdlButton { text: root.audit-on ? "Audit Mode: On" : "Audit Mode"; height: 34px; clicked => { root.ui-action("toggle-audit"); } }
-                                        GdlButton { text: "Settings Snapshot"; height: 34px; clicked => { root.ui-action("settings-snapshot"); } }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Rectangle { width: 260px; height: 36px; GdlButton { width: parent.width; height: 36px; text: root.audit-on ? "Audit Mode: On" : "Audit Mode"; clicked => { root.ui-action("toggle-audit"); } } }
+                                        Rectangle { width: 260px; height: 36px; GdlButton { width: parent.width; height: 36px; text: "Settings Snapshot"; clicked => { root.ui-action("settings-snapshot"); } } }
                                     }
                                 }
                             }
@@ -361,9 +407,13 @@ export component HelpCenterDialog inherits Rectangle {
                     border-radius: 0px;
                     clip: true;
                     ScrollText {
-                        x: 8px;
+                        // Qt's plain-text viewport insets glyphs 5px
+                        // from the border (screen 7: text x16 vs the
+                        // box border x10); at 8px every help line sat
+                        // 3px right of its Qt counterpart.
+                        x: 5px;
                         y: 4px;
-                        width: parent.width - 8px;
+                        width: parent.width - 5px;
                         height: parent.height - 12px;
                         text: root.help-text;
                         font-family: Theme.font-mono-family;
@@ -416,9 +466,9 @@ export component MessageDialog inherits Rectangle {
                     border-radius: 0px;
                     clip: true;
                     ScrollText {
-                        x: 8px;
+                        x: 5px;
                         y: 4px;
-                        width: parent.width - 8px;
+                        width: parent.width - 5px;
                         height: parent.height - 12px;
                         text: root.message-text;
                     }

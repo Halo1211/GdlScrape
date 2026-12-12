@@ -274,7 +274,10 @@ export component GdlButton inherits Rectangle {
             horizontal-alignment: root.left-aligned ? TextHorizontalAlignment.left : TextHorizontalAlignment.center;
             vertical-alignment: center;
             font-size: root.kind == "nav" ? 10px : root.kind == "primary" && Theme.dark ? 11px : Theme.font-size-base;
-            font-weight: root.kind == "primary" || root.kind == "danger" ? 900 : root.kind == "normal" || root.kind == "mini" ? 700 : 600;
+            // themes.py QSS sets QPushButton weight 600 (900 only
+            // for #primary/#danger); at 700 the Semibold/Bold face
+            // swap thickened every button label vs the captures.
+            font-weight: root.kind == "primary" || root.kind == "danger" ? 900 : 600;
             color: root.fg;
         }
         if root.trailing-icon-kind != "" && !root.trailing-at-right : VerticalLayout {
@@ -745,8 +748,12 @@ export component SizedMenuItem inherits Rectangle {
     Text {
         // QMenu padding (6px) + item padding-left (10px) + border (1px)
         // put the glyphs 1px further right than a bare 10px inset.
+        // The 28px right padding is shortcut space; at Slint's wider
+        // advance the cache menu's longest item ("Clear all of this
+        // profile's cache", screen 13) elided at -39px where Qt's
+        // hinted advance fits it, so allow text 20px from the edge.
         x: 11px;
-        width: parent.width - 39px;
+        width: parent.width - 20px;
         height: parent.height;
         text: root.text;
         color: !root.is-enabled ? Theme.disabled-fg : ta.has-hover ? Theme.menu-selected-fg : Theme.menu-item-fg;

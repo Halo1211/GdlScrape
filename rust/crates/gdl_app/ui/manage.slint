@@ -51,7 +51,12 @@ component ManageTableHeader inherits Rectangle {
     in property <length> w4: 100px;
     in property <length> w5: 100px;
     in property <length> fixed-width: 0px;
-    height: 32px;
+    // Qt header sections are 46px tall in every manage table
+    // (screen 10: y82..127, screen 12: y139..184, screen 9:
+    // y127..172 — top border to bottom-rule row inclusive); at
+    // 32px the bottom rule sat 13px high and the labels 14-20px
+    // above their Qt glyphs.
+    height: 46px;
     background: Theme.table-header-bg;
     HorizontalLayout {
         x: 0px;
@@ -63,12 +68,11 @@ component ManageTableHeader inherits Rectangle {
             font-size: 10px;
             font-weight: 800;
             horizontal-alignment: center;
-            // Qt header sections top-align their labels with a small
-            // top padding (glyphs ~5px below the section top), not
-            // centred in the 32px row.
+            // Qt centres the labels in the 45px section (glyphs
+            // ~20px below the section top on screens 9/10/12).
             y: 2px;
-            vertical-alignment: top;
-            height: 32px;
+            vertical-alignment: center;
+            height: 46px;
             // Last column takes the remaining table width (stretch
             // section); an explicit width would defeat layout stretch.
             width: idx == root.labels.length - 1 ? root.width - root.fixed-width : idx == 0 ? root.w0 : idx == 1 ? root.w1 : idx == 2 ? root.w2 : idx == 3 ? root.w3 : idx == 4 ? root.w4 : idx == 5 ? root.w5 : 100px;
@@ -413,15 +417,20 @@ export component ManageDialog inherits Rectangle {
                                 // Slint's narrower metrics would
                                 // otherwise keep the whole path on one
                                 // line and shift everything below up).
-                                Rectangle {
-                                    height: locations.preferred-height;
-                                    locations := Text {
-                                        width: 870px;
-                                        text: root.app-locations-text;
-                                        color: Theme.label-fg;
-                                        font-size: Theme.font-size-base;
-                                        wrap: word-wrap;
-                                    }
+                                // Direct text child (no wrapper):
+                                // the 870px Rectangle wrapper was
+                                // centred in the content column,
+                                // shifting every locations line right
+                                // of the labels above (screen 8: x52
+                                // vs x46); as a layout text child it
+                                // takes the column's left edge like
+                                // the neighbouring labels.
+                                Text {
+                                    width: 870px;
+                                    text: root.app-locations-text;
+                                    color: Theme.label-fg;
+                                    font-size: Theme.font-size-base;
+                                    wrap: word-wrap;
                                 }
                                 Text {
                                     text: root.indonesian ? "Pengaturan situs/job dapat memilih folder unduhan berbeda. FFmpeg juga bisa memakai lokasi khusus dari config. Versi modul dalam aplikasi dapat berbeda dari program unduhan khusus; Periksa versi downloader memeriksa program yang aktif." : "Website/job settings can choose a different download folder. FFmpeg may also use a custom location from config. The included module version can differ from a custom download command; Check downloader version verifies the active command.";
@@ -609,6 +618,10 @@ export component ManageDialog inherits Rectangle {
                             // Qt scheduler page: the table sits 12px
                             // below the pane top padding (frame +
                             // layout margin in the page widget).
+                            // With the 46px header this lands the
+                            // header rule and form rows on their Qt
+                            // baselines (the top border itself is a
+                            // full-width line either way).
                             Rectangle { height: 12px; }
                             Rectangle {
                                 height: 143px;
@@ -638,13 +651,19 @@ export component ManageDialog inherits Rectangle {
                                     }
                                 }
                             }
+                            // Screen 10: Qt form fields start at x125
+                            // (label column 88px + 6px spacing from
+                            // x31); at 94px labels Slint's fields sat
+                            // 6px right (x131).  The stretched field
+                            // absorbs the difference so the right-hand
+                            // label/combo column stays put.
                             VerticalBox {
                                 spacing: 9px;
                                 padding: 0px;
                                 HorizontalBox {
                                     spacing: 8px;
                                     padding: 0px;
-                                    FieldLabel { text: "Name"; width: 94px; vertical-alignment: center; }
+                                    FieldLabel { text: "Name"; width: 88px; vertical-alignment: center; }
                                     GdlLineEdit { horizontal-stretch: 1; height: 34px; text <=> root.schedule-name; edited(_) => { root.schedule-field-changed(); } }
                                     FieldLabel { text: "Frequency"; width: 72px; vertical-alignment: center; }
                                     GdlComboBox { width: 134px; height: 34px; model: ["interval", "daily", "weekly"]; current-value <=> root.schedule-mode; selected(_) => { root.schedule-field-changed(); } }
@@ -652,7 +671,7 @@ export component ManageDialog inherits Rectangle {
                                 HorizontalBox {
                                     spacing: 8px;
                                     padding: 0px;
-                                    FieldLabel { text: "Interval"; width: 94px; vertical-alignment: center; }
+                                    FieldLabel { text: "Interval"; width: 88px; vertical-alignment: center; }
                                     ScheduleSpin { horizontal-stretch: 1; value <=> root.schedule-interval; minimum: 1; maximum: 10080; changed(_) => { root.schedule-field-changed(); } }
                                     FieldLabel { text: "Time"; width: 72px; vertical-alignment: center; }
                                     TimeEdit { width: 134px; height: 34px; text <=> root.schedule-daily; edited(_) => { root.schedule-daily = self.text; root.schedule-weekly-time = self.text; root.schedule-field-changed(); } }
@@ -660,20 +679,20 @@ export component ManageDialog inherits Rectangle {
                                 HorizontalBox {
                                     spacing: 8px;
                                     padding: 0px;
-                                    FieldLabel { text: "Weekdays"; width: 94px; vertical-alignment: center; }
+                                    FieldLabel { text: "Weekdays"; width: 88px; vertical-alignment: center; }
                                     GdlLineEdit { horizontal-stretch: 1; height: 34px; text <=> root.schedule-weekly; edited(_) => { root.schedule-field-changed(); } }
                                     CheckControl { text: "Enabled"; width: 154px; checked <=> root.schedule-enabled; toggled(_) => { root.schedule-field-changed(); } }
                                 }
                                 HorizontalBox {
                                     spacing: 8px;
                                     padding: 0px;
-                                    FieldLabel { text: "Account profile"; width: 94px; vertical-alignment: center; }
+                                    FieldLabel { text: "Account profile"; width: 88px; vertical-alignment: center; }
                                     GdlComboBox { horizontal-stretch: 1; height: 34px; model: ["No account profile"]; current-value <=> root.schedule-account; }
                                 }
                                 HorizontalBox {
                                     spacing: 8px;
                                     padding: 0px;
-                                    FieldLabel { text: "Queue snapshot"; width: 94px; vertical-alignment: center; }
+                                    FieldLabel { text: "Queue snapshot"; width: 88px; vertical-alignment: center; }
                                     GdlTextArea { horizontal-stretch: 1; height: 160px; text <=> root.schedule-command; placeholder-text: "One URL or gallery-dl command per line"; edited(_) => { root.schedule-field-changed(); } }
                                 }
                             }
@@ -734,20 +753,14 @@ export component ManageDialog inherits Rectangle {
                                 spacing: 6px;
                                 // Fixed three-line slot: Qt wraps this
                                 // (rich-text, with bold lead-ins) label
-                                // over three lines at the capture
-                                // width; the 66px slot puts the table
-                                // top on the Qt baseline (y154) even
-                                // where Slint's narrower metrics fit
-                                // two lines.
+                                // over three lines at 16px pitch; the
+                                // 52px slot puts the table top border
+                                // on its Qt baseline (y139) and the
+                                // first glyph line on Qt's (y86).
                                 Rectangle {
-                                    height: 66px;
+                                    height: 52px;
                                     Text {
-                                        // Slint glyphs land a few px below
-                                        // Qt's for the same widget top
-                                        // (screen 12: y94 vs y86 before the
-                                        // offset); pull the text up inside
-                                        // the fixed slot.
-                                        y: -3px;
+                                        y: 1px;
                                         width: parent.width;
                                         text: "Account profiles keep login settings reusable and scoped to one gallery-dl site. Secret simply means a password, API key, or token. Those values are stored by System keyring (Windows Credential Manager); the library database stores only a random reference. A temporary protected config is created only while a download runs. OAuth sessions use a separate private cache per profile.";
                                         color: Theme.label-fg;
@@ -756,7 +769,9 @@ export component ManageDialog inherits Rectangle {
                                     }
                                 }
                                 Rectangle {
-                                    height: 176px;
+                                    // Qt table y139..330 (46px header
+                                    // plus 146px body) on screen 12.
+                                    height: 192px;
                                     background: Theme.table-bg;
                                     border-color: Theme.table-border;
                                     border-width: 1px;
@@ -784,10 +799,10 @@ export component ManageDialog inherits Rectangle {
                                     }
                                 }
                                 GridLayout {
-                                    // +5px top inset: Qt's form-grid top
-                                    // margin puts the first field row
-                                    // 12px below the table border.
-                                    padding-top: 5px;
+                                    // Qt's form-grid top margin puts
+                                    // the first field row 11px below
+                                    // the table border (labels y353).
+                                    padding-top: 4px;
                                     spacing: 9px;
                                     Row {
                                         FieldLabel { text: "Profile name"; width: 75px; vertical-alignment: center; }

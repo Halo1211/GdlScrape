@@ -62,8 +62,9 @@ component StudioButton inherits Rectangle {
         width: 100%;
         height: 100%;
         text: root.text;
-        // Dashboard QPushButton QSS is font-weight 700.
-        font-weight: 700;
+        // Dashboard QPushButton QSS is font-weight 600
+        // (themes.py); at 700 the labels rendered a face too bold.
+        font-weight: 600;
         color: !root.enabled ? #667386 : root.primary ? #58eee0 : #c4cede;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -231,10 +232,13 @@ export component SiteStudioScreen inherits Rectangle {
 
                 if root.screen != 57 : Rectangle {
                 x: 0px; y: 0px; width: parent.width; height: parent.height;
-                    Text { x: 27px; y: 345px; width: 986px; height: 17px; text: "Which file types should be saved?"; color: #d9e4f5; font-size: 12px; }
-                    Text { x: 27px; y: 370px; width: 986px; height: 17px; text: "Filter in the draft: from shared settings or gallery-dl defaults."; color: #aeb8c8; font-size: 12px; }
+                    // Screen 55: this section's Qt glyphs start at
+                    // x29-30 (scroll-area content margin), 2px right
+                    // of the x27 header block above.
+                    Text { x: 29px; y: 345px; width: 986px; height: 17px; text: "Which file types should be saved?"; color: #d9e4f5; font-size: 12px; }
+                    Text { x: 29px; y: 370px; width: 986px; height: 17px; text: "Filter in the draft: from shared settings or gallery-dl defaults."; color: #aeb8c8; font-size: 12px; }
                     StudioCombo { x: 28px; y: 394px; width: 975px; text: "All file types (disable the file filter for this website)"; }
-                    Text { x: 27px; y: 438px; width: 986px; height: 34px; text: "Filters files by extension, after the website lists them. Does not reduce page requests or enable disabled videos. Existing post filters and website settings still apply. Use these file types updates the draft; save config to use it on future downloads."; color: #aeb8c8; font-size: 12px; wrap: word-wrap; vertical-alignment: top; }
+                    Text { x: 29px; y: 438px; width: 986px; height: 34px; text: "Filters files by extension, after the website lists them. Does not reduce page requests or enable disabled videos. Existing post filters and website settings still apply. Use these file types updates the draft; save config to use it on future downloads."; color: #aeb8c8; font-size: 12px; wrap: word-wrap; vertical-alignment: top; }
                     StudioButton { x: 27px; y: 479px; width: 132px; height: 34px; text: "Use these file types"; }
                     StudioButton { x: 170px; y: 479px; width: 157px; height: 34px; text: "Use shared/default filter"; enabled: false; }
                     // "What to download" card with two inner panels.
@@ -251,8 +255,11 @@ export component SiteStudioScreen inherits Rectangle {
                             Text { x: 9px; y: 28px; width: 453px; height: 17px; text: "A (comma-separated) list of subcategories to include when processing a user profile."; color: #aeb8c8; font-size: 12px; }
                             StudioCheck { x: 8px; y: 50px; width: 185px; height: 28px; text: "Posts (photos and videos)"; checked: true; }
                             StudioCheck { x: 201px; y: 50px; width: 120px; height: 28px; text: "Reels"; }
-                            StudioCheck { x: 8px; y: 78px; width: 185px; height: 28px; text: "Tagged posts"; }
-                            StudioCheck { x: 201px; y: 78px; width: 120px; height: 28px; text: "Stories"; }
+                            // Screen 55 measured: second checkbox row
+                            // glyphs at y649 in Qt vs y653 here (row
+                            // pitch 31px, not 28px).
+                            StudioCheck { x: 8px; y: 81px; width: 185px; height: 28px; text: "Tagged posts"; }
+                            StudioCheck { x: 201px; y: 81px; width: 120px; height: 28px; text: "Stories"; }
                             StudioCheck { x: 8px; y: 100px; width: 185px; height: 28px; text: "Story highlights"; }
                             StudioCheck { x: 201px; y: 100px; width: 170px; height: 28px; text: "Profile information"; }
                             StudioButton { x: 379px; y: 79px; width: 76px; height: 34px; text: "Use default"; enabled: false; }
@@ -372,7 +379,7 @@ export component SiteStudioScreen inherits Rectangle {
                     // Right column: description box, scope combo,
                     // typed-value controls and the pattern table.
                     Rectangle { x: 418px; y: 154px; width: 574px; height: 41px; background: #080d13; }
-                    Text { x: 424px; y: 154px; width: 562px; height: 41px; text: "A List of keys for a specific one can be acquired by calling gallery-dl with\nthe -K/--list-keywords command-line option. For example: .. code:: $ gallery-dl\n-K http://seiga.nicovideo.jp/seiga/im5977527 Keywords for directory names:"; color: #d9e4f5; font-family: Theme.font-mono-family; font-size: Theme.font-size-mono; wrap: word-wrap; vertical-alignment: top; }
+                    Text { x: 424px; y: 154px; width: 562px; height: 41px; text: "A List of keys for a specific one can be acquired by calling gallery-dl with\nthe -K/--list-keywords command-line option. For example: .. code:: $ gallery-dl\n-K http://seiga.nicovideo.jp/seiga/im5977527 Keywords for directory names:"; color: #d9e4f5; font-family: Theme.font-mono-family; font-size: 11.5px; wrap: word-wrap; vertical-alignment: top; }
                     Rectangle { x: 418px; y: 195px; width: 574px; height: 1px; background: #303a48; }
                     Text { x: 420px; y: 204px; width: 572px; height: 17px; text: "extractor.filename · Manual default"; color: #aeb8c8; font-size: 12px; }
                     StudioCombo { x: 418px; y: 230px; width: 574px; text: "All websites (shared setting)"; }
@@ -449,7 +456,12 @@ export component SiteStudioScreen inherits Rectangle {
                     // Right column: description box, scope combo,
                     // typed-value controls and the pattern table.
                     Rectangle { x: 418px; y: 167px; width: 574px; height: 120px; background: #080d13; border-color: #303a48; border-width: 1px; border-radius: 0px; }
-                    Text { x: 424px; y: 174px; width: 562px; height: 112px; text: "A `Format String` to generate filenames for downloaded files. If this is an\nobject, it must contain Conditions_ mapping to the `Format String` to use.\nThese Conditions_ are evaluated in the specified order until one evaluates to\nTrue. When none match, the \"\" entry or the extractor's default filename `Format\nString` is used. The available replacement keys depend on the extractor used.\nA List of keys for a specific one can be acquired by calling gallery-dl with\nthe -K/--list-keywords command-line option. For example: .. code:: $ gallery-dl\n-K http://seiga.nicovideo.jp/seiga/im5977527 Keywords for directory names:"; color: #d9e4f5; font-family: Theme.font-mono-family; font-size: Theme.font-size-mono; wrap: word-wrap; vertical-alignment: top; }
+                    // 11.5px mono: at the generic 11px the longest
+                    // lines ended 44px short of Qt's (x931 vs x975
+                    // on screen 59) and the last line sat 7px high;
+                    // 11.5px keeps the manual breaks unwrapped at
+                    // the 562px box width while matching Qt's ends.
+                    Text { x: 424px; y: 174px; width: 562px; height: 112px; text: "A `Format String` to generate filenames for downloaded files. If this is an\nobject, it must contain Conditions_ mapping to the `Format String` to use.\nThese Conditions_ are evaluated in the specified order until one evaluates to\nTrue. When none match, the \"\" entry or the extractor's default filename `Format\nString` is used. The available replacement keys depend on the extractor used.\nA List of keys for a specific one can be acquired by calling gallery-dl with\nthe -K/--list-keywords command-line option. For example: .. code:: $ gallery-dl\n-K http://seiga.nicovideo.jp/seiga/im5977527 Keywords for directory names:"; color: #d9e4f5; font-family: Theme.font-mono-family; font-size: 11.5px; wrap: word-wrap; vertical-alignment: top; }
                     Text { x: 420px; y: 297px; width: 572px; height: 17px; text: "extractor.filename · Manual default"; color: #aeb8c8; font-size: 12px; }
                     StudioCombo { x: 418px; y: 321px; width: 574px; text: "All websites (shared setting)"; }
                     StudioCombo { x: 418px; y: 364px; width: 151px; text: "List / named values"; }

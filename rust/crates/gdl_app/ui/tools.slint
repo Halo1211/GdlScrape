@@ -319,15 +319,21 @@ component QuestionMessage inherits Rectangle {
         font-size: 12px;
         vertical-alignment: top;
     }
+    // Screens 20/32/33 measured: QMessageBox buttons are 88px
+    // wide with their top border 52px above the dialog bottom
+    // (top straight runs 74px at y79 on screen 33); the 90px
+    // default sat 1px lower and 2px wider.
     QtButton {
         x: parent.width - 205px;
-        y: parent.height - 52px;
+        y: parent.height - 53px;
+        width: 88px;
         text: "Yes";
         clicked => { root.ui-action("screen-dialog-close"); }
     }
     QtButton {
         x: parent.width - 106px;
-        y: parent.height - 52px;
+        y: parent.height - 53px;
+        width: 88px;
         text: "No";
         clicked => { root.ui-action("screen-dialog-close"); }
     }
@@ -336,7 +342,9 @@ component QuestionMessage inherits Rectangle {
 // Service Rate Policy editor: note, empty policy table and Save/Cancel.
 component PolicyTable inherits Rectangle {
     property <[int]> table-rows: [1, 2, 3, 4, 5, 6, 7, 8];
-    property <[length]> row-lines: [44px, 88px, 132px, 176px, 220px, 264px, 308px];
+    // Qt row pitch is 45px (grid lines y146/191/236/... on screen
+    // 23); at 44px the lines drifted -1px per row.
+    property <[length]> row-lines: [45px, 90px, 135px, 180px, 225px, 270px, 315px];
     property <[length]> column-lines: [313px, 408px, 488px, 578px];
     callback ui-action(string);
     width: 100%;
@@ -374,10 +382,13 @@ component PolicyTable inherits Rectangle {
                 height: 1px;
                 background: #28364a;
             }
-            Text { x: 41px; y: 0px; width: 271px; height: 100%; text: "Service"; color: #8291aa; font-size: 10px; font-weight: 800; vertical-alignment: center; }
-            Text { x: 319px; y: 0px; width: 89px; height: 100%; text: "Worker limit"; color: #8291aa; font-size: 10px; font-weight: 800; vertical-alignment: center; }
-            Text { x: 414px; y: 0px; width: 74px; height: 100%; text: "Retries"; color: #8291aa; font-size: 10px; font-weight: 800; vertical-alignment: center; }
-            Text { x: 494px; y: 0px; width: 84px; height: 100%; text: "Delay sec"; color: #8291aa; font-size: 10px; font-weight: 800; vertical-alignment: center; }
+            // Screen 23: Qt centres the header labels in their
+            // columns (Service centred in the 277px first column,
+            // etc.); left-aligned they sat at each column's left edge.
+            Text { x: 36px; y: 0px; width: 277px; height: 100%; text: "Service"; color: #8291aa; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+            Text { x: 313px; y: 0px; width: 95px; height: 100%; text: "Worker limit"; color: #8291aa; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+            Text { x: 408px; y: 0px; width: 80px; height: 100%; text: "Retries"; color: #8291aa; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+            Text { x: 488px; y: 0px; width: 90px; height: 100%; text: "Delay sec"; color: #8291aa; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
         }
         // Row-number header strip (QTableWidget vertical header) and grid.
         Rectangle {
@@ -388,7 +399,7 @@ component PolicyTable inherits Rectangle {
             background: #090e17;
             VerticalBox {
                 for row in root.table-rows : Rectangle {
-                    height: 44px;
+                    height: 45px;
                     Text {
                         width: 100%;
                         height: 100%;
@@ -399,6 +410,18 @@ component PolicyTable inherits Rectangle {
                     }
                 }
             }
+        }
+        // Screen 23: the first Service cell holds the focused
+        // QLineEdit (white border x58..322, y111..137 in the grab).
+        Rectangle {
+            x: 42px;
+            y: 54px;
+            width: 265px;
+            height: 27px;
+            background: #000000;
+            border-color: #ffffff;
+            border-width: 1px;
+            border-radius: 4px;
         }
         for line in root.row-lines : Rectangle {
             x: 36px;
@@ -516,11 +539,11 @@ component QueueOptions inherits Rectangle {
     property <[CatalogRow]> catalog: [
         { flag: "--Print", description: "Like --print, but downloads files as well", needs_value: "Yes" },
         { flag: "--Print-to-file", description: "Like --print-to-file, but downloads files as well", needs_value: "Yes" },
-        { flag: "--abort", description: "Stop current extractor(s) after N consecutive file downloads were skipped", needs_value: "Yes" },
-        { flag: "--blacklist", description: "Ignore the given comma-separated category names or category:subcategory pairs", needs_value: "Yes" },
-        { flag: "--cache-clear", description: "Delete cached login sessions, cookies, etc. for MODULE", needs_value: "Yes" },
+        { flag: "--abort", description: "Stop current extractor(s) after N consecutive file downloads were skipped. Specify a TARGET to set how many levels to ascend or to which subcategories to abort", needs_value: "Yes" },
+        { flag: "--blacklist", description: "Ignore the given comma-separated category names or category:subcategory pairs when spawning child extractors for external URLs (e.g. 'pixiv', 'pixiv:user,*:artist')", needs_value: "Yes" },
+        { flag: "--cache-clear", description: "Delete cached login sessions, cookies, etc. for MODULE (ALL to delete everything, EXP to delete only expired values)", needs_value: "Yes" },
         { flag: "--cache-file", description: "Use PATH as cache file", needs_value: "Yes" },
-        { flag: "--cache-show", description: "Show cached values for MODULE", needs_value: "Yes" },
+        { flag: "--cache-show", description: "Show cached values for MODULE (ALL to show all entries, EXP to show only expired entries, VAL to show only valid entries)", needs_value: "Yes" },
         { flag: "--cache-status", description: "Show cache file information", needs_value: "No" },
         { flag: "--cache-vacuum", description: "Clean up the cache database by removing unused space", needs_value: "No" },
         { flag: "--cbz", description: "Store downloaded files in a CBZ archive", needs_value: "No" },
@@ -599,34 +622,49 @@ component QueueOptions inherits Rectangle {
                 height: 44px;
                 background: #090e17;
                 Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: #28364a; }
-                Rectangle { x: 145px; y: 0px; width: 1px; height: 100%; background: #202937; }
-                Rectangle { x: 208px; y: 0px; width: 1px; height: 100%; background: #202937; }
+                // Qt's header row has no vertical dividers (screen
+                // 21 header strip pixels at y150/y170 show none);
+                // they only appear between data rows.
                 Text { x: 0px; width: 145px; height: 100%; text: "Option"; color: #8291aa; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
                 Text { x: 146px; width: 62px; height: 100%; text: "Value?"; color: #8291aa; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
                 Text { x: 209px; width: parent.width - 209px; height: 100%; text: "Description"; color: #8291aa; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
             }
+            // Screen 21: Qt rows pitch 45px (grid lines y227/272/
+            // 317/...); the VerticalBox stretched Slint's pitch
+            // to 52px and offset the block by its 8px default
+            // padding (first grid line y234 vs Qt y227, dividers
+            // x196/x259 vs x190/x253), pushing later rows down
+            // each row and hiding the seventh row.  Zero the
+            // padding/spacing and nudge the cell texts to the
+            // measured Qt glyph starts (flag x54, Yes x200,
+            // description x264).
             VerticalBox {
                 y: 45px;
+                padding: 0px;
+                spacing: 0px;
                 for row in root.catalog : Rectangle {
-                    height: 44px;
+                    height: 45px;
                     background: transparent;
                     Rectangle { y: parent.height - 2px; width: 100%; height: 1px; background: #1d2638; }
                     Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: #202937; }
-                    Rectangle { x: 145px; y: 0px; width: 1px; height: 100%; background: #202937; }
-                    Rectangle { x: 208px; y: 0px; width: 1px; height: 100%; background: #202937; }
-                    Text { x: 6px; width: 139px; height: 100%; text: row.flag; color: #c7d2e4; font-family: Theme.font-mono-family; vertical-alignment: center; overflow: elide; }
-                    Text { x: 152px; width: 56px; height: 100%; text: row.needs_value; color: #c7d2e4; vertical-alignment: center; }
-                    Text { x: 215px; width: parent.width - 215px; height: 100%; text: row.description; color: #c7d2e4; vertical-alignment: center; overflow: elide; }
+                    Rectangle { x: 146px; y: 0px; width: 1px; height: 100%; background: #202937; }
+                    Rectangle { x: 209px; y: 0px; width: 1px; height: 100%; background: #202937; }
+                    Text { x: 10px; width: 139px; height: 100%; text: row.flag; color: #c7d2e4; font-family: Theme.font-mono-family; vertical-alignment: center; overflow: elide; }
+                    Text { x: 154px; width: 56px; height: 100%; text: row.needs_value; color: #c7d2e4; vertical-alignment: center; }
+                    Text { x: 219px; width: parent.width - 219px; height: 100%; text: row.description; color: #c7d2e4; vertical-alignment: center; overflow: elide; }
                 }
             }
-            // Vertical scrollbar strip for the long catalog.
+            // Vertical scrollbar strip for the long catalog.  The
+            // Qt thumb is 26px tall at the very top of the table
+            // (y140..165 on screen 21) because the real catalog
+            // holds ~100 options, not the seven visible rows.
             Rectangle {
                 x: parent.width - 9px;
-                y: 45px;
+                y: 1px;
                 width: 8px;
-                height: parent.height - 46px;
+                height: parent.height - 2px;
                 background: #080c13;
-                Rectangle { y: 2px; width: 8px; height: 120px; x: 0px; border-radius: 4px; background: #2c3c51; }
+                Rectangle { y: 2px; width: 8px; height: 26px; x: 0px; border-radius: 4px; background: #2c3c51; }
             }
         }
         QtLineEdit { x: 43px; y: 513px; width: 864px; height: 34px; placeholder: "Value for the selected option"; }

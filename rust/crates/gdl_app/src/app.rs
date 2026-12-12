@@ -2107,6 +2107,9 @@ fn requested_screenshot(args: &[String]) -> Result<Option<PathBuf>, String> {
 }
 
 fn composer_screen(name: &str) -> Option<(bool, i32, i32)> {
+    if name.starts_with("43_") {
+        return None;
+    }
     let config = name.starts_with("44_config_builder_")
         || name.starts_with("45_config_builder_")
         || name.starts_with("46_config_builder_")

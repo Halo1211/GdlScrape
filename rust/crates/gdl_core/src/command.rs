@@ -896,6 +896,18 @@ pub fn find_gallery_dl() -> Option<String> {
     None
 }
 
+/// Locate a standalone `gallery-dl` executable on `PATH` only,
+/// mirroring the non-frozen branch of Python's `find_gallery_dl`
+/// (`shutil.which("gallery-dl") or shutil.which("gallery-dl.exe")`).
+/// The `--screen` parity captures use this so command-preview text
+/// matches the Python reference environment instead of showing the
+/// bundled Rust engine command (`GdlScrape.exe --gallery-dl`).
+pub fn find_gallery_dl_on_path() -> Option<String> {
+    executable_which("gallery-dl")
+        .or_else(|| executable_which("gallery-dl.exe"))
+        .map(|exe| exe.to_string_lossy().into_owned())
+}
+
 /// Expand argparse short-option clusters (for example `-vqdfolder`) while
 /// preserving option values and everything after `--`.
 pub fn expand_gallery_dl_short_options(tokens: &[String]) -> Vec<String> {
@@ -2282,6 +2294,21 @@ mod tests {
         assert!(!command_executable_available(Some("")));
         assert!(!command_executable_available(Some("   ")));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn find_gallery_dl_on_path_only_returns_gallery_dl_executable() {
+        // Environment-dependent (the dev machine has gallery-dl on
+        // PATH, CI may not), but any hit must be a gallery-dl
+        // executable path, never the bundled engine command.
+        if let Some(found) = find_gallery_dl_on_path() {
+            let lowered = found.to_lowercase();
+            assert!(
+                lowered.ends_with("gallery-dl") || lowered.ends_with("gallery-dl.exe"),
+                "unexpected PATH gallery-dl: {found}"
+            );
+            assert!(command_executable_available(Some(&found)));
+        }
     }
 
     #[test]

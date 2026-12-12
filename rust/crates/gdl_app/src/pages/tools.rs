@@ -947,6 +947,15 @@ pub(crate) fn open_screen_dialog(window: &AppWindow, app_arc: &Arc<Mutex<App>>, 
     app.controller.editor_text = SAMPLE_SCREEN_QUEUE.to_owned();
     let _ = app.controller.rebuild_from_text();
     window.set_commands_text(SAMPLE_SCREEN_QUEUE.into());
+    // Parity captures: the Python references were generated in an
+    // environment where `find_gallery_dl` resolved to the standalone
+    // gallery-dl executable on PATH, so preview/health bodies showed
+    // that path (screens 19/26/31).  Mirror the Python non-frozen
+    // detection here (screen mode only; production keeps the bundled
+    // engine command) so the captured text matches.
+    if let Some(gallery_dl) = gdl_core::find_gallery_dl_on_path() {
+        app.controller.gdl_cmd = gallery_dl;
+    }
     let indonesian = app.controller.ui_is_indonesian();
     let mut kind = 2;
     let title;
