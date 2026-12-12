@@ -1610,6 +1610,7 @@ dependencies = [
  "gdl_store",
  "gdl_tools",
  "gdl_worker",
+ "png",
  "rfd",
  "serde_json",
  "slint",

@@ -25,6 +25,7 @@ gdl_logic = { path = "../gdl_logic" }
 arboard = "3"
 serde_json = "1"
 rfd = "0.18"
+png = "0.18"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 [build-dependencies]

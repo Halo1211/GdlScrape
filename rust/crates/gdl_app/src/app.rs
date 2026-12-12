@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gdl_core::{DownloadJob, JobResult};
 use gdl_queue::{QueueController, QueueServices};
@@ -15,6 +15,11 @@ use slint::{Color, Timer, TimerMode};
 use crate::pages;
 
 slint::include_modules!();
+
+/// Reference screen size for the parity captures in physical pixels at
+/// devicePixelRatio 1 (matches `.oc-logs/screens/py/index.md`).
+const SCREEN_WIDTH: u32 = 1852;
+const SCREEN_HEIGHT: u32 = 1196;
 
 // ---------------------------------------------------------------------------
 // Small pure helpers (unit-tested below)
@@ -1997,6 +2002,13 @@ pub fn main() -> std::process::ExitCode {
             return std::process::ExitCode::FAILURE;
         }
     };
+    let screenshot = match requested_screenshot(&args) {
+        Ok(screenshot) => screenshot,
+        Err(message) => {
+            eprintln!("{message}");
+            return std::process::ExitCode::FAILURE;
+        }
+    };
     if engine_mode(&args) {
         let forwarded: Vec<String> = args.into_iter().skip(1).collect();
         let command = gdl_core::find_gallery_dl().unwrap_or_else(|| "gallery-dl".to_owned());
@@ -2030,7 +2042,7 @@ pub fn main() -> std::process::ExitCode {
             std::env::set_var("SLINT_SCALE_FACTOR", "1");
         }
     }
-    if let Err(error) = run_gui(screen.as_deref()) {
+    if let Err(error) = run_gui(screen.as_deref(), screenshot.as_deref()) {
         eprintln!("Unable to start GdlScrape: {error}");
         std::process::ExitCode::FAILURE
     } else {
@@ -2064,6 +2076,29 @@ fn requested_screen(args: &[String]) -> Result<Option<String>, String> {
                 .filter(|value| !value.starts_with("--"))
                 .ok_or_else(|| "Usage: GdlScrape.exe [--screen <name>]".to_owned())?;
             requested = Some(value.clone());
+            index += 1;
+        }
+        index += 1;
+    }
+    Ok(requested)
+}
+
+/// `--screenshot <out.png>`: render the configured screen off-screen and save
+/// it instead of entering the interactive event loop.  This is used by the
+/// screen-parity runner so captures do not depend on the window fitting on the
+/// physical desktop, its on-screen position, or the compositor.
+fn requested_screenshot(args: &[String]) -> Result<Option<PathBuf>, String> {
+    let mut requested = None;
+    let mut index = 0;
+    while index < args.len() {
+        if args[index] == "--screenshot" {
+            let value = args
+                .get(index + 1)
+                .filter(|value| !value.starts_with("--"))
+                .ok_or_else(|| {
+                    "Usage: GdlScrape.exe [--screen <name>] [--screenshot <out.png>]".to_owned()
+                })?;
+            requested = Some(PathBuf::from(value));
             index += 1;
         }
         index += 1;
@@ -2199,7 +2234,7 @@ impl gdl_manage::SchedulerHost for GuiSchedulerHost<'_> {
     }
 }
 
-fn run_gui(screen: Option<&str>) -> Result<(), slint::PlatformError> {
+fn run_gui(screen: Option<&str>, screenshot: Option<&Path>) -> Result<(), slint::PlatformError> {
     let window = AppWindow::new()?;
     if screen.is_some() {
         window.set_screen_mode(true);
@@ -2711,9 +2746,73 @@ fn run_gui(screen: Option<&str>) -> Result<(), slint::PlatformError> {
             eprintln!("Unknown GdlScrape screen name: {name}");
         }
     }
+    if let Some(path) = screenshot {
+        return capture_screenshot(&window, path);
+    }
     let result = window.run();
     drop(timer);
     result
+}
+
+/// Shows the window just long enough for layout and the startup worker
+/// posts to settle, then renders the whole window into a pixel buffer with
+/// Slint's own renderer.  Unlike `PrintWindow`, the result does not depend on
+/// the window being visible, on-screen, or smaller than the display.
+fn capture_screenshot(window: &AppWindow, path: &Path) -> Result<(), slint::PlatformError> {
+    window
+        .window()
+        .set_size(slint::WindowSize::Physical(slint::PhysicalSize::new(
+            SCREEN_WIDTH,
+            SCREEN_HEIGHT,
+        )));
+    window.show()?;
+    let weak = window.as_weak();
+    let path = path.to_path_buf();
+    slint::Timer::single_shot(Duration::from_millis(1500), move || {
+        if let Some(window) = weak.upgrade() {
+            match window.window().take_snapshot() {
+                Ok(snapshot) => {
+                    if let Err(error) = write_snapshot_png(&path, &snapshot) {
+                        eprintln!("Unable to save screenshot: {error}");
+                    }
+                }
+                Err(error) => eprintln!("Unable to take screenshot: {error}"),
+            }
+        }
+        let _ = slint::quit_event_loop();
+    });
+    slint::run_event_loop()?;
+    Ok(())
+}
+
+/// Writes an RGBA snapshot as an 8-bit PNG, creating parent directories.
+fn write_snapshot_png(
+    path: &Path,
+    snapshot: &slint::SharedPixelBuffer<slint::Rgba8Pixel>,
+) -> Result<(), String> {
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let file = std::fs::File::create(path).map_err(|error| error.to_string())?;
+    let mut encoder = png::Encoder::new(
+        std::io::BufWriter::new(file),
+        snapshot.width(),
+        snapshot.height(),
+    );
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().map_err(|error| error.to_string())?;
+    let pixels: Vec<u8> = snapshot
+        .as_slice()
+        .iter()
+        .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+        .collect();
+    writer
+        .write_image_data(&pixels)
+        .map_err(|error| error.to_string())
 }
 
 fn screen_number(name: &str) -> Option<u8> {
@@ -3015,6 +3114,44 @@ mod tests {
         assert_eq!(rows[0]["service"], "pixiv");
         assert_eq!(rows[0]["item_id"], "12345");
         assert_eq!(rows[0]["url"], "https://example.com/a");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parses_screenshot_argument_independently_of_screen() {
+        assert_eq!(requested_screenshot(&[]), Ok(None));
+        assert_eq!(
+            requested_screenshot(&[
+                "--screen".into(),
+                "01_main_transfer".into(),
+                "--screenshot".into(),
+                "out.png".into(),
+            ]),
+            Ok(Some(PathBuf::from("out.png")))
+        );
+        assert!(requested_screenshot(&["--screenshot".into()]).is_err());
+        assert!(requested_screenshot(&["--screenshot".into(), "--screen".into()]).is_err());
+        // `--screen` parsing is unchanged by the new option.
+        assert_eq!(
+            requested_screen(&["--screenshot".into(), "out.png".into()]),
+            Ok(None)
+        );
+    }
+
+    #[test]
+    fn snapshot_png_has_the_snapshot_dimensions() {
+        let mut buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(2, 1);
+        let pixels = buffer.make_mut_slice();
+        pixels[0] = slint::Rgba8Pixel::new(255, 0, 0, 255);
+        pixels[1] = slint::Rgba8Pixel::new(0, 128, 255, 255);
+        let dir = std::env::temp_dir().join(format!("gdl-app-snapshot-{}", std::process::id()));
+        let path = dir.join("nested").join("snapshot.png");
+        write_snapshot_png(&path, &buffer).expect("snapshot written");
+        let bytes = std::fs::read(&path).expect("snapshot read");
+        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+        let width = u32::from_be_bytes(bytes[16..20].try_into().expect("width bytes"));
+        let height = u32::from_be_bytes(bytes[20..24].try_into().expect("height bytes"));
+        assert_eq!((width, height), (2, 1));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

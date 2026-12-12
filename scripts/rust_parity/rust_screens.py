@@ -149,7 +149,7 @@ def capture_printwindow(hwnd: int) -> Image.Image:
     dib_bits = ctypes.c_void_p()
     bitmap = gdi32.CreateDIBSection(window_dc, ctypes.byref(info), 0, ctypes.byref(dib_bits), 0, 0)
     previous = gdi32.SelectObject(memory_dc, bitmap)
-    ok = user32.PrintWindow(hwnd, memory_dc, PW_RENDERFULLCONTENT | 1)
+    ok = user32.PrintWindow(hwnd, memory_dc, PW_RENDERFULLCONTENT)
     gdi32.SelectObject(memory_dc, previous)
     pixels = ctypes.string_at(dib_bits, width * height * 4)
     gdi32.DeleteObject(bitmap)
@@ -176,6 +176,32 @@ def capture_with_powershell(pid: int, output: Path) -> Image.Image | None:
     return Image.open(output).convert("RGB")
 
 
+def capture_via_app(env: dict[str, str], stem: str, output: Path, timeout: float) -> Image.Image | None:
+    """Render the screen off-screen through the app's ``--screenshot`` mode.
+
+    Slint's own renderer writes the full 1852x1196 window into a pixel buffer,
+    so the capture no longer depends on the window fitting on the display, on
+    its on-screen position, or on the desktop compositor finishing a frame.
+    """
+    output.unlink(missing_ok=True)
+    try:
+        completed = subprocess.run(
+            [str(EXE), "--screen", stem, "--screenshot", str(output)],
+            cwd=ROOT, env=env, capture_output=True, text=True, timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        return None
+    if completed.returncode != 0 or not output.exists():
+        detail = (completed.stderr or completed.stdout or "").strip()
+        if detail:
+            print(f"  screenshot mode failed: {detail.splitlines()[-1]}")
+        return None
+    image = Image.open(output).convert("RGB")
+    if image.getextrema() == ((0, 0), (0, 0), (0, 0)):
+        return None
+    return image
+
+
 def isolated_environment(profile: Path, screen: str) -> dict[str, str]:
     appdata = profile / "AppData" / "Roaming"
     local = profile / "AppData" / "Local"
@@ -190,7 +216,7 @@ def isolated_environment(profile: Path, screen: str) -> dict[str, str]:
         "GDL_SCREEN": screen,
         # winit's software renderer gives PrintWindow a completed, readable
         # surface even when the desktop compositor is not displaying the app.
-        "SLINT_BACKEND": "winit-software",
+        "SLINT_BACKEND": os.environ.get("GDL_CAPTURE_BACKEND", "winit-software"),
     })
     return env
 
@@ -278,23 +304,27 @@ def main() -> int:
             # DPI awareness must be set before creating any HWND. This also
             # keeps the requested 1852x1196 client size in physical pixels.
             ctypes.WinDLL("user32", use_last_error=True).SetProcessDPIAware()
-            process = subprocess.Popen([str(EXE), "--screen", stem], cwd=ROOT, env=env,
-                                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-            hwnd = window_for(process.pid, args.startup_timeout)
-            # Allow Slint's first software-rendered frame and initial model
-            # population to settle before asking PrintWindow for a bitmap.
-            time.sleep(1.5)
-            deadline = time.monotonic() + args.startup_timeout
-            full = capture_printwindow(hwnd)
-            if full.getextrema() == ((0, 0), (0, 0), (0, 0)):
-                fallback = capture_with_powershell(process.pid, profile / "fallback.png")
-                if fallback is not None:
-                    full = fallback
-            while full.getextrema() == ((0, 0), (0, 0), (0, 0)) and time.monotonic() < deadline:
-                time.sleep(0.25)
+            # Preferred path: let Slint render the window off-screen. It is
+            # independent of the display size, window position and compositor.
+            full = capture_via_app(env, stem, profile / "capture.png", args.startup_timeout + 20)
+            if full is None:
+                process = subprocess.Popen([str(EXE), "--screen", stem], cwd=ROOT, env=env,
+                                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                hwnd = window_for(process.pid, args.startup_timeout)
+                # Allow Slint's first frame and initial model population to
+                # settle before asking PrintWindow for a bitmap.
+                time.sleep(1.5)
+                deadline = time.monotonic() + args.startup_timeout
                 full = capture_printwindow(hwnd)
+                if full.getextrema() == ((0, 0), (0, 0), (0, 0)):
+                    fallback = capture_with_powershell(process.pid, profile / "fallback.png")
+                    if fallback is not None:
+                        full = fallback
+                while full.getextrema() == ((0, 0), (0, 0), (0, 0)) and time.monotonic() < deadline:
+                    time.sleep(0.25)
+                    full = capture_printwindow(hwnd)
             if full.getextrema() == ((0, 0), (0, 0), (0, 0)):
-                raise RuntimeError("PrintWindow returned an all-black frame")
+                raise RuntimeError("capture returned an all-black frame (screenshot mode and PrintWindow both failed)")
             rust = crop_to_reference(full, entry)
             target = RUST_DIR / entry["filename"]
             rust.save(target)
