@@ -35,7 +35,7 @@ export component HistoryPage inherits VerticalBox {
             spacing: 0px;
             StretchTableHeader {
                 labels: root.indonesian ? ["Waktu", "Status", "Layanan", "ID", "URL"] : ["Time", "Status", "Service", "ID", "URL"];
-                w0: 100px; w1: 100px; w2: 100px; w3: 100px; fixed-width: 400px;
+                w0: 150px; w1: 150px; w2: 150px; w3: 150px; fixed-width: 600px;
             }
             ScrollView {
                 vertical-stretch: 1;
@@ -48,10 +48,10 @@ export component HistoryPage inherits VerticalBox {
                         HorizontalLayout {
                             padding-left: 6px;
                             spacing: 0px;
-                            Text { text: row.time; color: Theme.table-fg; width: 100px; vertical-alignment: center; }
-                            Text { text: row.status; color: row.status-color; width: 100px; font-weight: 700; vertical-alignment: center; }
-                            Text { text: row.service; color: Theme.table-fg; width: 100px; vertical-alignment: center; }
-                            Text { text: row.ident; color: Theme.table-fg; width: 100px; vertical-alignment: center; }
+                            Text { text: row.time; color: Theme.table-fg; width: 150px; vertical-alignment: center; }
+                            Text { text: row.status; color: row.status-color; width: 150px; font-weight: 700; vertical-alignment: center; }
+                            Text { text: row.service; color: Theme.table-fg; width: 150px; vertical-alignment: center; }
+                            Text { text: row.ident; color: Theme.table-fg; width: 150px; vertical-alignment: center; }
                             Text { text: row.url; color: Theme.table-fg; horizontal-stretch: 1; vertical-alignment: center; }
                         }
                         Rectangle {

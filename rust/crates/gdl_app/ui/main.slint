@@ -8,7 +8,7 @@
 
 import { Theme, QueueRow, WorkerRowData, HistoryRow } from "theme.slint";
 import { HeaderBar, LeftRail, DashboardView, StatusBar } from "dashboard.slint";
-import { MenuItem } from "widgets.slint";
+import { SizedMenuItem } from "widgets.slint";
 import { FeatureHubDialog, HelpCenterDialog, MessageDialog, ConfirmDialog } from "dialogs.slint";
 import { ManageDialog } from "manage.slint";
 import { LinkBuilderDialog } from "link_builder.slint";
@@ -503,47 +503,47 @@ export component AppWindow inherits Window {
     // Screen-parity menu overlays (screens 05-06), centred in the window
     // so the capture crop reproduces the PySide6 menu-only grabs.
     if root.screen-queue-menu : Rectangle {
-        x: (root.width - 424px) / 2;
-        y: (root.height - 92px) / 2;
-        width: 424px;
-        height: 92px;
+        x: (root.width - 298px) / 2;
+        y: (root.height - 128px) / 2;
+        width: 298px;
+        height: 128px;
         background: Theme.menu-bg;
         border-color: Theme.menu-border;
         border-width: 1px;
-        border-radius: 6px;
+        border-radius: 0px;
         VerticalBox {
             padding: 6px;
             spacing: 0px;
-            MenuItem { text: root.indonesian ? "Periksa command antrean" : "Preview queued commands"; clicked => { root.screen-queue-menu = false; root.ui-action("preview"); } }
-            MenuItem { text: root.indonesian ? "Hapus job yang persis sama" : "Remove exact duplicate jobs"; clicked => { root.screen-queue-menu = false; root.ui-action("dedupe"); } }
-            MenuItem { text: root.indonesian ? "Edit opsi dan filter antrean…" : "Edit queue options and filters…"; clicked => { root.screen-queue-menu = false; root.ui-action("queue-options"); } }
+            SizedMenuItem { text: root.indonesian ? "Periksa command antrean" : "Preview queued commands"; item-height: 38px; font-size: 18px; clicked => { root.screen-queue-menu = false; root.ui-action("preview"); } }
+            SizedMenuItem { text: root.indonesian ? "Hapus job yang persis sama" : "Remove exact duplicate jobs"; item-height: 38px; font-size: 18px; clicked => { root.screen-queue-menu = false; root.ui-action("dedupe"); } }
+            SizedMenuItem { text: root.indonesian ? "Edit opsi dan filter antrean…" : "Edit queue options and filters…"; item-height: 38px; font-size: 18px; clicked => { root.screen-queue-menu = false; root.ui-action("queue-options"); } }
         }
     }
     if root.screen-context-menu : Rectangle {
-        x: (root.width - 244px) / 2;
-        y: (root.height - 307px) / 2;
-        width: 244px;
-        height: 307px;
+        x: (root.width - 144px) / 2;
+        y: (root.height - 347px) / 2;
+        width: 144px;
+        height: 347px;
         background: Theme.menu-bg;
         border-color: Theme.menu-border;
         border-width: 1px;
-        border-radius: 6px;
+        border-radius: 0px;
         VerticalBox {
             padding: 6px;
             spacing: 0px;
-            MenuItem { text: "Copy URL"; clicked => { root.screen-context-menu = false; root.ui-action("queue-copy-url"); } }
-            MenuItem { text: "Copy Command"; clicked => { root.screen-context-menu = false; root.ui-action("queue-copy-command"); } }
-            MenuItem { text: "Open Destination"; clicked => { root.screen-context-menu = false; root.ui-action("queue-open-destination"); } }
-            Rectangle { height: 11px; Rectangle { y: 5px; height: 1px; background: Theme.menu-separator-bg; } }
-            MenuItem { text: "Retry Selected"; clicked => { root.screen-context-menu = false; root.ui-action("queue-retry-selected"); } }
-            MenuItem { text: "Cancel Selected"; clicked => { root.screen-context-menu = false; root.ui-action("cancel-row"); } }
-            Rectangle { height: 11px; Rectangle { y: 5px; height: 1px; background: Theme.menu-separator-bg; } }
-            MenuItem { text: "Move Up"; clicked => { root.screen-context-menu = false; root.ui-action("queue-move-up"); } }
-            MenuItem { text: "Move Down"; clicked => { root.screen-context-menu = false; root.ui-action("queue-move-down"); } }
-            MenuItem { text: "Move Top"; clicked => { root.screen-context-menu = false; root.ui-action("queue-move-top"); } }
-            MenuItem { text: "Move Bottom"; clicked => { root.screen-context-menu = false; root.ui-action("queue-move-bottom"); } }
-            Rectangle { height: 11px; Rectangle { y: 5px; height: 1px; background: Theme.menu-separator-bg; } }
-            MenuItem { text: "Delete Selected"; clicked => { root.screen-context-menu = false; root.ui-action("queue-delete-selected"); } }
+            SizedMenuItem { text: "Copy URL"; item-height: 30px; clicked => { root.screen-context-menu = false; root.ui-action("queue-copy-url"); } }
+            SizedMenuItem { text: "Copy Command"; item-height: 30px; clicked => { root.screen-context-menu = false; root.ui-action("queue-copy-command"); } }
+            SizedMenuItem { text: "Open Destination"; item-height: 30px; clicked => { root.screen-context-menu = false; root.ui-action("queue-open-destination"); } }
+            Rectangle { height: 11px; Rectangle { x: 8px; y: 5px; width: parent.width - 16px; height: 1px; background: Theme.menu-separator-bg; } }
+            SizedMenuItem { text: "Retry Selected"; item-height: 30px; clicked => { root.screen-context-menu = false; root.ui-action("queue-retry-selected"); } }
+            SizedMenuItem { text: "Cancel Selected"; item-height: 30px; clicked => { root.screen-context-menu = false; root.ui-action("cancel-row"); } }
+            Rectangle { height: 11px; Rectangle { x: 8px; y: 5px; width: parent.width - 16px; height: 1px; background: Theme.menu-separator-bg; } }
+            SizedMenuItem { text: "Move Up"; item-height: 30px; clicked => { root.screen-context-menu = false; root.ui-action("queue-move-up"); } }
+            SizedMenuItem { text: "Move Down"; item-height: 30px; clicked => { root.screen-context-menu = false; root.ui-action("queue-move-down"); } }
+            SizedMenuItem { text: "Move Top"; item-height: 30px; clicked => { root.screen-context-menu = false; root.ui-action("queue-move-top"); } }
+            SizedMenuItem { text: "Move Bottom"; item-height: 30px; clicked => { root.screen-context-menu = false; root.ui-action("queue-move-bottom"); } }
+            Rectangle { height: 11px; Rectangle { x: 8px; y: 5px; width: parent.width - 16px; height: 1px; background: Theme.menu-separator-bg; } }
+            SizedMenuItem { text: "Delete Selected"; item-height: 30px; clicked => { root.screen-context-menu = false; root.ui-action("queue-delete-selected"); } }
         }
     }
 }

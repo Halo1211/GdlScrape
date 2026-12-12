@@ -1,5 +1,5 @@
 import { Theme, QueueRow, WorkerRowData, HistoryRow } from "theme.slint";
-import { Eyebrow, SectionLabel, GdlButton, MenuItem, MonoEditor, Panel, MetricBlock, ProgressTrack, ActivityGraph, CheckControl, FieldLabel, SubtleText } from "widgets.slint";
+import { Eyebrow, SectionLabel, GdlButton, MonoEditor, Panel, MetricBlock, ProgressTrack, ActivityGraph, CheckControl, FieldLabel, SubtleText, SizedMenuItem, GdlLineEdit, GdlComboBox } from "widgets.slint";
 import { TransfersPage } from "transfers.slint";
 import { LogPage } from "log.slint";
 import { WorkersPage } from "workers.slint";
@@ -7,7 +7,7 @@ import { HistoryPage } from "history.slint";
 import { RunPage } from "run.slint";
 import { ToolsPage } from "tools.slint";
 import { SystemPage } from "system.slint";
-import { VerticalBox, HorizontalBox, ScrollView, ComboBox, LineEdit } from "std-widgets.slint";
+import { VerticalBox, HorizontalBox, ScrollView, ComboBox } from "std-widgets.slint";
 
 export component HeaderBar inherits Rectangle {
     height: 78px;
@@ -93,8 +93,10 @@ export component HeaderBar inherits Rectangle {
                         }
                     }
                 }
-                Eyebrow {
-                    text: root.indonesian ? "BAHASA" : "LANG";
+                Text {
+                    text: root.indonesian ? "Bahasa" : "Lang";
+                    color: Theme.subtle-fg;
+                    font-size: Theme.font-size-base;
                     height: 56px;
                     vertical-alignment: center;
                 }
@@ -178,7 +180,7 @@ component RailSpin inherits Rectangle {
         }
         if root.suffix != "" : Text {
             text: root.suffix;
-            color: Theme.muted;
+            color: Theme.input-fg;
             vertical-alignment: center;
         }
         Rectangle { horizontal-stretch: 1; }
@@ -244,6 +246,78 @@ component RailSpin inherits Rectangle {
     }
 }
 
+// QUEUE TOOLS action-bar button: QPushButton with the 9pt stylesheet
+// (dashboard_ui.py), which renders at 18px on the capture display while
+// the neighbouring action buttons stay at the 12px app font.  Its menu
+// popup is the exact 298x128 QMenu of screen 05.
+component QueueToolsButton inherits Rectangle {
+    in property <bool> indonesian: false;
+    in-out property <bool> popup-open: false;
+    callback menu-action(string);
+    height: 36px;
+    border-radius: Theme.radius-button;
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.button-hover-border : Theme.button-border;
+    background: ta.has-hover ? Theme.button-hover-bg : Theme.button-bg;
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.indonesian ? "ALAT ANTREAN" : "QUEUE TOOLS";
+        color: ta.has-hover ? Theme.button-hover-fg : Theme.button-fg;
+        font-size: 18px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if Theme.dark : Image {
+        source: @image-url("../assets/control-down-dark.png");
+        x: parent.width - 24px;
+        y: (parent.height - 11px) / 2;
+        width: Theme.control-arrow-size;
+        height: Theme.control-arrow-size;
+    }
+    if !Theme.dark : Image {
+        source: @image-url("../assets/control-down-light.png");
+        x: parent.width - 24px;
+        y: (parent.height - 11px) / 2;
+        width: Theme.control-arrow-size;
+        height: Theme.control-arrow-size;
+    }
+    ta := TouchArea {
+        clicked => {
+            if (queue-popup.is-open) {
+                queue-popup.close();
+            } else {
+                queue-popup.show();
+            }
+        }
+    }
+    queue-popup := PopupWindow {
+        x: 0px;
+        y: parent.height;
+        width: 298px;
+        height: 128px;
+        close-policy: PopupClosePolicy.close-on-click-outside;
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: Theme.menu-bg;
+            border-color: Theme.menu-border;
+            border-width: 1px;
+            border-radius: 0px;
+            VerticalBox {
+                padding: 6px;
+                spacing: 0px;
+                SizedMenuItem { text: root.indonesian ? "Periksa command antrean" : "Preview queued commands"; item-height: 38px; font-size: 18px; clicked => { queue-popup.close(); root.menu-action("preview"); } }
+                SizedMenuItem { text: root.indonesian ? "Hapus job yang persis sama" : "Remove exact duplicate jobs"; item-height: 38px; font-size: 18px; clicked => { queue-popup.close(); root.menu-action("dedupe"); } }
+                SizedMenuItem { text: root.indonesian ? "Edit opsi dan filter antrean…" : "Edit queue options and filters…"; item-height: 38px; font-size: 18px; clicked => { queue-popup.close(); root.menu-action("queue-options"); } }
+            }
+        }
+    }
+    property <bool> popup-is-open: queue-popup.is-open;
+    changed popup-is-open => { root.popup-open = self.popup-is-open; }
+}
+
 export component LeftRail inherits Rectangle {
     // QSplitter initial size 330 (dashboard_ui.py `body.setSizes([330, 910])`):
     // panels then span x=18..311 and the dashboard starts at x=343.
@@ -283,7 +357,7 @@ export component LeftRail inherits Rectangle {
                             pad-left: 14px;
                             pad-right: 14px;
                             VerticalBox {
-                                spacing: 8px;
+                                spacing: 9px;
                                 padding: 0px;
                                 HorizontalBox {
                                     padding: 0px;
@@ -295,7 +369,7 @@ export component LeftRail inherits Rectangle {
                                 // text with the dim-teal placeholder set by
                                 // UiShellMixin.apply_language_to_ui.
                                 MonoEditor {
-                                    height: 192px;
+                                    height: 190px;
                                     text <=> root.commands-text;
                                     placeholder-text: root.indonesian ? "Tempel URL atau full command gallery-dl. Satu entri per baris.\nContoh: gallery-dl -d \"F:\\Rips\\Download\\Creator\" https://example.com/post/123 --range 1-10" : "Paste URL or full gallery-dl command here. One entry per line.\nExample: gallery-dl -d \"F:\\Rips\\Download\\Creator\" https://example.com/post/123 --range 1-10";
                                     read-only: root.running;
@@ -329,13 +403,13 @@ export component LeftRail inherits Rectangle {
                             pad-left: 14px;
                             pad-right: 14px;
                             VerticalBox {
-                                spacing: 8px;
+                                spacing: 9px;
                                 padding: 0px;
                                 Eyebrow { text: root.indonesian ? "TUJUAN" : "DESTINATION"; height: 16px; vertical-alignment: center; }
                                 HorizontalBox {
                                     spacing: 6px;
                                     padding: 0px;
-                                    LineEdit {
+                                    GdlLineEdit {
                                         horizontal-stretch: 1;
                                         height: 34px;
                                         text <=> root.output-dir-text;
@@ -350,17 +424,8 @@ export component LeftRail inherits Rectangle {
                                         clicked => { root.ui-action("choose-output"); }
                                     }
                                 }
-                                // Fixed 58px slot (three lines at the
-                                // reference line height): the
-                                // reference renders this hint over three
-                                // lines at its capture width, and the panel
-                                // height follows that geometry.
-                                Rectangle {
-                                    height: 58px;
-                                    SubtleText {
-                                        width: parent.width;
-                                        text: root.indonesian ? "Tujuan khusus pada command/database menggantikan folder default ini." : "A command or database row's custom destination overrides this default folder.";
-                                    }
+                                SubtleText {
+                                    text: root.indonesian ? "Tujuan khusus pada command/database menggantikan folder default ini." : "A command or database row's custom destination overrides this default folder.";
                                 }
                                 GdlButton { text: "Open output folder"; kind: "ghost"; height: 36px; clicked => { root.ui-action("open-output"); } }
                             }
@@ -377,14 +442,14 @@ export component LeftRail inherits Rectangle {
                                 padding: 0px;
                                 Eyebrow { text: root.indonesian ? "PENGATURAN UMUM" : "COMMON SETTINGS"; height: 16px; vertical-alignment: center; }
                                 GridLayout {
-                                    spacing: 8px;
+                                    spacing: 9px;
                                     Row {
                                         FieldLabel { text: root.indonesian ? "Worker" : "Workers"; }
                                         FieldLabel { text: "Cookies"; }
                                     }
                                     Row {
                                         RailSpin { value <=> root.workers-value; minimum: 1; maximum: 32; is-enabled: !root.running; changed(v) => { root.spin-changed("workers", v); } }
-                                        ComboBox { height: 34px; model: Theme.cookies-items; current-value: root.cookies-value; selected(value) => { root.combo-selected("cookies", value); } }
+                                        GdlComboBox { height: 34px; model: Theme.cookies-items; current-value: root.cookies-value; is-enabled: !root.running; selected(value) => { root.combo-selected("cookies", value); } }
                                     }
                                     Row {
                                         FieldLabel { text: root.indonesian ? "Coba ulang" : "Retries"; }
@@ -396,7 +461,7 @@ export component LeftRail inherits Rectangle {
                                     }
                                     Row {
                                         CheckControl { text: root.indonesian ? "Kompres" : "Compress"; checked <=> root.compress-checked; is-enabled: !root.running; toggled(v) => { root.toggle-changed("compress", v); } }
-                                        ComboBox { height: 34px; model: Theme.archive-items; current-value: root.archive-value; selected(value) => { root.combo-selected("archive", value); } }
+                                        GdlComboBox { height: 34px; model: Theme.archive-items; current-value: root.archive-value; is-enabled: !root.running; selected(value) => { root.combo-selected("archive", value); } }
                                     }
                                     Row {
                                         CheckControl { text: "PNG → WebP"; checked <=> root.webp-checked; is-enabled: !root.running; toggled(v) => { root.toggle-changed("webp", v); }
@@ -485,7 +550,7 @@ export component DashboardView inherits VerticalBox {
     // Keep `show-queue-menu` in sync with the popup itself: with
     // close-on-click-outside the popup can close without the button
     // handler running, and a stale `true` would swallow the next click.
-    property <bool> queue-popup-open: queue-popup.is-open;
+    property <bool> queue-popup-open: qt-button.popup-open;
     changed queue-popup-open => { root.show-queue-menu = self.queue-popup-open; }
                 padding-left: 14px;
                 padding-right: 18px;
@@ -510,7 +575,14 @@ export component DashboardView inherits VerticalBox {
                             MetricBlock { caption: "FILES"; value: root.metric-files-text; purple: true; }
                             MetricBlock { caption: "ETA"; value: root.metric-eta-text; }
                         }
-                        ActivityGraph { level: root.activity-level; }
+                        // The Qt trace line sits 17px above the panel's
+                        // bottom border (paint rect inset 5px + 8% sample
+                        // offset); the 46px graph in a 53px slot keeps the
+                        // panel height while placing the line there.
+                        Rectangle {
+                            height: 53px;
+                            ActivityGraph { level: root.activity-level; height: 46px; }
+                        }
                     }
                 }
                 // Pipeline panel
@@ -575,41 +647,10 @@ export component DashboardView inherits VerticalBox {
                             padding: 0px;
                             GdlButton { text: root.indonesian ? "TAMBAH UNDUHAN" : "ADD DOWNLOADS"; height: 36px; horizontal-stretch: 1; clicked => { root.ui-action("composer"); } }
                             GdlButton { text: "CONFIG"; height: 36px; horizontal-stretch: 1; clicked => { root.ui-action("config"); } }
-                            qt-button := GdlButton {
-                                text: root.indonesian ? "ALAT ANTREAN" : "QUEUE TOOLS";
-                                height: 36px;
-                                trailing-icon-kind: "chevron-down";
-                                trailing-at-right: true;
+                            qt-button := QueueToolsButton {
+                                indonesian: root.indonesian;
                                 horizontal-stretch: 1;
-                                clicked => {
-                                    if (queue-popup.is-open) {
-                                        queue-popup.close();
-                                    } else {
-                                        queue-popup.show();
-                                    }
-                                }
-                                queue-popup := PopupWindow {
-                                    x: 0px;
-                                    y: parent.height + 4px;
-                                    width: 283px;
-                                    height: 90px;
-                                    close-policy: PopupClosePolicy.close-on-click-outside;
-                                    Rectangle {
-                                        width: parent.width;
-                                        height: parent.height;
-                                        background: Theme.menu-bg;
-                                        border-color: Theme.menu-border;
-                                        border-width: 1px;
-                                        border-radius: 6px;
-                                        VerticalBox {
-                                            padding: 6px;
-                                            spacing: 0px;
-                                            MenuItem { text: root.indonesian ? "Periksa command antrean" : "Preview queued commands"; clicked => { queue-popup.close(); root.show-queue-menu = false; root.ui-action("preview"); } }
-                                            MenuItem { text: root.indonesian ? "Hapus job yang persis sama" : "Remove exact duplicate jobs"; clicked => { queue-popup.close(); root.show-queue-menu = false; root.ui-action("dedupe"); } }
-                                            MenuItem { text: root.indonesian ? "Edit opsi dan filter antrean…" : "Edit queue options and filters…"; clicked => { queue-popup.close(); root.show-queue-menu = false; root.ui-action("queue-options"); } }
-                                        }
-                                    }
-                                }
+                                menu-action(a) => { root.show-queue-menu = false; root.ui-action(a); }
                             }
                             GdlButton { text: root.indonesian ? "KELOLA" : "MANAGE"; height: 36px; horizontal-stretch: 1; clicked => { root.ui-action("manage"); } }
                             GdlButton { text: root.indonesian ? "BANTUAN" : "HELP"; height: 36px; horizontal-stretch: 1; clicked => { root.ui-action("help"); } }
@@ -727,9 +768,9 @@ export component DashboardView inherits VerticalBox {
             }
 
 export component StatusBar inherits Rectangle {
-    // QStatusBar height at the 10px status font (measured: the transfer
-    // panel's bottom border sits 16px above the window bottom edge).
-    height: 16px;
+    // QStatusBar height at the 10px status font (measured on screen 01:
+    // the status bar spans the bottom 20px, its top border at y=1176).
+    height: 20px;
     background: Theme.statusbar-bg;
     in property <string> status-text: "Ready";
             Rectangle {
@@ -738,7 +779,7 @@ export component StatusBar inherits Rectangle {
                 background: Theme.statusbar-border;
             }
             HorizontalBox {
-                padding-left: 12px;
+                padding-left: 6px;
                 padding-top: 0px;
                 padding-bottom: 0px;
                 padding-right: 0px;

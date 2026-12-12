@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
-import { Eyebrow, MonoEditor } from "widgets.slint";
-import { VerticalBox, HorizontalBox, ComboBox } from "std-widgets.slint";
+import { Eyebrow, MonoEditor, GdlComboBox } from "widgets.slint";
+import { VerticalBox, HorizontalBox } from "std-widgets.slint";
 
 export component LogPage inherits VerticalBox {
     in property <bool> indonesian: false;
@@ -16,18 +16,18 @@ export component LogPage inherits VerticalBox {
     padding-bottom: 4px;
     spacing: 6px;
     HorizontalBox {
-        spacing: 8px;
+        spacing: 6px;
         padding: 0px;
-        Eyebrow { text: "LIVE LOG"; height: 32px; vertical-alignment: center; }
+        Eyebrow { text: "LIVE LOG"; height: 34px; vertical-alignment: center; }
         Rectangle { horizontal-stretch: 1; }
-        ComboBox {
-            width: 281px;
-            height: 32px;
+        GdlComboBox {
+            width: 149px;
+            height: 34px;
             model: root.log-filter-items;
             current-value: root.log-filter-value;
             selected(value) => { root.combo-selected("log-filter", value); }
         }
-        Text { text: root.log-counts-text; color: Theme.foreground; font-weight: 700; height: 32px; vertical-alignment: center; }
+        Text { text: root.log-counts-text; color: Theme.foreground; font-weight: 700; height: 34px; vertical-alignment: center; }
     }
     // QPlainTextEdit#liveLog: read-only monospace teal text that follows
     // the tail (auto-scroll) with the dim-teal placeholder.

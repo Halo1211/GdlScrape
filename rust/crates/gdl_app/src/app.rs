@@ -1069,13 +1069,12 @@ fn push_manage(window: &AppWindow, app: &mut App) {
     window.set_manage_account_rows(slint::ModelRc::new(slint::VecModel::from(account_rows)));
     window.set_manage_selected_account(app.manage.selected_account);
     window.set_manage_account_name(app.manage.account_form.name.clone().into());
-    // No profile selected: the site combo stays empty (placeholder in
-    // Python) instead of pre-selecting a category.
-    window.set_manage_account_site(if app.manage.selected_account < 0 {
-        "".into()
-    } else {
-        app.manage.account_form.site.clone().into()
-    });
+    // The site combo shows the friendly preset label (`Pixiv (pixiv)`)
+    // of the form's category, like Python's editable combo after
+    // `clear_form()` selects the pixiv preset.
+    window.set_manage_account_site(
+        pages::manage::account_site_label(&app.manage.account_form.site).into(),
+    );
     let sites: Vec<slint::SharedString> = pages::manage::account_site_model()
         .into_iter()
         .map(Into::into)
@@ -1137,6 +1136,7 @@ fn push_manage(window: &AppWindow, app: &mut App) {
     window.set_manage_app_status_text(
         pages::manage::application_status_text(
             env!("GDL_PUBLIC_VERSION"),
+            app.manage.module_version.as_deref().unwrap_or(""),
             pages::manage::command_available(&app.controller.gdl_cmd, &path_var),
             ffmpeg.is_some(),
             indonesian,
@@ -2082,7 +2082,8 @@ fn composer_screen(name: &str) -> Option<(bool, i32, i32)> {
         || name.starts_with("51_config_builder_")
         || name.starts_with("52_config_builder_")
         || name.starts_with("53_config_builder_")
-        || name.starts_with("54_config_builder_");
+        || name.starts_with("54_config_builder_")
+        || name.starts_with("66_config_builder_");
     let (tab, preview) = if config {
         let number = name.get(..2)?.parse::<i32>().ok()?;
         match number {
@@ -2097,6 +2098,9 @@ fn composer_screen(name: &str) -> Option<(bool, i32, i32)> {
             52 => (5, 1),
             53 => (5, 2),
             54 => (5, 3),
+            // Screen 66 is Config Builder opened on the Start here tab with
+            // preview tab 0 selected.
+            66 => (0, 0),
             _ => return None,
         }
     } else {
@@ -2111,7 +2115,6 @@ fn composer_screen(name: &str) -> Option<(bool, i32, i32)> {
             40 => (5, 0),
             41 => (5, 2),
             42 => (5, 3),
-            43 => (1, 0),
             _ => return None,
         }
     };
@@ -2223,8 +2226,13 @@ fn run_gui(screen: Option<&str>) -> Result<(), slint::PlatformError> {
         window.set_app_dir_text(app.app_dir.display().to_string().into());
         window.set_help_text(gdl_reports::database_help_text(Some("English")).into());
         pages::log::sync_log_filter_items(&window, app.controller.worker_count_setting);
-        app.controller
-            .append_log(&format!("[shortcuts] {}", shortcut_bindings_text()));
+        // Screen-parity captures start from a fresh profile whose log is
+        // empty (the placeholder shows); the shortcuts hint still reaches
+        // the status bar text.  Normal launches keep the log line.
+        if screen.is_none() {
+            app.controller
+                .append_log(&format!("[shortcuts] {}", shortcut_bindings_text()));
+        }
         refresh(&window, &mut app, true);
     }
 
@@ -2243,6 +2251,25 @@ fn run_gui(screen: Option<&str>) -> Result<(), slint::PlatformError> {
                 .controller
                 .append_log(&format!("[recovery] {error}"));
         }
+    }
+
+    // Probe the gallery-dl module version on a worker thread (the
+    // Application tab shows it like Python's in-process version import).
+    if let Ok(app) = app_arc.lock() {
+        let gdl_cmd = app.controller.gdl_cmd.clone();
+        let weak = window.as_weak();
+        let done_app = Arc::clone(&app_arc);
+        std::thread::spawn(move || {
+            let version = pages::manage::probe_module_version(&gdl_cmd);
+            let _post = slint::invoke_from_event_loop(move || {
+                if let (Some(window), Ok(mut app)) = (weak.upgrade(), done_app.lock()) {
+                    app.manage.module_version = version;
+                    if window.get_show_manage() {
+                        push_manage(&window, &mut app);
+                    }
+                }
+            });
+        });
     }
 
     // History + autosave load on worker threads (blocking reads).
@@ -2649,6 +2676,12 @@ fn run_gui(screen: Option<&str>) -> Result<(), slint::PlatformError> {
                 5 => window.set_screen_queue_menu(true),
                 6 => window.set_screen_context_menu(true),
                 19..=33 => pages::tools::open_screen_dialog(&window, &app_arc, number),
+                43 => {
+                    if let Ok(mut app) = app_arc.lock() {
+                        push_link_builder(&window, &mut app);
+                    }
+                    window.set_show_link_builder(true);
+                }
                 55..=65 => window.set_site_studio_screen(i32::from(number)),
                 66 => {
                     pages::composer::open_composer(&window, &app_arc, true);

@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
-import { GdlButton, SectionLabel, SubtleText, FieldLabel, CheckControl, MonoEditor, MenuItem } from "widgets.slint";
-import { LineEdit, ComboBox, SpinBox, TextEdit, ScrollView, VerticalBox, HorizontalBox } from "std-widgets.slint";
+import { GdlButton, SectionLabel, SubtleText, FieldLabel, CheckControl, SizedMenuItem, GdlLineEdit, GdlComboBox, GdlTextArea } from "widgets.slint";
+import { ScrollView, VerticalBox, HorizontalBox } from "std-widgets.slint";
 
 // QGroupBox look: card with the title knocking out the top border
 // (application_tools.py groups on the Application tab).
@@ -158,6 +158,62 @@ component ScheduleSpin inherits Rectangle {
     }
 }
 
+// QTimeEdit ("02:00") under the input QSS: line-edit chrome with the
+// stacked up/down chevrons at the right edge (no button boxes).
+component TimeEdit inherits Rectangle {
+    in-out property <string> text: "";
+    callback edited(string);
+    min-height: 34px;
+    background: Theme.input-bg;
+    border-color: ti.has-focus ? Theme.focus-border : Theme.input-border;
+    border-width: 1px;
+    border-radius: Theme.radius-input;
+    clip: true;
+    forward-focus: ti;
+    ti := TextInput {
+        accessible-role: none;
+        x: 8px;
+        width: parent.width - 34px;
+        height: parent.height;
+        vertical-alignment: center;
+        text <=> root.text;
+        color: Theme.input-fg;
+        selection-background-color: Theme.input-selection-bg;
+        selection-foreground-color: Theme.highlighted-text;
+        font-family: Theme.font-body-family;
+        font-size: Theme.font-size-base;
+        edited => { root.edited(root.text); }
+    }
+    if Theme.dark : Image {
+        source: @image-url("../assets/control-up-dark.png");
+        x: parent.width - 16px;
+        y: 4px;
+        width: Theme.control-arrow-size;
+        height: Theme.control-arrow-size;
+    }
+    if !Theme.dark : Image {
+        source: @image-url("../assets/control-up-light.png");
+        x: parent.width - 16px;
+        y: 4px;
+        width: Theme.control-arrow-size;
+        height: Theme.control-arrow-size;
+    }
+    if Theme.dark : Image {
+        source: @image-url("../assets/control-down-dark.png");
+        x: parent.width - 16px;
+        y: parent.height - 15px;
+        width: Theme.control-arrow-size;
+        height: Theme.control-arrow-size;
+    }
+    if !Theme.dark : Image {
+        source: @image-url("../assets/control-down-light.png");
+        x: parent.width - 16px;
+        y: parent.height - 15px;
+        width: Theme.control-arrow-size;
+        height: Theme.control-arrow-size;
+    }
+}
+
 export component ManageDialog inherits Rectangle {
     in property <bool> indonesian: false;
     in-out property <int> active-tab: 0;
@@ -191,6 +247,7 @@ export component ManageDialog inherits Rectangle {
     in-out property <string> schedule-weekly: "0,1,2,3,4,5,6";
     in-out property <string> schedule-weekly-time: "02:00";
     in-out property <bool> schedule-enabled: true;
+    in-out property <string> schedule-account: "No account profile";
     in-out property <string> schedule-status: "";
 
     in-out property <[string]> library-rows: [];
@@ -229,25 +286,25 @@ export component ManageDialog inherits Rectangle {
         background: Theme.dialog-bg;
         VerticalLayout {
             padding: 11px;
+            padding-bottom: 16px;
             spacing: 6px;
-            // 34px slot (two 17px lines) matching the reference intro
-            // block height; the text itself wraps to one line at this
-            // width with real glyphs.
-            Rectangle {
-                height: 34px;
-                SubtleText {
-                    width: parent.width;
-                    text: root.indonesian ? "Kelola file dan backup, tautan tersimpan, jadwal, URL clipboard dan akun. Pengaturan unduhan tersimpan ada di Config; filter job saat ini ada di Alat Antrean." : "Manage files and backups, saved links, schedules, clipboard URLs and accounts. Saved download settings are in Config; current job filters are in Queue tools.";
-                }
+            SubtleText {
+                text: root.indonesian ? "Kelola file dan backup, tautan tersimpan, jadwal, URL clipboard dan akun. Pengaturan unduhan tersimpan ada di Config; filter job saat ini ada di Alat Antrean." : "Manage files and backups, saved links, schedules, clipboard URLs and accounts. Saved download settings are in Config; current job filters are in Queue tools.";
             }
+            // QTabBar top margin: the reference leaves a 13px gap between
+            // the intro label and the tab bar (tabs y41-68, pane y68);
+            // the layout spacing accounts for 12px of it.
+            Rectangle { height: 1px; }
             VerticalLayout {
                 vertical-stretch: 1;
                 spacing: 0px;
+                padding-left: 5px;
+                padding-right: 5px;
                 HorizontalBox {
-                    spacing: 0px;
+                    spacing: 2px;
                     padding: 0px;
                     for tab[idx] in [root.indonesian ? "Aplikasi dan File" : "Application and Files", "Library", root.indonesian ? "Jadwal" : "Schedules", root.indonesian ? "URL Clipboard" : "Clipboard URLs", root.indonesian ? "Akun / Login" : "Accounts / Login"] : Rectangle {
-                        height: 25px;
+                        height: 28px;
                         background: idx == root.active-tab ? Theme.combo-popup-selection-bg : Theme.tab-base-bg;
                         border-radius: 8px;
                         HorizontalBox {
@@ -273,15 +330,17 @@ export component ManageDialog inherits Rectangle {
                     border-radius: 10px;
                     clip: true;
                     VerticalLayout {
-                        padding-left: 11px;
-                        padding-right: 11px;
+                        padding-left: 13px;
+                        padding-right: 13px;
                         padding-bottom: 11px;
-                        padding-top: 0px;
+                        padding-top: 13px;
                         spacing: 6px;
 
                         if root.active-tab == 0 : ScrollView {
                             VerticalLayout {
                                 padding-top: 11px;
+                                padding-left: 9px;
+                                padding-right: 9px;
                                 spacing: 6px;
                                 Text {
                                     text: root.indonesian ? "Aplikasi dan file" : "Application and files";
@@ -369,9 +428,9 @@ export component ManageDialog inherits Rectangle {
                         if root.active-tab == 1 : VerticalLayout {
                             spacing: 6px;
                             HorizontalBox {
-                                spacing: 6px;
+                                spacing: 19px;
                                 padding: 0px;
-                                LineEdit {
+                                GdlLineEdit {
                                     horizontal-stretch: 1;
                                     height: 34px;
                                     text <=> root.library-search;
@@ -394,7 +453,7 @@ export component ManageDialog inherits Rectangle {
                                     spacing: 0px;
                                     ManageTableHeader {
                                         labels: ["ID", "Title", "Service", "Tag", "Last status", "New files", "URL"];
-                                        w0: 36px; w1: 88px; w2: 96px; w3: 64px; w4: 146px; w5: 134px; fixed-width: 564px;
+                                        w0: 44px; w1: 55px; w2: 67px; w3: 51px; w4: 82px; w5: 77px; fixed-width: 376px;
                                     }
                                     ScrollView {
                                         vertical-stretch: 1;
@@ -417,7 +476,7 @@ export component ManageDialog inherits Rectangle {
                         if root.active-tab == 2 : VerticalLayout {
                             spacing: 6px;
                             Rectangle {
-                                height: 165px;
+                                height: 155px;
                                 background: Theme.table-bg;
                                 border-color: Theme.table-border;
                                 border-width: 1px;
@@ -427,7 +486,7 @@ export component ManageDialog inherits Rectangle {
                                     spacing: 0px;
                                     ManageTableHeader {
                                         labels: ["ID", "Enabled", "Name", "Frequency", "Next run", "Account", "Commands"];
-                                        w0: 48px; w1: 100px; w2: 72px; w3: 124px; w4: 120px; w5: 100px; fixed-width: 564px;
+                                        w0: 44px; w1: 70px; w2: 61px; w3: 81px; w4: 76px; w5: 73px; fixed-width: 405px;
                                     }
                                     ScrollView {
                                         vertical-stretch: 1;
@@ -444,32 +503,43 @@ export component ManageDialog inherits Rectangle {
                                     }
                                 }
                             }
-                            GridLayout {
-                                spacing: 6px;
-                                Row {
-                                    FieldLabel { text: "Name"; width: 184px; vertical-alignment: center; }
-                                    LineEdit { width: 481px; height: 34px; text <=> root.schedule-name; placeholder-text: ""; edited(_) => { root.schedule-field-changed(); } }
-                                    FieldLabel { text: "Frequency"; width: 100px; vertical-alignment: center; }
-                                    ComboBox { height: 34px; model: ["interval", "daily", "weekly"]; current-value <=> root.schedule-mode; selected(_) => { root.schedule-field-changed(); } }
+                            VerticalBox {
+                                spacing: 9px;
+                                padding: 0px;
+                                HorizontalBox {
+                                    spacing: 8px;
+                                    padding: 0px;
+                                    FieldLabel { text: "Name"; width: 94px; vertical-alignment: center; }
+                                    GdlLineEdit { horizontal-stretch: 1; height: 34px; text <=> root.schedule-name; edited(_) => { root.schedule-field-changed(); } }
+                                    FieldLabel { text: "Frequency"; width: 72px; vertical-alignment: center; }
+                                    GdlComboBox { width: 134px; height: 34px; model: ["interval", "daily", "weekly"]; current-value <=> root.schedule-mode; selected(_) => { root.schedule-field-changed(); } }
                                 }
-                                Row {
-                                    FieldLabel { text: "Interval"; vertical-alignment: center; }
-                                    ScheduleSpin { width: 481px; value <=> root.schedule-interval; minimum: 1; maximum: 10080; changed(_) => { root.schedule-field-changed(); } }
-                                    FieldLabel { text: "Time"; width: 100px; vertical-alignment: center; }
-                                    LineEdit { height: 34px; text <=> root.schedule-daily; placeholder-text: "HH:mm"; edited(_) => { root.schedule-daily = self.text; root.schedule-weekly-time = self.text; root.schedule-field-changed(); } }
+                                HorizontalBox {
+                                    spacing: 8px;
+                                    padding: 0px;
+                                    FieldLabel { text: "Interval"; width: 94px; vertical-alignment: center; }
+                                    ScheduleSpin { horizontal-stretch: 1; value <=> root.schedule-interval; minimum: 1; maximum: 10080; changed(_) => { root.schedule-field-changed(); } }
+                                    FieldLabel { text: "Time"; width: 72px; vertical-alignment: center; }
+                                    TimeEdit { width: 134px; height: 34px; text <=> root.schedule-daily; edited(_) => { root.schedule-daily = self.text; root.schedule-weekly-time = self.text; root.schedule-field-changed(); } }
                                 }
-                                Row {
-                                    FieldLabel { text: "Weekdays"; vertical-alignment: center; }
-                                    LineEdit { height: 34px; text <=> root.schedule-weekly; placeholder-text: "0,1,2,3,4,5,6"; edited(_) => { root.schedule-field-changed(); } col: 1; colspan: 2; }
-                                    CheckControl { text: "Enabled"; checked <=> root.schedule-enabled; toggled(_) => { root.schedule-field-changed(); } }
+                                HorizontalBox {
+                                    spacing: 8px;
+                                    padding: 0px;
+                                    FieldLabel { text: "Weekdays"; width: 94px; vertical-alignment: center; }
+                                    GdlLineEdit { horizontal-stretch: 1; height: 34px; text <=> root.schedule-weekly; edited(_) => { root.schedule-field-changed(); } }
+                                    CheckControl { text: "Enabled"; width: 154px; checked <=> root.schedule-enabled; toggled(_) => { root.schedule-field-changed(); } }
                                 }
-                                Row {
-                                    FieldLabel { text: "Account profile"; vertical-alignment: center; }
-                                    ComboBox { height: 34px; model: ["No account profile"]; current-value: "No account profile"; col: 1; colspan: 3; }
+                                HorizontalBox {
+                                    spacing: 8px;
+                                    padding: 0px;
+                                    FieldLabel { text: "Account profile"; width: 94px; vertical-alignment: center; }
+                                    GdlComboBox { horizontal-stretch: 1; height: 34px; model: ["No account profile"]; current-value <=> root.schedule-account; }
                                 }
-                                Row {
-                                    FieldLabel { text: "Queue snapshot"; vertical-alignment: center; }
-                                    TextEdit { text <=> root.schedule-command; placeholder-text: "One URL or gallery-dl command per line"; height: 130px; edited(_) => { root.schedule-field-changed(); } col: 1; colspan: 3; }
+                                HorizontalBox {
+                                    spacing: 8px;
+                                    padding: 0px;
+                                    FieldLabel { text: "Queue snapshot"; width: 94px; vertical-alignment: center; }
+                                    GdlTextArea { horizontal-stretch: 1; height: 130px; text <=> root.schedule-command; placeholder-text: "One URL or gallery-dl command per line"; edited(_) => { root.schedule-field-changed(); } }
                                 }
                             }
                             HorizontalBox {
@@ -486,22 +556,21 @@ export component ManageDialog inherits Rectangle {
                         }
 
                         if root.active-tab == 3 : VerticalLayout {
-                            padding-top: 11px;
                             spacing: 6px;
                             Rectangle {
-                                background: Theme.groupbox-bg;
-                                border-color: Theme.groupbox-border;
+                                background: Theme.panel-bg;
+                                border-color: Theme.panel-border;
                                 border-width: 1px;
-                                border-radius: Theme.radius-groupbox;
+                                border-radius: Theme.radius-card;
                                 VerticalBox {
-                                    padding: 12px;
-                                    spacing: 10px;
+                                    padding: 11px;
+                                    spacing: 8px;
                                     CheckControl { text: "Monitor clipboard and add new HTTP(S) URLs to the queue"; checked <=> root.inbox-enabled; }
                                     HorizontalBox {
-                                        spacing: 10px;
+                                        spacing: 12px;
                                         padding: 0px;
-                                        FieldLabel { text: "Allowed hosts"; width: 110px; vertical-alignment: center; }
-                                        LineEdit { horizontal-stretch: 1; height: 34px; text <=> root.inbox-allowed-hosts; placeholder-text: "Optional: pixiv.net, x.com, instagram.com"; }
+                                        FieldLabel { text: "Allowed hosts"; width: 75px; vertical-alignment: center; }
+                                        GdlLineEdit { horizontal-stretch: 1; height: 34px; text <=> root.inbox-allowed-hosts; placeholder-text: "Optional: pixiv.net, x.com, instagram.com"; }
                                     }
                                     CheckControl { text: "Keep application running in the system tray when the window is closed"; checked <=> root.close-to-tray; }
                                 }
@@ -518,16 +587,26 @@ export component ManageDialog inherits Rectangle {
 
                         if root.active-tab == 4 : ScrollView {
                             VerticalLayout {
-                                padding-top: 11px;
+                                // Reserve the 8px vertical scrollbar column
+                                // the Qt scroll area leaves inside its width.
+                                padding-right: 8px;
                                 spacing: 6px;
-                                Text {
-                                    text: "Account profiles keep login settings reusable and scoped to one gallery-dl site. Secret simply means a password, API key, or token. Those values are stored by System keyring (Windows Credential Manager); the library database stores only a random reference. A temporary protected config is created only while a download runs. OAuth sessions use a separate private cache per profile.";
-                                    color: Theme.label-fg;
-                                    font-size: Theme.font-size-base;
-                                    wrap: word-wrap;
+                                // Fixed three-line slot: Qt wraps this label
+                                // over three lines at the capture width; the
+                                // slot keeps the table offset identical even
+                                // where Slint's narrower metrics fit two.
+                                Rectangle {
+                                    height: 51px;
+                                    Text {
+                                        width: parent.width;
+                                        text: "Account profiles keep login settings reusable and scoped to one gallery-dl site. Secret simply means a password, API key, or token. Those values are stored by System keyring (Windows Credential Manager); the library database stores only a random reference. A temporary protected config is created only while a download runs. OAuth sessions use a separate private cache per profile.";
+                                        color: Theme.label-fg;
+                                        font-size: Theme.font-size-base;
+                                        wrap: word-wrap;
+                                    }
                                 }
                                 Rectangle {
-                                    height: 185px;
+                                    height: 192px;
                                     background: Theme.table-bg;
                                     border-color: Theme.table-border;
                                     border-width: 1px;
@@ -537,7 +616,7 @@ export component ManageDialog inherits Rectangle {
                                         spacing: 0px;
                                         ManageTableHeader {
                                             labels: ["ID", "Active", "Profile", "Site", "Login method", "Account / source"];
-                                            w0: 48px; w1: 100px; w2: 110px; w3: 100px; w4: 145px; w5: 120px; fixed-width: 503px;
+                                            w0: 44px; w1: 63px; w2: 65px; w3: 52px; w4: 99px; w5: 114px; fixed-width: 323px;
                                         }
                                         ScrollView {
                                             vertical-stretch: 1;
@@ -555,16 +634,16 @@ export component ManageDialog inherits Rectangle {
                                     }
                                 }
                                 GridLayout {
-                                    spacing: 6px;
+                                    spacing: 9px;
                                     Row {
-                                        FieldLabel { text: "Profile name"; width: 148px; vertical-alignment: center; }
-                                        LineEdit { width: 345px; height: 34px; text <=> root.account-name; placeholder-text: "Optional — generated from site and login method"; edited(_) => { root.account-field-changed(); } }
-                                        FieldLabel { text: "Site / extractor"; width: 205px; vertical-alignment: center; }
-                                        ComboBox { height: 34px; model: root.account-site-model; current-value <=> root.account-site; selected(_) => { root.account-field-changed(); } }
+                                        FieldLabel { text: "Profile name"; width: 75px; vertical-alignment: center; }
+                                        GdlLineEdit { horizontal-stretch: 1; height: 34px; text <=> root.account-name; placeholder-text: "Optional — generated from site and login method"; edited(_) => { root.account-field-changed(); } }
+                                        FieldLabel { text: "Site / extractor"; width: 88px; vertical-alignment: center; }
+                                        GdlComboBox { horizontal-stretch: 1; height: 34px; model: root.account-site-model; current-value <=> root.account-site; selected(_) => { root.account-field-changed(); } }
                                     }
                                     Row {
                                         FieldLabel { text: "Login method"; vertical-alignment: center; }
-                                        ComboBox { height: 34px; model: root.account-auth-model; current-value <=> root.account-auth; selected(_) => { root.account-field-changed(); } }
+                                        GdlComboBox { horizontal-stretch: 1; height: 34px; model: root.account-auth-model; current-value <=> root.account-auth; selected(_) => { root.account-field-changed(); } }
                                         Text {
                                             text: root.account-auth == "cookies.txt" ? "Uses an exported Netscape-format cookies.txt file." : root.account-auth == "Username + password" ? "Stores username plus password in an OS-protected credential vault." : root.account-auth == "API key / token" ? "Advanced: stores one API key/token using the extractor's exact config option." : root.account-auth == "OAuth — connect in browser" ? "Connects through the official site authorization page and an isolated cache." : "Easiest option for most sites; reuses a browser where you already logged in.";
                                             color: Theme.label-fg;
@@ -575,18 +654,26 @@ export component ManageDialog inherits Rectangle {
                                     }
                                 }
                                 if root.account-auth == "Browser cookies" : GridLayout {
-                                    spacing: 6px;
+                                    // The QStackedWidget page carries the
+                                    // default 11px layout margins in Qt; the
+                                    // deeper bottom inset matches the stack's
+                                    // height (Qt sizes it to the tallest
+                                    // method page), which pushes the private
+                                    // cache row below the fold (screen 12).
+                                    padding-top: 11px;
+                                    padding-bottom: 49px;
+                                    spacing: 9px;
                                     Row {
-                                        FieldLabel { text: "Browser where you are logged in"; width: 385px; vertical-alignment: center; }
-                                        ComboBox { height: 34px; model: ["chrome", "edge", "firefox", "brave", "chromium", "opera", "vivaldi", "safari"]; current-value <=> root.account-browser; selected(_) => { root.account-field-changed(); } }
+                                        FieldLabel { text: "Browser where you are logged in"; width: 185px; vertical-alignment: center; }
+                                        GdlComboBox { height: 34px; model: ["chrome", "edge", "firefox", "brave", "chromium", "opera", "vivaldi", "safari"]; current-value <=> root.account-browser; selected(_) => { root.account-field-changed(); } }
                                     }
                                     Row {
                                         FieldLabel { text: "Profile"; vertical-alignment: center; }
-                                        LineEdit { height: 34px; text <=> root.account-browser-profile; placeholder-text: "Optional browser profile, e.g. Profile 2"; edited(_) => { root.account-field-changed(); } }
+                                        GdlLineEdit { height: 34px; text <=> root.account-browser-profile; placeholder-text: "Optional browser profile, e.g. Profile 2"; edited(_) => { root.account-field-changed(); } }
                                     }
                                     Row {
                                         FieldLabel { text: "Limit to domain"; vertical-alignment: center; }
-                                        LineEdit { height: 34px; text <=> root.account-browser-domain; placeholder-text: "Optional domain, e.g. .twitter.com"; edited(_) => { root.account-field-changed(); } }
+                                        GdlLineEdit { height: 34px; text <=> root.account-browser-domain; placeholder-text: "Optional domain, e.g. .twitter.com"; edited(_) => { root.account-field-changed(); } }
                                     }
                                     Row {
                                         Text {
@@ -602,7 +689,7 @@ export component ManageDialog inherits Rectangle {
                                     spacing: 6px;
                                     Row {
                                         FieldLabel { text: "cookies.txt file"; width: 160px; vertical-alignment: center; }
-                                        LineEdit { horizontal-stretch: 1; text <=> root.account-cookie-file; placeholder-text: "Mozilla/Netscape cookies.txt — not JSON"; edited(_) => { root.account-field-changed(); } }
+                                        GdlLineEdit { horizontal-stretch: 1; text <=> root.account-cookie-file; placeholder-text: "Mozilla/Netscape cookies.txt — not JSON"; edited(_) => { root.account-field-changed(); } }
                                         GdlButton { text: "Browse…"; height: 36px; clicked => { root.ui-action("manage-account-browse-cookie"); } }
                                     }
                                     Row {
@@ -619,11 +706,11 @@ export component ManageDialog inherits Rectangle {
                                     spacing: 6px;
                                     Row {
                                         FieldLabel { text: "Username"; width: 120px; vertical-alignment: center; }
-                                        LineEdit { text <=> root.account-username; placeholder-text: ""; edited(_) => { root.account-field-changed(); } }
+                                        GdlLineEdit { text <=> root.account-username; placeholder-text: ""; edited(_) => { root.account-field-changed(); } }
                                     }
                                     Row {
                                         FieldLabel { text: "Password"; vertical-alignment: center; }
-                                        LineEdit { text <=> root.account-password; input-type: root.show-password ? InputType.text : InputType.password; placeholder-text: "Enter password; leave blank when editing to keep it"; edited(_) => { root.account-field-changed(); } }
+                                        GdlLineEdit { text <=> root.account-password; input-type: root.show-password ? InputType.text : InputType.password; placeholder-text: "Enter password; leave blank when editing to keep it"; edited(_) => { root.account-field-changed(); } }
                                         CheckControl { text: "Show password"; checked: root.show-password; toggled(v) => { root.show-password = v; } }
                                     }
                                     Row {
@@ -640,15 +727,15 @@ export component ManageDialog inherits Rectangle {
                                     spacing: 6px;
                                     Row {
                                         FieldLabel { text: "Username / user ID"; width: 160px; vertical-alignment: center; }
-                                        LineEdit { text <=> root.account-username; placeholder-text: "Optional account name / user ID"; edited(_) => { root.account-field-changed(); } }
+                                        GdlLineEdit { text <=> root.account-username; placeholder-text: "Optional account name / user ID"; edited(_) => { root.account-field-changed(); } }
                                     }
                                     Row {
                                         FieldLabel { text: "gallery-dl config option"; vertical-alignment: center; }
-                                        ComboBox { model: ["api-key", "token", "access-token", "refresh-token", "client-secret", "password"]; current-value <=> root.account-secret-key; selected(_) => { root.account-field-changed(); } }
+                                        GdlComboBox { model: ["api-key", "token", "access-token", "refresh-token", "client-secret", "password"]; current-value <=> root.account-secret-key; selected(_) => { root.account-field-changed(); } }
                                     }
                                     Row {
                                         FieldLabel { text: "API key / token"; vertical-alignment: center; }
-                                        LineEdit { text <=> root.account-password; input-type: root.show-api-secret ? InputType.text : InputType.password; placeholder-text: "Enter key/token; leave blank when editing to keep it"; edited(_) => { root.account-field-changed(); } }
+                                        GdlLineEdit { text <=> root.account-password; input-type: root.show-api-secret ? InputType.text : InputType.password; placeholder-text: "Enter key/token; leave blank when editing to keep it"; edited(_) => { root.account-field-changed(); } }
                                         CheckControl { text: "Show API key / token"; checked: root.show-api-secret; toggled(v) => { root.show-api-secret = v; } }
                                     }
                                     Row {
@@ -665,11 +752,11 @@ export component ManageDialog inherits Rectangle {
                                     spacing: 6px;
                                     Row {
                                         FieldLabel { text: "Mastodon instance"; width: 170px; vertical-alignment: center; }
-                                        LineEdit { text <=> root.account-oauth-instance; placeholder-text: "Required only for Mastodon, e.g. mastodon.social"; edited(_) => { root.account-field-changed(); } }
+                                        GdlLineEdit { text <=> root.account-oauth-instance; placeholder-text: "Required only for Mastodon, e.g. mastodon.social"; edited(_) => { root.account-field-changed(); } }
                                     }
                                     Row {
                                         FieldLabel { text: "Authorization response"; vertical-alignment: center; }
-                                        LineEdit { text <=> root.account-password; input-type: InputType.password; placeholder-text: "Paste Pixiv code or a complete OAuth callback URL"; edited(_) => { root.account-field-changed(); } }
+                                        GdlLineEdit { text <=> root.account-password; input-type: InputType.password; placeholder-text: "Paste Pixiv code or a complete OAuth callback URL"; edited(_) => { root.account-field-changed(); } }
                                         GdlButton { text: "Send response"; height: 36px; is-enabled: false; }
                                     }
                                     Row {
@@ -683,10 +770,10 @@ export component ManageDialog inherits Rectangle {
                                     }
                                 }
                                 GridLayout {
-                                    spacing: 6px;
+                                    spacing: 9px;
                                     Row {
-                                        FieldLabel { text: "Private cache"; width: 385px; vertical-alignment: center; }
-                                        LineEdit { horizontal-stretch: 1; text <=> root.account-cache-path; read-only: true; placeholder-text: "A private cache path is generated when the profile is saved"; }
+                                        FieldLabel { text: "Private cache"; width: 85px; vertical-alignment: center; }
+                                        GdlLineEdit { horizontal-stretch: 1; text <=> root.account-cache-path; read-only: true; placeholder-text: "A private cache path is generated when the profile is saved"; }
                                         GdlButton { text: "Use new private cache"; height: 36px; clicked => { root.ui-action("manage-account-new-cache"); } }
                                     }
                                     Row {
@@ -699,7 +786,7 @@ export component ManageDialog inherits Rectangle {
                                         }
                                     }
                                 }
-                                MonoEditor {
+                                GdlTextArea {
                                     height: 90px;
                                     text: root.account-status;
                                     placeholder-text: "OAuth and cache status messages appear here.";
@@ -730,9 +817,9 @@ export component ManageDialog inherits Rectangle {
                                             }
                                             cache-popup := PopupWindow {
                                                 x: 0px;
-                                                y: parent.height + 4px;
-                                                width: 248px;
-                                                height: 118px;
+                                                y: parent.height;
+                                                width: 285px;
+                                                height: 166px;
                                                 close-policy: PopupClosePolicy.close-on-click-outside;
                                                 Rectangle {
                                                     width: parent.width;
@@ -740,14 +827,14 @@ export component ManageDialog inherits Rectangle {
                                                     background: Theme.menu-bg;
                                                     border-color: Theme.menu-border;
                                                     border-width: 1px;
-                                                    border-radius: 6px;
+                                                    border-radius: 0px;
                                                     VerticalBox {
                                                         padding: 6px;
                                                         spacing: 0px;
-                                                        MenuItem { text: "Check cache status"; clicked => { cache-popup.close(); root.ui-action("manage-cache-status"); } }
-                                                        MenuItem { text: "Clear expired cache entries"; clicked => { cache-popup.close(); root.ui-action("manage-cache-clear-expired"); } }
-                                                        MenuItem { text: "Clear all of this profile's cache"; clicked => { cache-popup.close(); root.ui-action("manage-cache-clear-all"); } }
-                                                        MenuItem { text: "Vacuum / optimize cache"; clicked => { cache-popup.close(); root.ui-action("manage-cache-vacuum"); } }
+                                                        SizedMenuItem { text: "Check cache status"; item-height: 38px; font-size: 18px; clicked => { cache-popup.close(); root.ui-action("manage-cache-status"); } }
+                                                        SizedMenuItem { text: "Clear expired cache entries"; item-height: 38px; font-size: 18px; clicked => { cache-popup.close(); root.ui-action("manage-cache-clear-expired"); } }
+                                                        SizedMenuItem { text: "Clear all of this profile's cache"; item-height: 38px; font-size: 18px; clicked => { cache-popup.close(); root.ui-action("manage-cache-clear-all"); } }
+                                                        SizedMenuItem { text: "Vacuum / optimize cache"; item-height: 38px; font-size: 18px; clicked => { cache-popup.close(); root.ui-action("manage-cache-vacuum"); } }
                                                     }
                                                 }
                                             }
@@ -766,7 +853,7 @@ export component ManageDialog inherits Rectangle {
             HorizontalLayout {
                 spacing: 6px;
                 Rectangle { horizontal-stretch: 1; }
-                GdlButton { text: root.indonesian ? "Tutup" : "Close"; height: 36px; min-width: 88px; clicked => { root.closed(); } }
+                GdlButton { text: root.indonesian ? "Tutup" : "Close"; height: 36px; clicked => { root.closed(); } }
             }
         }
     }
@@ -775,21 +862,21 @@ export component ManageDialog inherits Rectangle {
     // the window where the capture crop extracts it.  Normal use opens
     // the button popup above instead.
     if root.show-cache-menu : Rectangle {
-        x: (root.width - 448px) / 2;
-        y: (root.height - 118px) / 2;
-        width: 448px;
-        height: 118px;
+        x: (root.width - 285px) / 2;
+        y: (root.height - 166px) / 2;
+        width: 285px;
+        height: 166px;
         background: Theme.menu-bg;
         border-color: Theme.menu-border;
         border-width: 1px;
-        border-radius: 6px;
+        border-radius: 0px;
         VerticalBox {
             padding: 6px;
             spacing: 0px;
-            MenuItem { text: "Check cache status"; clicked => { root.show-cache-menu = false; root.ui-action("manage-cache-status"); } }
-            MenuItem { text: "Clear expired cache entries"; clicked => { root.show-cache-menu = false; root.ui-action("manage-cache-clear-expired"); } }
-            MenuItem { text: "Clear all of this profile's cache"; clicked => { root.show-cache-menu = false; root.ui-action("manage-cache-clear-all"); } }
-            MenuItem { text: "Vacuum / optimize cache"; clicked => { root.show-cache-menu = false; root.ui-action("manage-cache-vacuum"); } }
+            SizedMenuItem { text: "Check cache status"; item-height: 38px; font-size: 18px; clicked => { root.show-cache-menu = false; root.ui-action("manage-cache-status"); } }
+            SizedMenuItem { text: "Clear expired cache entries"; item-height: 38px; font-size: 18px; clicked => { root.show-cache-menu = false; root.ui-action("manage-cache-clear-expired"); } }
+            SizedMenuItem { text: "Clear all of this profile's cache"; item-height: 38px; font-size: 18px; clicked => { root.show-cache-menu = false; root.ui-action("manage-cache-clear-all"); } }
+            SizedMenuItem { text: "Vacuum / optimize cache"; item-height: 38px; font-size: 18px; clicked => { root.show-cache-menu = false; root.ui-action("manage-cache-vacuum"); } }
         }
     }
 }

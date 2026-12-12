@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
-import { SectionLabel, SubtleText, FieldLabel, GdlButton, Panel, CheckControl } from "widgets.slint";
-import { VerticalBox, HorizontalBox, ScrollView, ComboBox } from "std-widgets.slint";
+import { SectionLabel, SubtleText, FieldLabel, GdlButton, Panel, CheckControl, GdlComboBox } from "widgets.slint";
+import { VerticalBox, HorizontalBox, ScrollView } from "std-widgets.slint";
 
 // Read-only wrapped text inside a flickable (the PySide6 QPlainTextEdit
 // help/message viewers): text always starts at the top, unlike the std
@@ -73,8 +73,13 @@ component HubActionRow inherits HorizontalBox {
         min-width: 145px;
         clicked => { root.activated(root.action-id); }
     }
-    SubtleText {
+    // 11.5px: Slint's Segoe metrics run ~4% wider than Qt's at 12px, which
+    // wrapped these one-line hints onto a second line (screen 15).
+    Text {
         text: root.hint;
+        color: Theme.subtle-fg;
+        font-size: 11.5px;
+        wrap: word-wrap;
         horizontal-stretch: 1;
         vertical-alignment: center;
     }
@@ -114,7 +119,7 @@ export component FeatureHubDialog inherits Rectangle {
                     border-radius: Theme.radius-card;
                     VerticalBox {
                         padding: 8px;
-                        spacing: 5px;
+                        spacing: 7px;
                         SectionLabel { text: "Feature Hub"; }
                         SubtleText { text: "Project, archive, compression, system, and interface helpers. Queue and Reports stay in the main Tools tab."; }
                         for nav[idx] in ["Profiles", "Archive", "Compress", "System", "Interface"] : GdlButton {
@@ -128,7 +133,7 @@ export component FeatureHubDialog inherits Rectangle {
                 }
                 Rectangle {
                     horizontal-stretch: 1;
-                    background: Theme.panel-bg;
+                    background: #00000000;
                     border-color: Theme.panel-border;
                     border-width: 1px;
                     border-radius: Theme.radius-card;
@@ -160,11 +165,8 @@ export component FeatureHubDialog inherits Rectangle {
                             VerticalLayout {
                                 padding: 8px;
                                 spacing: 10px;
-                                SectionLabel { text: "Archive & Backups"; }
-                                Rectangle {
-                                    height: 34px;
-                                    SubtleText { width: parent.width; text: "gallery-dl archive skips already downloaded media. GUI backups/session files remain separate."; }
-                                }
+                                SectionLabel { text: "Archive & Backups"; height: 18px; }
+                                SubtleText { text: "gallery-dl archive skips already downloaded media. GUI backups/session files remain separate."; }
                                 Panel {
                                     show-title: true;
                                     title: "gallery-dl Archive";
@@ -202,11 +204,8 @@ export component FeatureHubDialog inherits Rectangle {
                             VerticalLayout {
                                 padding: 8px;
                                 spacing: 10px;
-                                SectionLabel { text: "Compression"; }
-                                Rectangle {
-                                    height: 34px;
-                                    SubtleText { width: parent.width; text: "Optional post-processing. The main download flow still uses gallery-dl through subprocess."; }
-                                }
+                                SectionLabel { text: "Compression"; height: 18px; }
+                                SubtleText { text: "Optional post-processing. The main download flow still uses gallery-dl through subprocess."; }
                                 Panel {
                                     show-title: false;
                                     pad-top: 12px;
@@ -220,14 +219,14 @@ export component FeatureHubDialog inherits Rectangle {
                                         HorizontalBox {
                                             spacing: 10px;
                                             padding: 0px;
-                                            FieldLabel { text: "Archive format"; width: 96px; vertical-alignment: center; }
-                                            ComboBox { height: 30px; horizontal-stretch: 1; model: Theme.archive-items; current-value: root.archive-value; selected(value) => { root.combo-selected("archive", value); } }
+                                            FieldLabel { text: "Archive format"; width: 82px; vertical-alignment: center; }
+                                            GdlComboBox { height: 30px; horizontal-stretch: 1; model: Theme.archive-items; current-value: root.archive-value; selected(value) => { root.combo-selected("archive", value); } }
                                         }
                                         HorizontalBox {
                                             spacing: 10px;
                                             padding: 0px;
-                                            FieldLabel { text: "Max per part"; width: 96px; vertical-alignment: center; }
-                                            ComboBox { height: 30px; horizontal-stretch: 1; model: Theme.part-items; current-value: root.part-value; enabled: false; selected(value) => { root.combo-selected("part", value); } }
+                                            FieldLabel { text: "Max per part"; width: 82px; vertical-alignment: center; }
+                                            GdlComboBox { height: 30px; horizontal-stretch: 1; model: Theme.part-items; current-value: root.part-value; is-enabled: false; selected(value) => { root.combo-selected("part", value); } }
                                         }
                                         CheckControl { text: "Convert PNG to WebP"; checked <=> root.webp-checked; toggled(v) => { root.toggle-changed("webp", v); } }
                                         SubtleText { text: "ZIP works with Python standard library. 7z/tar requires 7z/7za/7zz in PATH. PNG to WebP requires Pillow."; }
@@ -330,9 +329,12 @@ export component HelpCenterDialog inherits Rectangle {
                     ScrollText {
                         x: 8px;
                         y: 6px;
-                        width: parent.width - 16px;
+                        width: parent.width - 28px;
                         height: parent.height - 12px;
                         text: root.help-text;
+                        font-family: Theme.font-mono-family;
+                        font-size: 12px;
+                        text-color: Theme.log-fg;
                     }
                 }
                 HorizontalBox {

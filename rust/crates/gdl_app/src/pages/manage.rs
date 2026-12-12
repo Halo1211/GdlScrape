@@ -111,11 +111,15 @@ pub struct ManageState {
     pub library_status: String,
     pub history: Vec<Value>,
     pub history_status: String,
+    /// gallery-dl module version probed on a worker thread at startup
+    /// (`gallery-dl --version`); `None` until the probe lands (the
+    /// Application tab then shows Python's "unavailable" wording).
+    pub module_version: Option<String>,
 }
 
 impl ManageState {
     pub fn new() -> Self {
-        Self {
+        let mut state = Self {
             // Python scheduler form defaults: QTimeEdit(02:00) and the
             // weekday list "0,1,2,3,4,5,6" (Monday=0).
             schedule_name: "Daily archive check".to_owned(),
@@ -126,7 +130,10 @@ impl ManageState {
             schedule_weekly_time: "02:00".to_owned(),
             schedule_enabled: true,
             ..Self::default()
-        }
+        };
+        // Python `clear_form()` selects the pixiv preset at build time.
+        state.account_form.site = "pixiv".to_owned();
+        state
     }
 }
 
@@ -158,7 +165,8 @@ pub fn validate_account_site(site: &str, catalog: &[String]) -> String {
     gdl_manage::account_site_error(site, catalog)
 }
 
-pub fn account_site_model() -> Vec<String> {
+/// Extractor category keys (the combo's item data in Python).
+pub fn account_site_keys() -> Vec<String> {
     let mut sites = gdl_manage::installed_extractor_categories(None);
     sites.sort();
     sites.dedup();
@@ -166,6 +174,106 @@ pub fn account_site_model() -> Vec<String> {
         sites.insert(0, "pixiv".to_owned());
     }
     sites
+}
+
+/// Friendly display names from `gallery_dl_site_preset_definitions`
+/// (system_tools.py); categories without a preset show their raw key.
+fn site_friendly_name(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "pixiv" => "Pixiv",
+        "fanbox" => "Pixiv Fanbox",
+        "kemono" => "Kemono",
+        "coomer" => "Coomer",
+        "patreon" => "Patreon",
+        "gumroad" => "Gumroad",
+        "fantia" => "Fantia",
+        "ci-en" => "Ci-en",
+        "flickr" => "Flickr",
+        "500px" => "500px",
+        "deviantart" => "DeviantArt",
+        "artstation" => "ArtStation",
+        "behance" => "Behance",
+        "newgrounds" => "Newgrounds",
+        "nijie" => "Nijie",
+        "twitter" => "Twitter / X",
+        "instagram" => "Instagram",
+        "reddit" => "Reddit",
+        "tumblr" => "Tumblr",
+        "bluesky" => "Bluesky",
+        "mastodon" => "Mastodon",
+        "discord" => "Discord",
+        "danbooru" => "Danbooru",
+        "gelbooru" => "Gelbooru",
+        "yandere" => "Yande.re",
+        "konachan" => "Konachan",
+        "safebooru" => "Safebooru",
+        "rule34" => "Rule34",
+        "e621" => "E621",
+        "sankaku" => "Sankaku",
+        "zerochan" => "Zerochan",
+        "mangadex" => "MangaDex",
+        "nhentai" => "Nhentai",
+        "webtoons" => "Webtoons",
+        "bunkr" => "Bunkr",
+        "cyberdrop" => "Cyberdrop",
+        "imgur" => "Imgur",
+        "postimages" => "Postimages",
+        "hypnohub" => "HypnoHub",
+        "paheal" => "Rule34 Paheal",
+        "rule34us" => "Rule34.us",
+        "rule34xyz" => "Rule34.xyz",
+        "rule34vault" => "R34 Vault",
+        "realbooru" => "Realbooru",
+        "scatbooru" => "Scatbooru",
+        "sizebooru" => "SizeBooru",
+        "twibooru" => "Twibooru",
+        "tbib" => "The Big ImageBoard",
+        "xbooru" => "XBooru",
+        "atfbooru" => "ATFBooru",
+        "aibooru" => "AIBooru",
+        "booruvar" => "Booruvar",
+        "e926" => "E926",
+        "e6ai" => "E6AI",
+        "derpibooru" => "Derpibooru",
+        "ponybooru" => "Ponybooru",
+        "furbooru" => "Furbooru",
+        "rule34hentai" => "Rule34Hentai",
+        "yiffverse" => "Yiff Verse",
+        _ => return None,
+    })
+}
+
+/// Combo display label for a category key: `Friendly (key)` when the
+/// preset table has a friendly name, else the raw key (management.py
+/// `site.addItem(f"{friendly} ({category})" ...)`.
+pub fn account_site_label(key: &str) -> String {
+    match site_friendly_name(key) {
+        Some(friendly) => format!("{friendly} ({key})"),
+        None => key.to_owned(),
+    }
+}
+
+/// Combo display labels for the account-site combo box.
+pub fn account_site_model() -> Vec<String> {
+    account_site_keys()
+        .iter()
+        .map(|key| account_site_label(key))
+        .collect()
+}
+
+/// Inverse of `account_site_label`: extract the category key from a
+/// combo label (`Pixiv (pixiv)` -> `pixiv`); bare keys pass through.
+pub fn account_site_key_from_label(label: &str) -> String {
+    let label = label.trim();
+    if let Some(open) = label.rfind(" (")
+        && let Some(key) = label.strip_suffix(')')
+    {
+        let key = &key[open + 2..];
+        if !key.is_empty() && !key.contains('(') {
+            return key.trim().to_lowercase();
+        }
+    }
+    label.to_lowercase()
 }
 
 pub fn auth_label_to_kind(label: &str) -> String {
@@ -290,15 +398,27 @@ pub fn resolve_lexical_path(path: &str, cwd: &Path) -> String {
 
 /// The `applicationStatus` label of the Python Application tab
 /// (application_tools.build_application_tools), source-run wording.
+/// `module_version` is the probed gallery-dl version (`""` = unavailable,
+/// Python's `ImportError` fallback wording).
 pub fn application_status_text(
     version: &str,
+    module_version: &str,
     download_available: bool,
     ffmpeg_found: bool,
     indonesian: bool,
 ) -> String {
+    let module_version = if module_version.trim().is_empty() {
+        if indonesian {
+            "tidak tersedia"
+        } else {
+            "unavailable"
+        }
+    } else {
+        module_version.trim()
+    };
     if indonesian {
         format!(
-            "GdlScrape {version}\nModul gallery-dl yang dipakai GUI: tidak tersedia\nProgram unduhan: {}\nFFmpeg di PATH: {}",
+            "GdlScrape {version}\nModul gallery-dl yang dipakai GUI: {module_version}\nProgram unduhan: {}\nFFmpeg di PATH: {}",
             if download_available {
                 "tersedia"
             } else {
@@ -312,7 +432,7 @@ pub fn application_status_text(
         )
     } else {
         format!(
-            "GdlScrape {version}\nGallery-dl module used by the GUI: unavailable\nDownload command: {}\nFFmpeg on PATH: {}",
+            "GdlScrape {version}\nGallery-dl module used by the GUI: {module_version}\nDownload command: {}\nFFmpeg on PATH: {}",
             if download_available {
                 "available"
             } else {
@@ -325,6 +445,50 @@ pub fn application_status_text(
             }
         )
     }
+}
+
+/// Parse `gallery-dl --version` stdout (`1.32.14`, optionally prefixed
+/// with the program name) into the bare version string.
+pub fn parse_module_version(output: &str) -> Option<String> {
+    let line = output
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())?;
+    let candidate = line
+        .split_whitespace()
+        .last()
+        .unwrap_or(line)
+        .trim()
+        .trim_start_matches('v');
+    if candidate.is_empty() || !candidate.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    Some(candidate.to_owned())
+}
+
+/// Probe the installed gallery-dl version by running `--version` as an
+/// argument list (no shell).  Blocking: call it from a worker thread
+/// only.  The configured command wins when it names an external
+/// gallery-dl executable; the bundled engine form (`<exe> --gallery-dl`,
+/// whose subprocess cannot re-launch the running binary) falls back to
+/// the `gallery-dl` executable on PATH, mirroring Python's in-process
+/// `gallery_dl.version` import from the same installation.
+pub fn probe_module_version(command: &str) -> Option<String> {
+    let argv = gdl_core::command_string_to_argv(Some(command));
+    let path_var = std::env::var("PATH").unwrap_or_default();
+    let external = find_on_path("gallery-dl", &path_var);
+    let executable = match argv.first() {
+        Some(first) if first.to_ascii_lowercase().contains("gallery") => first.clone(),
+        _ => external?,
+    };
+    let output = std::process::Command::new(executable)
+        .arg("--version")
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    parse_module_version(&String::from_utf8_lossy(&output.stdout))
 }
 
 /// The `applicationLocations` label of the Python Application tab.
@@ -437,7 +601,7 @@ pub struct AccountFormValues<'a> {
 
 pub fn pull_account_form(state: &mut ManageState, values: &AccountFormValues<'_>) {
     state.account_form.name = values.name.to_owned();
-    state.account_form.site = values.site.trim().to_lowercase();
+    state.account_form.site = account_site_key_from_label(values.site);
     state.account_form.auth_kind = auth_label_to_kind(values.auth);
     state.account_form.username = values.username.to_owned();
     state.account_form.api_username = values.username.to_owned();
@@ -458,7 +622,7 @@ pub fn save_account(
     vault: &gdl_store::SecretVault,
     confirm: &mut dyn FnMut(&str, &str) -> bool,
 ) {
-    let catalog = account_site_model();
+    let catalog = account_site_keys();
     let cache_dir = gdl_manage::paths::account_cache_dir()
         .unwrap_or_else(|_| std::env::temp_dir().join("gdl_accounts"));
     match accounts::save_profile(
@@ -978,15 +1142,49 @@ mod tests {
 
     #[test]
     fn application_status_text_matches_python_wording() {
-        let text = application_status_text("1.0.5", true, false, false);
+        let text = application_status_text("1.0.5", "", true, false, false);
         assert!(
             text.starts_with("GdlScrape 1.0.5\nGallery-dl module used by the GUI: unavailable")
         );
         assert!(text.contains("Download command: available"));
         assert!(text.contains("FFmpeg on PATH: not found; needed only for media conversion"));
-        let text_id = application_status_text("1.0.5", false, true, true);
+        let text_id = application_status_text("1.0.5", "", false, true, true);
         assert!(text_id.contains("Program unduhan: tidak ditemukan"));
         assert!(text_id.contains("FFmpeg di PATH: ditemukan"));
+        let probed = application_status_text("1.0.5", "1.32.14", true, true, false);
+        assert!(probed.contains("Gallery-dl module used by the GUI: 1.32.14"));
+        let probed_id = application_status_text("1.0.5", "1.32.14", true, true, true);
+        assert!(probed_id.contains("Modul gallery-dl yang dipakai GUI: 1.32.14"));
+    }
+
+    #[test]
+    fn account_site_labels_roundtrip_keys() {
+        assert_eq!(account_site_label("pixiv"), "Pixiv (pixiv)");
+        assert_eq!(account_site_label("twitter"), "Twitter / X (twitter)");
+        assert_eq!(account_site_label("unknownsite"), "unknownsite");
+        assert_eq!(account_site_key_from_label("Pixiv (pixiv)"), "pixiv");
+        assert_eq!(
+            account_site_key_from_label("Twitter / X (twitter)"),
+            "twitter"
+        );
+        assert_eq!(account_site_key_from_label(" Pixiv (pixiv) "), "pixiv");
+        assert_eq!(account_site_key_from_label("Danbooru"), "danbooru");
+        assert!(account_site_model().iter().any(|s| s == "Pixiv (pixiv)"));
+        assert!(account_site_keys().iter().any(|s| s == "pixiv"));
+    }
+
+    #[test]
+    fn parse_module_version_extracts_bare_version() {
+        assert_eq!(
+            parse_module_version("1.32.14\n").as_deref(),
+            Some("1.32.14")
+        );
+        assert_eq!(
+            parse_module_version("gallery-dl 1.32.14\n").as_deref(),
+            Some("1.32.14")
+        );
+        assert_eq!(parse_module_version(""), None);
+        assert_eq!(parse_module_version("not a version\n"), None);
     }
 
     #[test]

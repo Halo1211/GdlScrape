@@ -680,6 +680,216 @@ pub(crate) fn dedupe_confirm_prompt(jobs: &[DownloadJob], indonesian: bool) -> S
     prompt
 }
 
+/// Command Preview body (Python `SystemToolsMixin.command_preview`):
+/// `#N [service] <quoted argv>` per job, at most 50 rows, then a `... N more`
+/// line. Errors are shown as `#N: ERROR: <message>`.
+pub(crate) fn command_preview_screen_text(app: &App) -> String {
+    let mut lines = Vec::new();
+    for (index, job) in app.controller.jobs.iter().take(50).enumerate() {
+        match gdl_worker::build_command(
+            &app.controller.gdl_cmd,
+            app.controller.config_path.as_deref(),
+            &app.controller.output_dir,
+            &app.controller.cookies_browser,
+            app.controller.retries_setting,
+            "",
+            job,
+            &app.controller.service_policy,
+        ) {
+            Ok(argv) => lines.push(format!(
+                "#{} [{}] {}",
+                index + 1,
+                job.service,
+                gdl_tools::system_tools::command_preview(&argv)
+            )),
+            Err(error) => lines.push(format!(
+                "#{}: ERROR: {}",
+                index + 1,
+                gdl_core::redact_sensitive_text(&error)
+            )),
+        }
+    }
+    command_preview_message(lines, app.controller.jobs.len())
+}
+
+/// Assemble the Command Preview message from per-job lines.
+fn command_preview_message(lines: Vec<String>, job_count: usize) -> String {
+    let mut lines = lines;
+    if job_count > 50 {
+        lines.push(format!("... {} more", job_count - 50));
+    }
+    format!(
+        "Final commands that will be executed:\n\n{}",
+        lines.join("\n")
+    )
+}
+
+/// Dry-run Validator body (Python `AdvancedToolsMixin.dry_run_validator`):
+/// checked/problem counts, the first 80 problems and the first 40 previews
+/// (each preview keeps 14 quoted argv items).
+pub(crate) fn dry_run_screen_text(app: &App) -> (String, bool) {
+    let mut errors: Vec<String> = Vec::new();
+    let mut previews: Vec<String> = Vec::new();
+    for (index, job) in app.controller.jobs.iter().enumerate() {
+        match gdl_worker::build_command(
+            &app.controller.gdl_cmd,
+            app.controller.config_path.as_deref(),
+            &app.controller.output_dir,
+            &app.controller.cookies_browser,
+            app.controller.retries_setting,
+            "",
+            job,
+            &app.controller.service_policy,
+        ) {
+            Ok(argv) => {
+                if argv.is_empty() {
+                    errors.push(format!("#{}: empty command", index + 1));
+                }
+                if !job.is_command
+                    && !job.url.starts_with("http://")
+                    && !job.url.starts_with("https://")
+                    && !job.url.starts_with("oauth:")
+                {
+                    errors.push(format!("#{}: no HTTP/HTTPS URL detected", index + 1));
+                }
+                previews.push(format!(
+                    "#{}: {}",
+                    index + 1,
+                    argv.iter()
+                        .take(14)
+                        .map(
+                            |part| gdl_tools::system_tools::command_preview(std::slice::from_ref(
+                                part
+                            ))
+                        )
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                ));
+            }
+            Err(error) => errors.push(format!(
+                "#{}: {}",
+                index + 1,
+                gdl_core::redact_sensitive_text(&error)
+            )),
+        }
+    }
+    let body = dry_run_message(&errors, &previews, app.controller.jobs.len());
+    (body, errors.is_empty())
+}
+
+/// Assemble the Dry-run Validator message from the collected problems and
+/// previews (Python keeps the first 80 problems and 40 previews).
+fn dry_run_message(errors: &[String], previews: &[String], checked: usize) -> String {
+    let mut body = format!("Checked rows: {checked}\nProblems: {}\n\n", errors.len());
+    if !errors.is_empty() {
+        body.push_str("Problems:\n");
+        body.push_str(
+            &errors
+                .iter()
+                .take(80)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("\n"),
+        );
+        body.push_str("\n\n");
+    }
+    body.push_str("Preview:\n");
+    body.push_str(
+        &previews
+            .iter()
+            .take(40)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n"),
+    );
+    body
+}
+
+/// Health Check body (Python `SystemToolsMixin.health_check`): one line per
+/// check with `[OK]`/`[WARNING]`/`[ERROR]`/`[INFO]` prefixes.
+pub(crate) fn health_check_screen_text(app: &App) -> String {
+    let ind = app.controller.ui_is_indonesian();
+    let mut checks: Vec<String> = Vec::new();
+    let gdl = app.controller.gdl_cmd.trim();
+    if gdl_core::command_executable_available(Some(gdl)) {
+        checks.push(format!("[OK] gallery-dl command: {gdl}"));
+    } else if !gdl.is_empty() {
+        checks.push(format!(
+            "[ERROR] gallery-dl command cannot be executed: {gdl}"
+        ));
+    } else {
+        checks.push("[ERROR] gallery-dl command not found".to_owned());
+    }
+    match app.controller.config_path.as_deref() {
+        Some(path) => {
+            let cfg = gdl_core::safe_expand_path(path);
+            if cfg.is_file() {
+                let is_json = cfg
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("json"));
+                if is_json {
+                    let parsed = std::fs::read_to_string(&cfg)
+                        .map_err(|error| error.to_string())
+                        .and_then(|text| gdl_tools::system_tools::validate_config_text(&text));
+                    match parsed {
+                        Ok(_) => checks.push(format!("[OK] config JSON valid: {}", cfg.display())),
+                        Err(error) => checks.push(format!(
+                            "[WARNING] config exists but JSON is invalid: {} | {error}",
+                            cfg.display()
+                        )),
+                    }
+                } else {
+                    checks.push(format!(
+                        "[WARNING] config exists, but is not JSON: {}",
+                        cfg.display()
+                    ));
+                }
+            } else if cfg.exists() {
+                checks.push(format!(
+                    "[ERROR] config path is not a file: {}",
+                    cfg.display()
+                ));
+            } else {
+                checks.push(format!(
+                    "[WARNING] config file does not exist yet: {}",
+                    cfg.display()
+                ));
+                checks.push(format!(
+                    "   {}",
+                    if ind {
+                        "Gunakan Perancang Download atau Buka/Buat Config."
+                    } else {
+                        "Use Download Composer or Open/Create Config."
+                    }
+                ));
+            }
+        }
+        None => checks.push(
+            if ind {
+                "[WARNING] config belum terdeteksi"
+            } else {
+                "[WARNING] config not detected"
+            }
+            .to_owned(),
+        ),
+    }
+    let out_text = app.controller.output_dir.trim();
+    let out = gdl_core::safe_expand_path(if out_text.is_empty() { "." } else { out_text });
+    match std::fs::create_dir_all(&out) {
+        Ok(()) => match gdl_reports::reports::disk_usage(&out) {
+            Ok(usage) => checks.push(format!(
+                "[OK] output dir: {} | free {} GB",
+                out.display(),
+                usage.free / (1024 * 1024 * 1024)
+            )),
+            Err(error) => checks.push(format!("[ERROR] output dir problem: {error}")),
+        },
+        Err(error) => checks.push(format!("[ERROR] output dir problem: {error}")),
+    }
+    checks.push(format!("[INFO] loaded jobs: {}", app.controller.jobs.len()));
+    checks.join("\n")
+}
+
 /// Group/Sort Queue read-only summary (by service, then by tag).
 pub(crate) fn group_sort_screen_text(jobs: &[DownloadJob]) -> String {
     let mut by_service: BTreeMap<String, usize> = BTreeMap::new();
@@ -749,17 +959,14 @@ pub(crate) fn open_screen_dialog(window: &AppWindow, app_arc: &Arc<Mutex<App>>, 
     match number {
         19 => {
             title = "Command Preview".to_owned();
-            body = format!(
-                "Final commands that will be executed:\n\n{}",
-                crate::pages::transfers::build_final_preview_text(&app, indonesian)
-            );
+            body = command_preview_screen_text(&app);
         }
         20 => {
             kind = 3;
             title = "Dedupe".to_owned();
             body = dedupe_confirm_prompt(&app.controller.jobs, indonesian);
-            width = 400.0;
-            height = 194.0;
+            width = 500.0;
+            height = 171.0;
         }
         21 | 22 => {
             kind = 7;
@@ -789,32 +996,11 @@ pub(crate) fn open_screen_dialog(window: &AppWindow, app_arc: &Arc<Mutex<App>>, 
         }
         26 => {
             title = "Dry-run Validator".to_owned();
-            let mut lines = Vec::new();
-            for (index, job) in app.controller.jobs.iter().enumerate() {
-                let validation = validate_dry_run_job(
-                    job,
-                    &app.controller.gdl_cmd,
-                    app.controller.config_path.as_deref(),
-                    &app.controller.output_dir,
-                    &app.controller.cookies_browser,
-                    app.controller.retries_setting,
-                    &app.controller.service_policy,
-                );
-                lines.push(format!(
-                    "#{}: {}{}",
-                    index + 1,
-                    gdl_core::redact_sensitive_text(&job.raw),
-                    validation
-                        .err()
-                        .map(|error| format!(" - {error}"))
-                        .unwrap_or_default()
-                ));
+            let (text, no_problems) = dry_run_screen_text(&app);
+            body = text;
+            if !no_problems {
+                icon = "warning";
             }
-            body = format!(
-                "Checked rows: {}\nProblems: 0\n\nPreview:\n{}",
-                app.controller.jobs.len(),
-                lines.join("\n")
-            );
         }
         27 => {
             title = "Log Analyzer".to_owned();
@@ -840,11 +1026,7 @@ pub(crate) fn open_screen_dialog(window: &AppWindow, app_arc: &Arc<Mutex<App>>, 
         }
         31 => {
             title = "Health Check".to_owned();
-            body = crate::pages::system::health_report_text(
-                &app.controller.gdl_cmd,
-                app.controller.config_path.as_deref(),
-                &app.controller.output_dir,
-            );
+            body = health_check_screen_text(&app);
         }
         32 => {
             kind = 3;
@@ -856,15 +1038,15 @@ pub(crate) fn open_screen_dialog(window: &AppWindow, app_arc: &Arc<Mutex<App>>, 
                 .clone()
                 .unwrap_or_else(|| "(not detected)".to_owned());
             body = format!("Create config file?\n{path}");
-            width = 601.0;
-            height = 138.0;
+            width = 578.0;
+            height = 171.0;
         }
         33 => {
             kind = 3;
             title = "Clear".to_owned();
             body = "Clear all URL/command input?".to_owned();
-            width = 400.0;
-            height = 112.0;
+            width = 285.0;
+            height = 131.0;
         }
         _ => return,
     }
@@ -895,6 +1077,35 @@ mod tests {
             notes: String::new(),
             enabled: true,
         }
+    }
+
+    #[test]
+    fn command_preview_message_keeps_python_header_and_overflow_line() {
+        let text = command_preview_message(
+            vec!["#1 [kemono] gallery-dl https://example.com/a".to_owned()],
+            51,
+        );
+        assert_eq!(
+            text,
+            "Final commands that will be executed:\n\n#1 [kemono] gallery-dl https://example.com/a\n... 1 more"
+        );
+        let short = command_preview_message(vec!["#1: ERROR: boom".to_owned()], 1);
+        assert_eq!(
+            short,
+            "Final commands that will be executed:\n\n#1: ERROR: boom"
+        );
+    }
+
+    #[test]
+    fn dry_run_message_counts_problems_and_caps_previews() {
+        let errors = vec!["#1: no HTTP/HTTPS URL detected".to_owned()];
+        let previews: Vec<String> = (1..=45).map(|n| format!("#{n}: cmd")).collect();
+        let text = dry_run_message(&errors, &previews, 45);
+        assert!(text.starts_with("Checked rows: 45\nProblems: 1\n\nProblems:\n#1: no HTTP/HTTPS URL detected\n\nPreview:\n"));
+        assert!(text.contains("#40: cmd"));
+        assert!(!text.contains("#41: cmd"));
+        let clean = dry_run_message(&[], &["#1: ok".to_owned()], 1);
+        assert_eq!(clean, "Checked rows: 1\nProblems: 0\n\nPreview:\n#1: ok");
     }
 
     #[test]

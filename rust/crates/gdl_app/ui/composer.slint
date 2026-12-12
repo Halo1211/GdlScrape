@@ -241,13 +241,13 @@ component FlowNode inherits Rectangle {
         Text {
             text: root.step + "  " + root.title;
             color: Theme.dark ? #eaf1ff : #172033;
-            font-size: 10px;
+            font-size: 18px;
             font-weight: 800;
         }
         Text {
             text: root.detail;
             color: Theme.dark ? #9aa7ba : #5f6f84;
-            font-size: 10px;
+            font-size: 16px;
             wrap: word-wrap;
         }
     }
@@ -259,19 +259,19 @@ export component ComposerFlowchart inherits Rectangle {
     background: #00000000;
     // Arrows (lines + triangular heads), one Path per connection.
     Path {
-        x: 0px; y: 0px; width: 700px; height: 310px;
+        x: 0px; y: 0px; width: 940px; height: 310px;
         stroke: Theme.dark ? #35c8d0 : #087f7b; stroke-width: 2px;
-        commands: "M 167 52 L 176 52 M 176 47 L 186 52 L 176 57 Z M 341 52 L 350 52 M 350 47 L 360 52 L 350 57 Z M 341 86 L 360 196 M 349 197 L 360 206 L 361 196 Z M 437 86 L 437 102 M 432 102 L 437 112 L 442 102 Z M 437 206 L 437 190 M 432 190 L 437 180 L 442 190 Z M 515 146 L 524 146 M 524 141 L 534 146 L 524 151 Z M 611 180 L 611 196 M 606 196 L 611 206 L 616 196 Z";
+        commands: "M 226 44 L 234 44 M 234 39 L 244 44 L 234 49 Z M 460 44 L 468 44 M 468 39 L 478 44 L 468 49 Z M 460 44 L 480 200 M 469 197 L 480 206 L 481 196 Z M 583 78 L 583 103 M 578 103 L 583 113 L 588 103 Z M 583 206 L 583 187 M 578 187 L 583 177 L 588 187 Z M 686 138 L 694 138 M 694 133 L 704 138 L 694 143 Z M 817 172 L 817 197 M 812 197 L 817 206 L 822 197 Z";
     }
-    FlowNode { x: 12px; y: 18px; width: 155px; height: 68px; step: "1"; title: root.indonesian ? "Masukkan URL" : "Add URLs"; detail: root.indonesian ? "Satu URL per baris." : "One URL per line."; }
-    FlowNode { x: 186px; y: 18px; width: 155px; height: 68px; step: "2"; title: root.indonesian ? "Pilih scope" : "Choose scope"; detail: root.indonesian ? "Sekali pakai atau default." : "One job or saved defaults."; }
-    FlowNode { x: 360px; y: 18px; width: 155px; height: 68px; branch: true; step: "A"; title: root.indonesian ? "Override job" : "Job override"; detail: root.indonesian ? "Nilai masuk ke command." : "Values go into the command."; }
-    FlowNode { x: 360px; y: 206px; width: 155px; height: 68px; branch: true; step: "B"; title: root.indonesian ? "Default tersimpan" : "Saved defaults"; detail: root.indonesian ? "Simpan config + backup." : "Save config + backup."; }
-    FlowNode { x: 360px; y: 112px; width: 155px; height: 68px; step: "3"; title: root.indonesian ? "Periksa Preview" : "Check Preview"; detail: root.indonesian ? "Command dan JSON final." : "Final command and JSON."; }
-    FlowNode { x: 534px; y: 112px; width: 155px; height: 68px; step: "4"; title: root.indonesian ? "Tambah antrean" : "Add to queue"; detail: root.indonesian ? "Kirim job ke input utama." : "Send jobs to main input."; }
-    FlowNode { x: 534px; y: 206px; width: 155px; height: 68px; step: "5"; title: root.indonesian ? "Mulai download" : "Start download"; detail: root.indonesian ? "Tekan Ctrl+Enter." : "Press Ctrl+Enter."; }
+    FlowNode { x: 12px; y: 10px; width: 206px; height: 68px; step: "1"; title: root.indonesian ? "Masukkan URL" : "Add URLs"; detail: root.indonesian ? "Satu URL per baris." : "One URL per line."; }
+    FlowNode { x: 246px; y: 10px; width: 206px; height: 68px; step: "2"; title: root.indonesian ? "Pilih scope" : "Choose scope"; detail: root.indonesian ? "Sekali pakai atau default." : "One job or saved defaults."; }
+    FlowNode { x: 480px; y: 10px; width: 206px; height: 68px; branch: true; step: "A"; title: root.indonesian ? "Override job" : "Job override"; detail: root.indonesian ? "Nilai masuk ke command." : "Values go into the command."; }
+    FlowNode { x: 480px; y: 206px; width: 206px; height: 68px; branch: true; step: "B"; title: root.indonesian ? "Default tersimpan" : "Saved defaults"; detail: root.indonesian ? "Simpan config + backup." : "Save config + backup."; }
+    FlowNode { x: 480px; y: 104px; width: 206px; height: 68px; step: "3"; title: root.indonesian ? "Periksa Preview" : "Check Preview"; detail: root.indonesian ? "Command dan JSON final." : "Final command and JSON."; }
+    FlowNode { x: 714px; y: 104px; width: 206px; height: 68px; step: "4"; title: root.indonesian ? "Tambah antrean" : "Add to queue"; detail: root.indonesian ? "Kirim job ke input utama." : "Send jobs to main input."; }
+    FlowNode { x: 714px; y: 206px; width: 206px; height: 68px; step: "5"; title: root.indonesian ? "Mulai download" : "Start download"; detail: root.indonesian ? "Tekan Ctrl+Enter." : "Press Ctrl+Enter."; }
     Text {
-        x: 12px; y: 280px; width: 676px; height: 24px;
+        x: 12px; y: 280px; width: 908px; height: 24px;
         horizontal-alignment: center;
         color: Theme.dark ? #9aa7ba : #5f6f84;
         font-size: 10px;
@@ -284,14 +284,14 @@ export component ComposerConfigFlowchart inherits Rectangle {
     height: 150px;
     background: #00000000;
     Path {
-        x: 0px; y: 0px; width: 700px; height: 150px;
+        x: 0px; y: 0px; width: 850px; height: 150px;
         stroke: Theme.dark ? #35c8d0 : #087f7b; stroke-width: 2px;
         commands: "M 167 63 L 176 63 M 176 58 L 186 63 L 176 68 Z M 341 63 L 350 63 M 350 58 L 360 63 L 350 68 Z M 515 63 L 524 63 M 524 58 L 534 63 L 524 68 Z";
     }
-    FlowNode { x: 12px; y: 18px; width: 155px; height: 90px; step: "1"; title: root.indonesian ? "Folder unduhan" : "Download folder"; detail: root.indonesian ? "Tempat menyimpan file." : "Where files will be saved."; }
-    FlowNode { x: 186px; y: 18px; width: 155px; height: 90px; step: "2"; title: root.indonesian ? "Pengaturan situs" : "Website settings"; detail: root.indonesian ? "Pilih situs; ubah yang perlu." : "Choose a site; change what you need."; }
-    FlowNode { x: 360px; y: 18px; width: 155px; height: 90px; step: "3"; title: root.indonesian ? "Periksa perubahan" : "Review changes"; detail: root.indonesian ? "Lihat hasil sebelum simpan." : "Check the result before saving."; }
-    FlowNode { x: 534px; y: 18px; width: 155px; height: 90px; step: "4"; title: root.indonesian ? "Simpan config" : "Save config"; detail: root.indonesian ? "Siap dipakai untuk unduhan." : "Ready for your next downloads."; }
+    FlowNode { x: 12px; y: 18px; width: 190px; height: 90px; step: "1"; title: root.indonesian ? "Folder unduhan" : "Download folder"; detail: root.indonesian ? "Tempat menyimpan file." : "Where files will be saved."; }
+    FlowNode { x: 224px; y: 18px; width: 190px; height: 90px; step: "2"; title: root.indonesian ? "Pengaturan situs" : "Website settings"; detail: root.indonesian ? "Pilih situs; ubah yang perlu." : "Choose a site; change what you need."; }
+    FlowNode { x: 436px; y: 18px; width: 190px; height: 90px; step: "3"; title: root.indonesian ? "Periksa perubahan" : "Review changes"; detail: root.indonesian ? "Lihat hasil sebelum simpan." : "Check the result before saving."; }
+    FlowNode { x: 648px; y: 18px; width: 190px; height: 90px; step: "4"; title: root.indonesian ? "Simpan config" : "Save config"; detail: root.indonesian ? "Siap dipakai untuk unduhan." : "Ready for your next downloads."; }
 }
 
 // ---------------------------------------------------------------------------
@@ -355,7 +355,7 @@ component EditorBox inherits Rectangle {
     in property <bool> read-only: false;
     in property <length> box-height: 88px;
     callback changed();
-    height: root.box-height;
+    min-height: root.box-height;
     background: Theme.editor-bg;
     border-color: Theme.editor-border;
     border-width: 1px;
@@ -822,8 +822,8 @@ export component ComposerDialog inherits Rectangle {
         VerticalBox {
             width: parent.width;
             height: parent.height;
-            padding: 12px;
-            spacing: 9px;
+            padding: 4px;
+            spacing: 1px;
             // Title row + scope badge
             HorizontalBox {
                 spacing: 8px;
@@ -857,21 +857,22 @@ export component ComposerDialog inherits Rectangle {
             HorizontalBox {
                 spacing: 2px;
                 for label[idx] in root.tab-labels : Rectangle {
-                    height: 34px;
-                    horizontal-stretch: 1;
-                    background: #00000000;
+                    height: 28px;
+                    width: root.config-only ? (idx == 0 ? 70px : idx == 1 ? 80px : idx == 2 ? 64px : idx == 3 ? 98px : idx == 4 ? 44px : 62px) : (idx == 0 ? 80px : idx == 1 ? 145px : idx == 2 ? 150px : idx == 3 ? 125px : idx == 4 ? 44px : 64px);
+                    background: ComposerProps.active-tab == idx ? #25344b : #17212f;
+                    border-radius: 7px;
                     VerticalBox {
                         spacing: 0px;
                         Text {
                             text: label;
-                            color: ComposerProps.active-tab == idx ? Theme.tab-selected-fg : Theme.tab-fg;
-                            font-size: 10px;
-                            font-weight: 800;
+                            color: ComposerProps.active-tab == idx ? #f3f7ff : Theme.tab-fg;
+                            font-size: 12px;
+                            font-weight: 400;
                             horizontal-alignment: center;
                             vertical-alignment: center;
-                            height: 32px;
+                            height: 26px;
                         }
-                        Rectangle { height: 2px; background: ComposerProps.active-tab == idx ? Theme.tab-selected-border : #00000000; }
+                        Rectangle { height: 2px; background: #00000000; }
                     }
                     TouchArea { clicked => { ComposerProps.active-tab = idx; } }
                 }
@@ -892,18 +893,43 @@ export component ComposerDialog inherits Rectangle {
                         SubtleText { text: root.indonesian ? "Composer hanya memiliki satu set field. Anda menentukan apakah nilainya hanya untuk job saat ini atau menjadi default yang dapat dipakai ulang. Ikuti diagram, lalu baca langkah detail di bawahnya." : "Composer has one set of fields. You decide whether those values belong only to the current job or become reusable defaults. Follow the diagram, then use the detailed steps below."; }
                         HorizontalLayout {
                             alignment: center;
-                            ComposerFlowchart { indonesian: root.indonesian; width: 700px; }
+                            ComposerFlowchart { indonesian: root.indonesian; width: 940px; }
                         }
                         Panel {
                             show-title: true;
                             title: root.indonesian ? "TUJUAN ANDA  ·  PILIH  ·  HASIL" : "YOUR GOAL  ·  CHOOSE  ·  RESULT";
-                            VerticalBox {
-                                spacing: 5px;
-                                Text { text: root.indonesian ? "Ubah folder/opsi hanya untuk URL ini  →  Override job  →  Nilai ditulis ke command yang dibuat" : "Change folder/options for these URLs only  →  Job override  →  Values are written into the generated command"; color: Theme.label-fg; wrap: word-wrap; }
-                                Text { text: root.indonesian ? "Pakai pengaturan yang sama untuk download berikutnya  →  Default tersimpan  →  Nilai digabung ke config aktif" : "Reuse the same settings in future downloads  →  Saved defaults  →  Values are merged into the active config"; color: Theme.label-fg; wrap: word-wrap; }
-                                Text { text: root.indonesian ? "Beri Pixiv, Twitter, booru, dll. pola khusus  →  Tab Situs  →  Blok khusus extractor ditambahkan ke config yang sama" : "Give Pixiv, Twitter, booru, etc. special patterns  →  Sites tab  →  Extractor-specific blocks are added to that same config"; color: Theme.label-fg; wrap: word-wrap; }
-                                Text { text: root.indonesian ? "Akses konten privat, khusus akun, atau terbatas usia  →  Tab Login & Cookies  →  Cookies browser, cookies.txt, credential, atau OAuth terpandu" : "Access private, account-only, or age-gated content  →  Login & Cookies tab  →  Guided browser cookies, cookies.txt, credentials, or OAuth"; color: Theme.label-fg; wrap: word-wrap; }
-                                Text { text: root.indonesian ? "Periksa hasil tanpa melakukan download  →  Tab Pratinjau  →  Periksa command final dan JSON gabungan" : "Check what will happen without downloading  →  Preview tab  →  Review the final command and merged JSON"; color: Theme.label-fg; wrap: word-wrap; }
+                            GridLayout {
+                                spacing: 8px;
+                                Row {
+                                    Text { text: root.indonesian ? "TUJUAN ANDA" : "YOUR GOAL"; color: Theme.label-fg; font-size: 10px; font-weight: 800; }
+                                    Text { text: root.indonesian ? "PILIH" : "CHOOSE"; color: Theme.label-fg; font-size: 10px; font-weight: 800; }
+                                    Text { text: root.indonesian ? "HASIL" : "RESULT"; color: Theme.label-fg; font-size: 10px; font-weight: 800; }
+                                }
+                                Row {
+                                    Text { text: root.indonesian ? "Ubah folder/opsi untuk URL ini saja" : "Change folder/options for these URLs only"; color: Theme.label-fg; }
+                                    Text { text: root.indonesian ? "Override job" : "Job override"; color: Theme.label-fg; }
+                                    Text { text: root.indonesian ? "Nilai ditulis ke command yang dibuat" : "Values are written into the generated command"; color: Theme.label-fg; }
+                                }
+                                Row {
+                                    Text { text: root.indonesian ? "Gunakan kembali pengaturan yang sama" : "Reuse the same settings in future downloads"; color: Theme.label-fg; }
+                                    Text { text: root.indonesian ? "Default tersimpan" : "Saved defaults"; color: Theme.label-fg; }
+                                    Text { text: root.indonesian ? "Nilai digabung ke config aktif" : "Values are merged into the active config"; color: Theme.label-fg; }
+                                }
+                                Row {
+                                    Text { text: root.indonesian ? "Beri Pixiv, Twitter, booru, dll. pola khusus" : "Give Pixiv, Twitter, booru, etc. special patterns"; color: Theme.label-fg; }
+                                    Text { text: root.indonesian ? "Tab Situs" : "Sites tab"; color: Theme.label-fg; }
+                                    Text { text: root.indonesian ? "Blok extractor masuk ke config yang sama" : "Extractor-specific blocks are added to that same config"; color: Theme.label-fg; }
+                                }
+                                Row {
+                                    Text { text: root.indonesian ? "Akses konten privat atau terbatas usia" : "Access private or age-gated content"; color: Theme.label-fg; }
+                                    Text { text: root.indonesian ? "Tab Login & Cookies" : "Login & Cookies tab"; color: Theme.label-fg; }
+                                    Text { text: root.indonesian ? "Cookies, credential, atau OAuth terpandu" : "Guided browser cookies, cookies.txt, credentials, or OAuth"; color: Theme.label-fg; }
+                                }
+                                Row {
+                                    Text { text: root.indonesian ? "Periksa hasil tanpa download" : "Check what will happen without downloading"; color: Theme.label-fg; }
+                                    Text { text: root.indonesian ? "Tab Preview" : "Preview tab"; color: Theme.label-fg; }
+                                    Text { text: root.indonesian ? "Periksa command final dan JSON gabungan" : "Review the final command and merged JSON"; color: Theme.label-fg; }
+                                }
                             }
                         }
                         Panel {
@@ -934,7 +960,7 @@ export component ComposerDialog inherits Rectangle {
                         padding: 8px; spacing: 10px;
                         HorizontalLayout {
                             alignment: center;
-                            ComposerConfigFlowchart { indonesian: root.indonesian; width: 700px; }
+                            ComposerConfigFlowchart { indonesian: root.indonesian; width: 850px; }
                         }
                         SubtleText { text: root.indonesian ? "Mulai di sini. Ubah yang diperlukan; pengaturan lainnya memakai bawaan gallery-dl. Pengaturan berlaku untuk semua situs kecuali Anda memilih situs tertentu." : "Start here. Change only what you need; gallery-dl supplies defaults for the rest. Settings apply to every website unless you choose a specific website."; }
                         GdlButton { text: root.indonesian ? "Gunakan config yang sudah ada sebagai contoh…" : "Use an existing config as a starting point…"; kind: "mini"; clicked => { root.ui-action("composer-import-config"); } }
@@ -988,11 +1014,8 @@ export component ComposerDialog inherits Rectangle {
                                         selected(value) => { root.field-changed(); }
                                     }
                                 }
-                                Panel {
-                                    show-title: false;
-                                    VerticalBox {
+                                VerticalBox {
                                         spacing: 6px;
-                                        Text { text: root.indonesian ? "Pembuat tautan terpandu (Link Builder)" : "Guided link builder"; color: Theme.label-fg; font-weight: 700; }
                                         HorizontalBox {
                                             spacing: 8px;
                                             ComboBox {
@@ -1043,12 +1066,10 @@ export component ComposerDialog inherits Rectangle {
                                         }
                                         HorizontalBox {
                                             spacing: 6px;
-                                            GdlButton { text: root.indonesian ? "Isi contoh" : "Fill an example"; kind: "mini"; clicked => { root.ui-action("composer-lb-example"); } }
+                                            if ComposerProps.lb-mode-index != 0 : GdlButton { text: root.indonesian ? "Isi contoh" : "Fill an example"; kind: "mini"; clicked => { root.ui-action("composer-lb-example"); } }
                                             GdlButton { text: root.indonesian ? "Tempel tautan lengkap" : "Paste complete links"; kind: "mini"; clicked => { root.ui-action("composer-lb-paste"); } }
                                             GdlButton { text: root.indonesian ? "Impor TXT…" : "Import TXT…"; kind: "mini"; clicked => { root.ui-action("composer-lb-import"); } }
                                             GdlButton { text: root.indonesian ? "Kosongkan" : "Clear"; kind: "mini"; clicked => { root.ui-action("composer-lb-clear"); } }
-                                            Rectangle { horizontal-stretch: 1; }
-                                            GdlButton { text: root.indonesian ? "Dialog tautan mandiri" : "Standalone dialog"; kind: "mini"; clicked => { root.ui-action("link-builder"); } }
                                         }
                                         CheckControl {
                                             text: root.indonesian ? "Beberapa target (satu per baris)" : "Several targets (one per line)";
@@ -1075,7 +1096,6 @@ export component ComposerDialog inherits Rectangle {
                                             GdlButton { text: root.indonesian ? "Simpan tautan ini untuk menyiapkan lainnya" : "Keep these links to prepare more"; kind: "mini"; is-enabled: ComposerProps.lb-can-add; clicked => { root.ui-action("composer-lb-add"); } }
                                             GdlButton { text: root.indonesian ? "Buka config tersimpan situs ini…" : "Open saved config for this website…"; kind: "mini"; is-enabled: ComposerProps.lb-can-add; clicked => { root.ui-action("composer-lb-configure"); } }
                                         }
-                                    }
                                 }
                                 FieldLabel { text: root.indonesian ? "Tautan yang disiapkan" : "Prepared links"; }
                                 EditorBox {
@@ -1455,28 +1475,24 @@ export component ComposerDialog inherits Rectangle {
                     padding: 8px;
                     spacing: 8px;
                     HorizontalBox {
-                        spacing: 6px;
-                        if !root.config-only : GdlButton { text: root.indonesian ? "Salin Command" : "Copy Command"; kind: "mini"; clicked => { root.ui-action("composer-copy"); } }
-                        Rectangle { horizontal-stretch: 1; }
-                    }
-                    HorizontalBox {
                         spacing: 2px;
                         for label[idx] in root.preview-labels : Rectangle {
-                            height: 32px;
-                            horizontal-stretch: 1;
-                            background: #00000000;
+                            height: 28px;
+                            width: idx == 0 ? 72px : idx == 1 ? 130px : idx == 2 ? 88px : 88px;
+                            background: ComposerProps.preview-tab == idx ? #25344b : #00000000;
+                            border-radius: 6px;
                             VerticalBox {
                                 spacing: 0px;
                                 Text {
                                     text: label;
-                                    color: ComposerProps.preview-tab == idx ? Theme.tab-selected-fg : Theme.tab-fg;
-                                    font-size: 10px;
-                                    font-weight: 800;
+                                    color: ComposerProps.preview-tab == idx ? #f3f7ff : Theme.tab-fg;
+                                    font-size: 12px;
+                                    font-weight: 400;
                                     horizontal-alignment: center;
                                     vertical-alignment: center;
-                                    height: 30px;
+                            height: 26px;
                                 }
-                                Rectangle { height: 2px; background: ComposerProps.preview-tab == idx ? Theme.tab-selected-border : #00000000; }
+                                Rectangle { height: 2px; background: #00000000; }
                             }
                             TouchArea { clicked => { ComposerProps.preview-tab = idx; } }
                         }
@@ -1510,6 +1526,10 @@ export component ComposerDialog inherits Rectangle {
                         }
                         GdlButton { text: root.indonesian ? "Periksa draft config saat ini" : "Check current config draft"; kind: "mini"; clicked => { root.ui-action("composer-check-helper"); } }
                     }
+                    if !root.config-only && ComposerProps.preview-tab != 3 : HorizontalBox {
+                        Rectangle { horizontal-stretch: 1; }
+                        GdlButton { text: root.indonesian ? "Salin Command" : "Copy Command"; kind: "mini"; width: 100px; height: 36px; clicked => { root.ui-action("composer-copy"); } }
+                    }
                     if ComposerProps.warnings-text != "" : Text {
                         text: ComposerProps.warnings-text;
                         color: Theme.warning;
@@ -1522,8 +1542,8 @@ export component ComposerDialog inherits Rectangle {
                 spacing: 8px;
                 if !root.config-only : GdlButton { text: root.indonesian ? "Tambah ke Antrean" : "Add to Queue"; kind: "primary"; clicked => { root.ui-action("composer-add-queue"); } }
                 Rectangle { horizontal-stretch: 1; }
-                GdlButton { text: root.config-only ? (root.indonesian ? "Simpan file config" : "Save config file") : (root.indonesian ? "Simpan Default" : "Save Defaults"); clicked => { root.ui-action("composer-save"); } }
-                GdlButton { text: root.indonesian ? "Simpan Sebagai..." : "Save As..."; clicked => { root.ui-action("composer-save-as"); } }
+                if root.config-only : GdlButton { text: root.indonesian ? "Simpan file config" : "Save config file"; clicked => { root.ui-action("composer-save"); } }
+                if root.config-only : GdlButton { text: root.indonesian ? "Simpan Sebagai..." : "Save As..."; clicked => { root.ui-action("composer-save-as"); } }
                 GdlButton { text: root.indonesian ? "Tutup" : "Close"; clicked => { root.ui-action("composer-close"); root.closed(); } }
             }
         }
