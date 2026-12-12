@@ -27,13 +27,14 @@ component ScrollText inherits Rectangle {
         }
     }
     if flick.content-height > flick.height : Rectangle {
-        x: parent.width - 6px;
-        y: -flick.content-y / (flick.content-height - flick.height) * (parent.height - self.height);
-        width: 5px;
+        // Qt vertical scrollbar: 8px opaque handle (#2c3c51) flush with
+        // the editor's right border (screens 07/28/29 thumbs).
+        x: parent.width - 9px;
+        y: 1px + -flick.content-y / (flick.content-height - flick.height) * (parent.height - self.height - 2px);
+        width: 8px;
         height: max(18px, parent.height * flick.height / flick.content-height);
-        border-radius: 2.5px;
+        border-radius: 4px;
         background: Theme.scrollbar-handle-bg;
-        opacity: 0.85;
     }
 }
 
@@ -71,9 +72,12 @@ component HubCard inherits Rectangle {
     border-radius: Theme.radius-card;
     vertical-stretch: 0;
     VerticalBox {
-        padding-left: 10px;
-        padding-right: 10px;
-        padding-top: 9px;
+        // Qt grid margins 10/9/10/10, but Slint's border-box puts the
+        // buttons and card title 2px left/up of Qt's (screen 15 measured
+        // glyphs at x189/y95 vs Qt x191/y98), so the insets grow by 2px.
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 11px;
         padding-bottom: 10px;
         spacing: 6px;
         SectionLabel { text: root.title; height: 18px; vertical-stretch: 0; }
@@ -95,13 +99,13 @@ component HubActionRow inherits HorizontalBox {
         min-width: 145px;
         clicked => { root.activated(root.action-id); }
     }
-    // 12.5px: at 12px Slint's metrics run ~9% narrower than Qt's for
-    // these hints (screen 15: 282px vs 310px), which misaligns every
-    // glyph; 12.5px brings the hint width back onto the Qt measure.
+    // 12px like the Qt subtle labels: at 12.5px Slint's metrics run
+    // ~4% wider than Qt's (screen 15 hints measured 321px vs 310px) and
+    // the two long hints wrap onto a second line that Qt keeps inline.
     Text {
         text: root.hint;
         color: Theme.subtle-fg;
-        font-size: 12.5px;
+        font-size: Theme.font-size-base;
         wrap: word-wrap;
         horizontal-stretch: 1;
         vertical-alignment: center;
@@ -141,7 +145,13 @@ export component FeatureHubDialog inherits Rectangle {
                     border-width: 1px;
                     border-radius: Theme.radius-card;
                     VerticalBox {
-                        padding: 8px;
+                        // +2px top inset: Qt's nav buttons sit 2px lower
+                        // than Slint's at the same 8px margin (screen 15:
+                        // first button y149 vs y147).
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        padding-top: 10px;
+                        padding-bottom: 8px;
                         spacing: 7px;
                         SectionLabel { text: "Feature Hub"; }
                         SubtleText { text: "Project, archive, compression, system, and interface helpers. Queue and Reports stay in the main Tools tab."; }
@@ -225,6 +235,10 @@ export component FeatureHubDialog inherits Rectangle {
                                     // 12px grid margin + 5px: Slint's
                                     // checkbox/combo glyphs sit ~5px
                                     // higher in their rows than Qt's.
+                                    // (13px measured worse on screen 16:
+                                    // 21.26% vs 18.92% — the accumulated
+                                    // row pitch matters more than the
+                                    // first row's offset.)
                                     pad-top: 17px;
                                     pad-bottom: 12px;
                                     pad-left: 12px;
@@ -343,12 +357,13 @@ export component HelpCenterDialog inherits Rectangle {
                     background: Theme.base-bg;
                     border-color: Theme.focus-border;
                     border-width: 1px;
-                    border-radius: Theme.radius-editor;
+                    // The Qt editor border is square-cornered in the grabs.
+                    border-radius: 0px;
                     clip: true;
                     ScrollText {
                         x: 8px;
                         y: 4px;
-                        width: parent.width - 28px;
+                        width: parent.width - 8px;
                         height: parent.height - 12px;
                         text: root.help-text;
                         font-family: Theme.font-mono-family;
@@ -398,12 +413,12 @@ export component MessageDialog inherits Rectangle {
                     background: Theme.base-bg;
                     border-color: Theme.focus-border;
                     border-width: 1px;
-                    border-radius: Theme.radius-editor;
+                    border-radius: 0px;
                     clip: true;
                     ScrollText {
                         x: 8px;
                         y: 4px;
-                        width: parent.width - 16px;
+                        width: parent.width - 8px;
                         height: parent.height - 12px;
                         text: root.message-text;
                     }

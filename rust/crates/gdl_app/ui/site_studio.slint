@@ -62,6 +62,8 @@ component StudioButton inherits Rectangle {
         width: 100%;
         height: 100%;
         text: root.text;
+        // Dashboard QPushButton QSS is font-weight 700.
+        font-weight: 700;
         color: !root.enabled ? #667386 : root.primary ? #58eee0 : #c4cede;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -197,7 +199,8 @@ export component SiteStudioScreen inherits Rectangle {
             Rectangle {
                 x: 16px; y: 118px; width: 1008px; height: 581px;
                 background: #11161d;
-                border-color: #303a48; border-width: 1px; border-radius: 10px;
+                // Qt pane corners render square in the grabs.
+                border-color: #303a48; border-width: 1px; border-radius: 0px;
                 clip: true;
             }
 
@@ -243,21 +246,21 @@ export component SiteStudioScreen inherits Rectangle {
                         Rectangle {
                             x: 9px; y: 37px; width: 471px; height: 140px;
                             background: #11161d;
-                            border-color: #202937; border-width: 1px; border-radius: 9px;
+                            border-color: #202937; border-width: 1px; border-radius: 0px;
                             Text { x: 9px; y: 3px; width: 440px; height: 17px; text: "Include profile sections · default"; color: #c7d2e4; font-size: 12px; }
                             Text { x: 9px; y: 28px; width: 453px; height: 17px; text: "A (comma-separated) list of subcategories to include when processing a user profile."; color: #aeb8c8; font-size: 12px; }
                             StudioCheck { x: 8px; y: 50px; width: 185px; height: 28px; text: "Posts (photos and videos)"; checked: true; }
                             StudioCheck { x: 201px; y: 50px; width: 120px; height: 28px; text: "Reels"; }
                             StudioCheck { x: 8px; y: 78px; width: 185px; height: 28px; text: "Tagged posts"; }
                             StudioCheck { x: 201px; y: 78px; width: 120px; height: 28px; text: "Stories"; }
-                            StudioCheck { x: 8px; y: 106px; width: 185px; height: 28px; text: "Story highlights"; }
-                            StudioCheck { x: 201px; y: 106px; width: 170px; height: 28px; text: "Profile information"; }
+                            StudioCheck { x: 8px; y: 100px; width: 185px; height: 28px; text: "Story highlights"; }
+                            StudioCheck { x: 201px; y: 100px; width: 170px; height: 28px; text: "Profile information"; }
                             StudioButton { x: 379px; y: 79px; width: 76px; height: 34px; text: "Use default"; enabled: false; }
                         }
                         Rectangle {
                             x: 489px; y: 37px; width: 487px; height: 140px;
                             background: #11161d;
-                            border-color: #202937; border-width: 1px; border-radius: 9px;
+                            border-color: #202937; border-width: 1px; border-radius: 0px;
                             Text { x: 9px; y: 3px; width: 440px; height: 17px; text: "Video downloads · default"; color: #c7d2e4; font-size: 12px; }
                             Text { x: 9px; y: 28px; width: 469px; height: 17px; text: "Choose how videos are downloaded. The selected mode is explained below."; color: #aeb8c8; font-size: 12px; }
                             Text { x: 9px; y: 53px; width: 469px; height: 17px; text: "Enabled — Download videos using the default mode (yt-dlp)."; color: #aeb8c8; font-size: 12px; }
@@ -333,7 +336,7 @@ export component SiteStudioScreen inherits Rectangle {
                     Rectangle {
                         x: 26px; y: 240px; width: 374px; height: 459px;
                         background: #070b12;
-                        border-color: #202937; border-width: 1px; border-radius: 9px;
+                        border-color: #202937; border-width: 1px; border-radius: 0px;
                         clip: true;
                         Rectangle { x: 1px; y: 1px; width: parent.width - 2px; height: 44px; background: #090e17; }
                         Text { x: 0px; y: 0px; width: 197px; height: 45px; text: "Setting"; color: #8291aa; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
@@ -363,7 +366,7 @@ export component SiteStudioScreen inherits Rectangle {
                         Text { x: 208px; y: 405px; width: 166px; height: 45px; text: "extractor.*"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
                         Rectangle {
                             x: parent.width - 9px; y: 1px; width: 8px; height: parent.height - 2px; background: #080c13;
-                            Rectangle { width: 8px; height: 26px; border-radius: 4px; background: #2c3c51; }
+                            Rectangle { x: 0px; y: 1px; width: 8px; height: 26px; border-radius: 4px; background: #2c3c51; }
                         }
                     }
                     // Right column: description box, scope combo,
@@ -380,7 +383,7 @@ export component SiteStudioScreen inherits Rectangle {
                     Rectangle {
                         x: 419px; y: 402px; width: 573px; height: 192px;
                         background: #070b12;
-                        border-color: #1f2c3e; border-width: 1px; border-radius: 9px;
+                        border-color: #1f2c3e; border-width: 1px; border-radius: 0px;
                         clip: true;
                         Rectangle { x: 1px; y: 1px; width: parent.width - 2px; height: 44px; background: #090e17; }
                         Rectangle { y: 45px; width: 100%; height: 1px; background: #28364a; }
@@ -410,7 +413,7 @@ export component SiteStudioScreen inherits Rectangle {
                     Rectangle {
                         x: 26px; y: 240px; width: 374px; height: 459px;
                         background: #070b12;
-                        border-color: #202937; border-width: 1px; border-radius: 9px;
+                        border-color: #202937; border-width: 1px; border-radius: 0px;
                         clip: true;
                         Rectangle { x: 1px; y: 1px; width: parent.width - 2px; height: 44px; background: #090e17; }
                         Text { x: 0px; y: 0px; width: 197px; height: 45px; text: "Setting"; color: #8291aa; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
@@ -440,12 +443,12 @@ export component SiteStudioScreen inherits Rectangle {
                         Text { x: 208px; y: 405px; width: 166px; height: 45px; text: "extractor.*"; color: #c7d2e4; font-size: 12px; vertical-alignment: center; }
                         Rectangle {
                             x: parent.width - 9px; y: 1px; width: 8px; height: parent.height - 2px; background: #080c13;
-                            Rectangle { width: 8px; height: 26px; border-radius: 4px; background: #2c3c51; }
+                            Rectangle { x: 0px; y: 1px; width: 8px; height: 26px; border-radius: 4px; background: #2c3c51; }
                         }
                     }
                     // Right column: description box, scope combo,
                     // typed-value controls and the pattern table.
-                    Rectangle { x: 418px; y: 167px; width: 574px; height: 120px; background: #080d13; border-color: #303a48; border-width: 1px; border-radius: 9px; }
+                    Rectangle { x: 418px; y: 167px; width: 574px; height: 120px; background: #080d13; border-color: #303a48; border-width: 1px; border-radius: 0px; }
                     Text { x: 424px; y: 174px; width: 562px; height: 112px; text: "A `Format String` to generate filenames for downloaded files. If this is an\nobject, it must contain Conditions_ mapping to the `Format String` to use.\nThese Conditions_ are evaluated in the specified order until one evaluates to\nTrue. When none match, the \"\" entry or the extractor's default filename `Format\nString` is used. The available replacement keys depend on the extractor used.\nA List of keys for a specific one can be acquired by calling gallery-dl with\nthe -K/--list-keywords command-line option. For example: .. code:: $ gallery-dl\n-K http://seiga.nicovideo.jp/seiga/im5977527 Keywords for directory names:"; color: #d9e4f5; font-family: Theme.font-mono-family; font-size: Theme.font-size-mono; wrap: word-wrap; vertical-alignment: top; }
                     Text { x: 420px; y: 297px; width: 572px; height: 17px; text: "extractor.filename · Manual default"; color: #aeb8c8; font-size: 12px; }
                     StudioCombo { x: 418px; y: 321px; width: 574px; text: "All websites (shared setting)"; }
@@ -456,7 +459,7 @@ export component SiteStudioScreen inherits Rectangle {
                     Rectangle {
                         x: 419px; y: 493px; width: 573px; height: 192px;
                         background: #070b12;
-                        border-color: #1f2c3e; border-width: 1px; border-radius: 9px;
+                        border-color: #1f2c3e; border-width: 1px; border-radius: 0px;
                         clip: true;
                         Rectangle { x: 1px; y: 1px; width: parent.width - 2px; height: 44px; background: #090e17; }
                         Rectangle { y: 45px; width: 100%; height: 1px; background: #28364a; }
@@ -514,7 +517,7 @@ export component SiteStudioScreen inherits Rectangle {
                 Rectangle {
                     x: 17px; y: 146px; width: 1006px; height: 552px;
                     background: #00000000;
-                    border-color: #303a48; border-width: 1px; border-radius: 10px;
+                    border-color: #303a48; border-width: 1px; border-radius: 0px;
                 }
                 if root.screen == 63 : Rectangle {
                     x: 17px; y: 119px; width: 102px; height: 28px;
@@ -547,7 +550,7 @@ export component SiteStudioScreen inherits Rectangle {
                     Rectangle {
                         x: 27px; y: 284px; width: 985px; height: 206px;
                         background: #070b12;
-                        border-color: #202937; border-width: 1px; border-radius: 9px;
+                        border-color: #202937; border-width: 1px; border-radius: 0px;
                         clip: true;
                         Rectangle { x: 1px; y: 1px; width: parent.width - 2px; height: 44px; background: #090e17; }
                         Text { x: 0px; y: 0px; width: 139px; height: 45px; text: "Option"; color: #8291aa; font-size: 10px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
@@ -586,7 +589,7 @@ export component SiteStudioScreen inherits Rectangle {
                         Text { x: 875px; y: 180px; width: 110px; height: 45px; text: "Documented"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
                         Rectangle {
                             x: parent.width - 10px; y: 1px; width: 8px; height: parent.height - 2px; background: #080c13;
-                            Rectangle { width: 8px; height: 26px; border-radius: 4px; background: #2c3c51; }
+                            Rectangle { x: 0px; y: 1px; width: 8px; height: 26px; border-radius: 4px; background: #2c3c51; }
                         }
                     }
                     Text { x: 27px; y: 500px; width: 986px; height: 32px; text: "General option · Built-in default · Archive\nSQLite download archive path."; color: #aeb8c8; font-size: 12px; vertical-alignment: top; }
@@ -614,7 +617,9 @@ export component SiteStudioScreen inherits Rectangle {
             }
 
             // -- Footer buttons (708): finish_site_studio ------------------
-            StudioButton { x: 804px; y: 708px; width: 124px; text: "Keep draft & return"; }
+            // Qt renders "&" as the mnemonic marker (hidden); the grab
+            // shows "Keep draft return".
+            StudioButton { x: 804px; y: 708px; width: 124px; text: "Keep draft return"; }
             StudioButton { x: 937px; y: 708px; width: 87px; text: "Save config"; }
         }
     }

@@ -221,7 +221,9 @@ component ScrollMessage inherits Rectangle {
     height: 100%;
     Text {
         x: root.big-header ? 16px : 10px;
-        y: root.big-header ? 16px : 10px;
+        // Archive Help title glyphs sit at y21-38 in Qt (widget top ~9px
+        // from the default dialog layout margin); 16px put Slint's 3px low.
+        y: root.big-header ? 13px : 10px;
         width: parent.width - (root.big-header ? 32px : 20px);
         height: root.big-header ? 27px : 18px;
         text: root.title;
@@ -233,24 +235,42 @@ component ScrollMessage inherits Rectangle {
     Rectangle {
         x: root.big-header ? 16px : 10px;
         y: root.big-header ? 49px : 35px;
-        width: parent.width - (root.big-header ? 40px : 20px);
+        // Archive Help box spans x16..743 (760px dialog); the scroll
+        // message box spans x10..589 (600px dialog).
+        width: parent.width - (root.big-header ? 32px : 20px);
         height: parent.height - (root.big-header ? 110px : 88px);
-        background: #080d13;
-        border-color: root.big-header ? #243246 : #38daca;
+        background: Theme.base-bg;
+        // The editor has focus in the Qt grabs (:focus border #38daca)
+        // and its corners are square, for both dialog variants.
+        border-color: #38daca;
         border-width: 1px;
-        border-radius: 9px;
+        border-radius: 0px;
         clip: true;
-        Text {
+        body-text := Text {
             x: 5px;
             // Qt's plain-text viewport insets the first line by ~5px;
             // Slint's glyphs land 2px lower with a 7px inset.
             y: 5px;
-            width: parent.width - 10px;
+            // The Qt viewport wraps 10px inside the right border (the
+            // scrollbar column); Slint breaks after "/" where Qt keeps
+            // the word whole, so trim a few more px to hold Qt's wrap
+            // points (screen 28 measured best at -14px).
+            width: parent.width - 14px;
             text: root.body;
             color: #f4f7ff;
             font-family: Theme.font-mono-family;
             font-size: 12px;
             wrap: word-wrap;
+        }
+        // Qt vertical scrollbar thumb (8px, #2c3c51) at the box right
+        // edge, sized by the visible fraction of the wrapped body.
+        if body-text.preferred-height > parent.height - 2px : Rectangle {
+            x: parent.width - 9px;
+            y: 1px;
+            width: 8px;
+            height: max(18px, (parent.height - 2px) * (parent.height - 2px) / body-text.preferred-height);
+            border-radius: 4px;
+            background: #2c3c51;
         }
     }
     QtButton {
@@ -270,11 +290,13 @@ component QuestionMessage inherits Rectangle {
     height: 100%;
     Rectangle {
         x: 16px;
-        y: 16px;
+        // Qt question icon in the grabs is a 48x45 disc (y16..60) with a
+        // faint vertical gradient, brightest at the top.
+        y: 15px;
         width: 48px;
-        height: 48px;
-        border-radius: 24px;
-        background: @linear-gradient(135deg, #43aeea 0%, #128ad8 45%, #0a6db8 100%);
+        height: 46px;
+        border-radius: 23px;
+        background: @linear-gradient(180deg, #1a97e0 0%, #0782d8 100%);
         Text {
             width: 100%;
             height: 100%;

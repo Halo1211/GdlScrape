@@ -346,7 +346,9 @@ export component ManageDialog inherits Rectangle {
                     background: Theme.dialog-bg;
                     border-color: Theme.tab-pane-border;
                     border-width: 1px;
-                    border-radius: 10px;
+                    // The Qt pane corners render square in the grabs
+                    // (the QTabBar overlaps the top corners).
+                    border-radius: 0px;
                     clip: true;
                     VerticalLayout {
                         padding-left: 13px;
@@ -696,7 +698,13 @@ export component ManageDialog inherits Rectangle {
                                 border-width: 1px;
                                 border-radius: Theme.radius-card;
                                 VerticalBox {
-                                    padding: 11px;
+                                    // Screen 11: Qt's group insets put the
+                                    // first checkbox 3px lower and the card
+                                    // 6px taller than at a uniform 11px.
+                                    padding-left: 11px;
+                                    padding-right: 11px;
+                                    padding-top: 14px;
+                                    padding-bottom: 14px;
                                     spacing: 8px;
                                     CheckControl { text: "Monitor clipboard and add new HTTP(S) URLs to the queue"; checked <=> root.inbox-enabled; }
                                     HorizontalBox {
@@ -734,6 +742,12 @@ export component ManageDialog inherits Rectangle {
                                 Rectangle {
                                     height: 66px;
                                     Text {
+                                        // Slint glyphs land a few px below
+                                        // Qt's for the same widget top
+                                        // (screen 12: y94 vs y86 before the
+                                        // offset); pull the text up inside
+                                        // the fixed slot.
+                                        y: -3px;
                                         width: parent.width;
                                         text: "Account profiles keep login settings reusable and scoped to one gallery-dl site. Secret simply means a password, API key, or token. Those values are stored by System keyring (Windows Credential Manager); the library database stores only a random reference. A temporary protected config is created only while a download runs. OAuth sessions use a separate private cache per profile.";
                                         color: Theme.label-fg;
@@ -789,6 +803,10 @@ export component ManageDialog inherits Rectangle {
                                             color: Theme.label-fg;
                                             font-size: Theme.font-size-base;
                                             wrap: word-wrap;
+                                            // Qt centres the hint in the row
+                                            // (glyphs y398-409); top-aligned
+                                            // Slint text sat 11px higher.
+                                            vertical-alignment: center;
                                             col: 2; colspan: 2;
                                         }
                                     }

@@ -743,8 +743,10 @@ export component SizedMenuItem inherits Rectangle {
     border-radius: 5px;
     background: ta.has-hover && root.is-enabled ? Theme.menu-selected-bg : #00000000;
     Text {
-        x: 10px;
-        width: parent.width - 38px;
+        // QMenu padding (6px) + item padding-left (10px) + border (1px)
+        // put the glyphs 1px further right than a bare 10px inset.
+        x: 11px;
+        width: parent.width - 39px;
         height: parent.height;
         text: root.text;
         color: !root.is-enabled ? Theme.disabled-fg : ta.has-hover ? Theme.menu-selected-fg : Theme.menu-item-fg;

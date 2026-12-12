@@ -47,7 +47,9 @@ export component HeaderBar inherits Rectangle {
                     height: 56px;
                     HorizontalLayout {
                         x: 0px;
-                        y: 8px;
+                        // Qt's brand VBox is top-aligned in the header
+                        // (title glyphs y20); centering at y8 put them 6px low.
+                        y: 2px;
                         height: 24px;
                         spacing: 7px;
                         alignment: start;
