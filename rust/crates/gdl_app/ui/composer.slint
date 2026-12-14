@@ -249,21 +249,33 @@ component FlowNode inherits Rectangle {
     VerticalBox {
         padding-left: root.compact ? 12px : 11px;
         padding-right: root.compact ? 12px : 11px;
-        padding-top: root.compact ? 8px : 7px;
-        spacing: 2px;
+        padding-top: root.compact ? 10px : 9px;
+        spacing: 0px;
         Text {
             text: root.step + "  " + root.title;
             color: Theme.dark ? #eaf1ff : #172033;
             font-size: root.compact ? 19px : 18px;
             font-weight: 800;
             font-family: Theme.font-body-family;
+            // Shorter title box: Qt puts the detail line at box+28
+            // (glyphs ~box+36 for 92px nodes); the natural Slint line
+            // height pushed it ~5px lower.  Glyphs stay centred.
+            height: 20px;
         }
         Text {
             text: root.detail;
             color: Theme.dark ? #9aa7ba : #5f6f84;
             font-size: root.compact ? 19px : 18px;
             font-family: Theme.font-body-family;
-            wrap: root.compact ? no-wrap : word-wrap;
+            wrap: word-wrap;
+            // Qt draws the detail inside rect.adjusted(10, 28, -10, -6)
+            // and clips there: 68px nodes show one line, 92px config
+            // nodes two.  Keep the same visible lines (top-aligned so
+            // the fixed height does not centre the block) instead of
+            // letting the next line peek over the border.
+            height: root.height - 44px;
+            vertical-alignment: top;
+            overflow: clip;
         }
     }
 }
@@ -273,11 +285,19 @@ export component ComposerFlowchart inherits Rectangle {
     in property <bool> compact: false;
     height: root.compact ? 310px : 314px;
     background: #00000000;
-    // Arrows (lines + triangular heads), one Path per connection.
+    // Arrows (lines + filled triangular heads).  Slint scales a Path's
+    // bounding box into the element unless the viewbox is pinned, which
+    // flung the heads to the element edges; pin it to the full size so
+    // command coordinates are literal pixels.  Endpoints mirror the
+    // FlowNode boxes below (top row mid y=55, preview mid y=149).
     Path {
-        x: 0px; y: root.compact ? 2px : 0px; width: root.compact ? 860px : 940px; height: root.compact ? 310px : 314px;
+        x: 0px; y: 0px; width: root.compact ? 860px : 940px; height: root.compact ? 310px : 314px;
+        viewbox-x: 0; viewbox-y: 0;
+        viewbox-width: root.compact ? 860 : 940;
+        viewbox-height: root.compact ? 310 : 314;
         stroke: Theme.dark ? #35c8d0 : #087f7b; stroke-width: 2px;
-        commands: root.compact ? "M 210 53 L 218 53 M 218 48 L 228 53 L 218 58 Z M 421 53 L 429 53 M 429 48 L 439 53 L 429 58 Z M 421 53 L 437 200 M 426 197 L 437 206 L 438 196 Z M 537 87 L 537 112 M 532 112 L 537 122 L 542 112 Z M 537 206 L 537 187 M 532 187 L 537 177 L 542 187 Z M 633 138 L 641 138 M 641 133 L 651 138 L 641 143 Z M 748 182 L 748 207 M 743 207 L 748 216 L 753 207 Z" : "M 218 44 L 246 44 M 236 39 L 246 44 L 236 49 Z M 452 44 L 480 44 M 470 39 L 480 44 L 470 49 Z M 452 78 L 480 206 M 475 196 L 480 206 L 485 196 Z M 583 78 L 583 104 M 578 94 L 583 104 L 588 94 Z M 583 206 L 583 172 M 578 182 L 583 172 L 588 182 Z M 686 138 L 714 138 M 704 133 L 714 138 L 704 143 Z M 817 172 L 817 206 M 812 196 L 817 206 L 822 196 Z";
+        fill: Theme.dark ? #35c8d0 : #087f7b;
+        commands: root.compact ? "M 207 55 L 223 55 M 213 50 L 223 55 L 213 60 Z M 418 55 L 434 55 M 424 50 L 434 55 L 424 60 Z M 418 89 L 434 208 M 438 197 L 434 208 L 428 199 Z M 532 89 L 532 115 M 527 105 L 532 115 L 537 105 Z M 532 208 L 532 183 M 527 193 L 532 183 L 537 193 Z M 629 149 L 645 149 M 635 144 L 645 149 L 635 154 Z M 743 183 L 743 208 M 738 198 L 743 208 L 748 198 Z" : "M 218 55 L 246 55 M 236 50 L 246 55 L 236 60 Z M 452 55 L 480 55 M 470 50 L 480 55 L 470 60 Z M 452 89 L 480 209 M 483 198 L 480 209 L 473 200 Z M 583 89 L 583 115 M 578 105 L 583 115 L 588 105 Z M 583 209 L 583 183 M 578 193 L 583 183 L 588 193 Z M 686 149 L 714 149 M 704 144 L 714 149 L 704 154 Z M 817 183 L 817 209 M 812 199 L 817 209 L 822 199 Z";
     }
     FlowNode { compact: root.compact; x: 12px; y: root.compact ? 21px : 21px; width: root.compact ? 195px : 206px; height: 68px; step: "1"; title: root.indonesian ? "Masukkan URL" : "Add URLs"; detail: root.indonesian ? "Satu URL per baris." : "One URL per line."; }
     FlowNode { compact: root.compact; x: root.compact ? 223px : 246px; y: root.compact ? 21px : 21px; width: root.compact ? 195px : 206px; height: 68px; step: "2"; title: root.indonesian ? "Pilih scope" : "Choose scope"; detail: root.indonesian ? "Sekali pakai atau default." : "One job or saved defaults."; }
@@ -290,7 +310,7 @@ export component ComposerFlowchart inherits Rectangle {
         x: 12px; y: root.compact ? 283px : 284px; width: root.compact ? 830px : 908px; height: 24px;
         horizontal-alignment: center;
         color: Theme.dark ? #9aa7ba : #5f6f84;
-        font-size: root.compact ? 20px : 10px;
+        font-size: 20px;
         text: root.indonesian ? "Opsi, Login & Cookies, dan preset situs bersifat opsional; gunakan hanya jika diperlukan." : "Options, Login & Cookies, and site presets are optional; use them only when needed.";
     }
 }
@@ -301,17 +321,13 @@ export component ComposerConfigFlowchart inherits Rectangle {
     background: #00000000;
     Path {
         x: 0px; y: 0px; width: 850px; height: 150px;
-        stroke: #00000000; stroke-width: 2px;
-        commands: "M 167 63 L 176 63 M 176 58 L 186 63 L 176 68 Z M 341 63 L 350 63 M 350 58 L 360 63 L 350 68 Z M 515 63 L 524 63 M 524 58 L 534 63 L 524 68 Z";
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 850; viewbox-height: 150;
+        stroke: Theme.dark ? #35c8d0 : #087f7b; stroke-width: 2px;
+        fill: Theme.dark ? #35c8d0 : #087f7b;
+        commands: "M 204 62 L 221 62 M 211 57 L 221 62 L 211 67 Z M 412 62 L 429 62 M 419 57 L 429 62 L 419 67 Z M 620 62 L 639 62 M 629 57 L 639 62 L 629 67 Z";
     }
-    Rectangle { x: 204px; y: 60px; width: 10px; height: 2px; background: Theme.dark ? #35c8d0 : #087f7b; }
-    Text { x: 210px; y: 52px; width: 12px; height: 18px; text: "â–¶"; color: Theme.dark ? #35c8d0 : #087f7b; font-size: 12px; vertical-alignment: center; }
-    Rectangle { x: 412px; y: 60px; width: 10px; height: 2px; background: Theme.dark ? #35c8d0 : #087f7b; }
-    Text { x: 418px; y: 52px; width: 12px; height: 18px; text: "â–¶"; color: Theme.dark ? #35c8d0 : #087f7b; font-size: 12px; vertical-alignment: center; }
-    Rectangle { x: 620px; y: 60px; width: 10px; height: 2px; background: Theme.dark ? #35c8d0 : #087f7b; }
-    Text { x: 626px; y: 52px; width: 12px; height: 18px; text: "â–¶"; color: Theme.dark ? #35c8d0 : #087f7b; font-size: 12px; vertical-alignment: center; }
     FlowNode { x: 13px; y: 16px; width: 191px; height: 92px; step: "1"; title: root.indonesian ? "Folder unduhan" : "Download folder"; detail: root.indonesian ? "Tempat menyimpan file." : "Where files will be saved."; }
-    FlowNode { x: 221px; y: 16px; width: 191px; height: 92px; step: "2"; title: root.indonesian ? "Pengaturan situs" : "Website setting"; detail: root.indonesian ? "Pilih situs; ubah yang perlu." : "Choose a site; change what you need."; }
+    FlowNode { x: 221px; y: 16px; width: 191px; height: 92px; step: "2"; title: root.indonesian ? "Pengaturan situs" : "Website settings"; detail: root.indonesian ? "Pilih situs; ubah yang perlu." : "Choose a site; change what you need."; }
     FlowNode { x: 429px; y: 16px; width: 191px; height: 92px; step: "3"; title: root.indonesian ? "Periksa perubahan" : "Review changes"; detail: root.indonesian ? "Lihat hasil sebelum simpan." : "Check the result before saving."; }
     FlowNode { x: 639px; y: 16px; width: 191px; height: 92px; step: "4"; title: root.indonesian ? "Simpan config" : "Save config"; detail: root.indonesian ? "Siap dipakai untuk unduhan." : "Ready for your next downloads."; }
 }
@@ -949,20 +965,20 @@ export component ComposerDialog inherits Rectangle {
                 padding-right: 0px; padding-top: 0px; padding-bottom: 0px;
                 spacing: 2px;
                 for label[idx] in root.tab-labels : Rectangle {
-                    height: 28px;
+                    height: 26px;
                     width: root.config-only ? (idx == 0 ? 70px : idx == 1 ? 80px : idx == 2 ? 64px : idx == 3 ? 64px : idx == 4 ? 98px : idx == 5 ? 44px : 58px) : (idx == 0 ? 80px : idx == 1 ? 145px : idx == 2 ? 150px : idx == 3 ? 125px : idx == 4 ? 44px : 62px);
                     background: ComposerProps.active-tab == idx ? #25344b : #17212f;
                     border-radius: 7px;
                     VerticalBox {
                         spacing: 0px;
                         Text {
-                            text: label;
+                            text: label == "Login & Cookies" ? "Login  Cookies" : label;
                             color: ComposerProps.active-tab == idx ? #f3f7ff : Theme.tab-fg;
                             font-size: 12px;
                             font-weight: 400;
                             horizontal-alignment: center;
                             vertical-alignment: center;
-                            height: 26px;
+                            height: 24px;
                         }
                         Rectangle { height: 2px; background: #00000000; }
                     }
@@ -991,8 +1007,9 @@ export component ComposerDialog inherits Rectangle {
                         }
                         Panel {
                             show-title: false;
+                            pad-top: 18px;
                             GridLayout {
-                                spacing: 8px;
+                                spacing: 15px;
                                 Row {
                                     Text { text: root.indonesian ? "TUJUAN ANDA" : "YOUR GOAL"; color: Theme.label-fg; font-size: 10px; font-weight: 800; }
                                     Text { text: root.indonesian ? "PILIH" : "CHOOSE"; color: Theme.label-fg; font-size: 10px; font-weight: 800; }
@@ -1088,14 +1105,14 @@ export component ComposerDialog inherits Rectangle {
                     background: Theme.dialog-bg; clip: true;
                     ComposerConfigFlowchart { x: 13px; y: 15px; width: 850px; indonesian: root.indonesian; }
                     SubtleText { x: 13px; y: 169px; width: 840px; height: 16px; text: root.indonesian ? "Mulai di sini. Ubah yang diperlukan; pengaturan lainnya memakai bawaan gallery-dl. Pengaturan berlaku untuk semua situs kecuali Anda memilih situs tertentu." : "Start here. Change only what you need; gallery-dl supplies defaults for the rest. Settings apply to every website unless you choose a specific website."; }
-                    GdlButton { x: 14px; y: 196px; width: 840px; height: 36px; kind: "mini"; text: root.indonesian ? "Gunakan config yang sudah ada sebagai contoh…" : "Use an existing config as a starting point…"; clicked => { root.ui-action("composer-import-config"); } }
-                    GdlLineEdit { x: 14px; y: 242px; width: 840px; height: 34px; text <=> ComposerProps.example-search-text; placeholder-text: root.indonesian ? "Cari contoh berdasarkan situs atau kegunaan…" : "Find examples by website or purpose…"; }
-                    GdlComboBox { x: 13px; y: 286px; width: 714px; height: 35px; model: ComposerProps.example-model; current-value: ComposerProps.example-model.length > 0 ? ComposerProps.example-model[ComposerProps.example-index] : ""; selected(_) => { root.ui-action("composer-example-selected"); } }
-                    GdlButton { x: 737px; y: 286px; width: 116px; height: 35px; kind: "mini"; text: root.indonesian ? "Pakai contoh ini" : "Use this example"; is-enabled: ComposerProps.example-model.length > 0; clicked => { root.ui-action("composer-use-example"); } }
-                    Text { x: 13px; y: 327px; width: 840px; height: 32px; text: ComposerProps.example-description; color: Theme.subtle-fg; font-size: 11px; wrap: word-wrap; }
-                    SubtleText { x: 13px; y: 360px; width: 840px; height: 16px; text: root.indonesian ? "Memuat contoh akan mengganti draft. Pilih folder, tinjau, lalu Simpan Sebagai." : "Loading replaces the draft. Choose your folder, review, then Save As."; }
-                    Text { x: 13px; y: 388px; width: 840px; height: 16px; text: ComposerProps.example-source != "" ? (root.indonesian ? "Baca sumber contoh" : "Read the source example") : ""; color: Theme.link; font-size: 12px; }
-                    Text { x: 13px; y: 414px; width: 840px; height: 16px; text: (root.indonesian ? "Folder unduhan: " : "Download folder: ") + (ComposerProps.destination-text != "" ? ComposerProps.destination-text : "./gallery-dl/"); color: Theme.field-label-fg; font-size: 12px; }
+                    GdlButton { x: 14px; y: 199px; width: 840px; height: 36px; kind: "mini"; text: root.indonesian ? "Gunakan config yang sudah ada sebagai contoh…" : "Use an existing config as a starting point…"; clicked => { root.ui-action("composer-import-config"); } }
+                    GdlLineEdit { x: 14px; y: 244px; width: 840px; height: 34px; text <=> ComposerProps.example-search-text; placeholder-text: root.indonesian ? "Cari contoh berdasarkan situs atau kegunaan…" : "Find examples by website or purpose…"; }
+                    GdlComboBox { x: 13px; y: 288px; width: 714px; height: 35px; model: ComposerProps.example-model; current-value: ComposerProps.example-model.length > 0 ? ComposerProps.example-model[ComposerProps.example-index] : ""; selected(_) => { root.ui-action("composer-example-selected"); } }
+                    GdlButton { x: 737px; y: 288px; width: 116px; height: 35px; kind: "mini"; text: root.indonesian ? "Pakai contoh ini" : "Use this example"; is-enabled: ComposerProps.example-model.length > 0; clicked => { root.ui-action("composer-use-example"); } }
+                    Text { x: 13px; y: 332px; width: 840px; height: 32px; text: ComposerProps.example-description; color: Theme.subtle-fg; font-size: 11px; wrap: word-wrap; }
+                    SubtleText { x: 13px; y: 365px; width: 840px; height: 16px; text: root.indonesian ? "Memuat contoh akan mengganti draft. Pilih folder, tinjau, lalu Simpan Sebagai." : "Loading replaces the draft. Choose your folder, review, then Save As."; }
+                    Text { x: 13px; y: 393px; width: 840px; height: 16px; text: ComposerProps.example-source != "" ? (root.indonesian ? "Baca sumber contoh" : "Read the source example") : ""; color: #58a6ff; font-size: 12px; font-weight: 600; }
+                    Text { x: 13px; y: 416px; width: 840px; height: 16px; text: (root.indonesian ? "Folder unduhan: " : "Download folder: ") + (ComposerProps.destination-text != "" ? ComposerProps.destination-text : "./gallery-dl/"); color: Theme.field-label-fg; font-size: 12px; }
                     Rectangle { x: parent.width - 9px; y: 0px; width: 8px; height: 275px; background: Theme.scrollbar-handle-bg; border-radius: 4px; opacity: 0.65; }
                 }                // --- Tab 1: Download / Defaults ---
                 if root.content-tab == 1 : ScrollView {
@@ -1410,7 +1427,7 @@ export component ComposerDialog inherits Rectangle {
                                     x: 144px + (arrow * 193px);
                                     y: 4px;
                                     width: 40px;
-                                    height: 24px;
+                            height: 26px;
                                     border-radius: 12px;
                                     border-width: 1px;
                                     border-color: Theme.pill-good-border;
@@ -1676,7 +1693,7 @@ export component ComposerDialog inherits Rectangle {
                         padding: 0px;
                         spacing: 2px;
                         for label[idx] in root.preview-labels : Rectangle {
-                            height: 28px;
+                            height: 26px;
                             width: idx == 0 ? 104px : idx == 1 ? 120px : idx == 2 ? 99px : 92px;
                             background: ComposerProps.preview-tab == idx ? #25344b : #00000000;
                             border-radius: 6px;
@@ -1689,7 +1706,7 @@ export component ComposerDialog inherits Rectangle {
                                     font-weight: 400;
                                     horizontal-alignment: center;
                                     vertical-alignment: center;
-                            height: 26px;
+                                    height: 26px;
                                 }
                                 Rectangle { height: 2px; background: #00000000; }
                             }

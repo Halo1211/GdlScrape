@@ -22,7 +22,7 @@ export component FieldLabel inherits Text {
 }
 
 export component SubtleText inherits Text {
-    color: Theme.subtle-fg;
+    color: Theme.description-fg;
     font-size: Theme.font-size-base;
     font-family: Theme.font-body-family;
     wrap: word-wrap;
@@ -277,7 +277,7 @@ export component GdlButton inherits Rectangle {
             // themes.py QSS sets QPushButton weight 600 (900 only
             // for #primary/#danger); at 700 the Semibold/Bold face
             // swap thickened every button label vs the captures.
-            font-weight: root.kind == "primary" || root.kind == "danger" ? 900 : 600;
+            font-weight: root.kind == "primary" || root.kind == "danger" ? 900 : 700;
             color: root.fg;
         }
         if root.trailing-icon-kind != "" && !root.trailing-at-right : VerticalLayout {
