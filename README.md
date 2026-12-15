@@ -1,11 +1,25 @@
-# GdlScrape
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="crates/gdl_app/assets/gdlscrape-logo-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="crates/gdl_app/assets/gdlscrape-logo-light.png">
+    <img src="crates/gdl_app/assets/gdlscrape-logo-light.png" alt="GdlScrape logo" width="160">
+  </picture>
+</p>
 
-[![CI](https://github.com/Halo1211/GdlScrape/actions/workflows/ci.yml/badge.svg)](https://github.com/Halo1211/GdlScrape/actions/workflows/ci.yml)
+<h1 align="center">GdlScrape</h1>
+
+<p align="center">
+  <a href="https://github.com/Halo1211/GdlScrape/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Halo1211/GdlScrape?color=35e5c7"></a>
+  <a href="https://github.com/Halo1211/GdlScrape/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/Halo1211/GdlScrape/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="Rust and Slint" src="https://img.shields.io/badge/Rust%20%2B%20Slint-desktop-ea6a2c">
+  <img alt="Windows executable" src="https://img.shields.io/badge/platform-Windows-48bfe3">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-f038d1"></a>
+</p>
 
 GdlScrape is a Rust desktop download manager with a Slint interface. It uses
-[gallery-dl](https://github.com/mikf/gallery-dl) to extract and download media.
-The application includes a visual queue, link builder, configuration editors,
-job imports, account profiles, schedules, history, and reports.
+[gallery-dl](https://github.com/mikf/gallery-dl) to extract and download media,
+and includes a visual queue, link builder, configuration editors, job imports,
+account profiles, schedules, history, and reports.
 
 ## Download
 
