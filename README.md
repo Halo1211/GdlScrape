@@ -21,6 +21,8 @@ GdlScrape is a Rust desktop download manager with a Slint interface. It uses
 and includes a visual queue, link builder, configuration editors, job imports,
 account profiles, schedules, history, and reports.
 
+![GdlScrape dashboard](docs/images/gdlscrape-dashboard-rust.png)
+
 ## Download
 
 Grab `GdlScrape.exe` from the [latest release](https://github.com/Halo1211/GdlScrape/releases/latest).
