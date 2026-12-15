@@ -42,6 +42,7 @@ implementation is archived under `old/`.
 - `gallery-dl --version` probes are bounded by a 12 second timeout.
 - Closing the application waits for workers; if one is still running the close is delayed instead of finalizing the run.
 - Opener child processes are reaped (no zombies on Unix).
+- The Windows executable uses the GUI subsystem, so no console window opens, and it carries the application icon and version metadata.
 - The screen-parity script no longer has a capture fallback pointing at another machine and treats size mismatches as failures.
 
 ## 1.0.5 — 2026-10-22

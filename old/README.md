@@ -9,7 +9,7 @@
 <h1 align="center">GdlScrape (archived Python edition)</h1>
 
 <p align="center">
-  <img alt="Version 1.0.6" src="https://img.shields.io/badge/version-1.0.6-35e5c7">
+  <img alt="Version 1.0.5" src="https://img.shields.io/badge/version-1.0.5-35e5c7">
   <a href="https://github.com/Halo1211/GdlScrape/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/Halo1211/GdlScrape/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-48bfe3">
   <img alt="PySide6" src="https://img.shields.io/badge/UI-PySide6-f038d1">

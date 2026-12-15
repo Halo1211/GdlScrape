@@ -20,6 +20,9 @@
 //!   `gdl_worker::DownloadWorkerFactory`, so subprocess work stays on the
 //!   worker threads exactly like the Python `DownloadWorker` QThreads.
 
+// No console window in release builds; `cargo run` keeps stdout for logs.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod app;
 mod pages;
 

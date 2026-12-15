@@ -259,8 +259,10 @@ pub(crate) fn configure_process_group(command: &mut Command) {
     {
         use std::os::windows::process::CommandExt;
         // CREATE_NEW_PROCESS_GROUP allows delivering CTRL_BREAK_EVENT to
-        // the child and its descendants.
-        command.creation_flags(0x0000_0200);
+        // the child and its descendants. CREATE_NO_WINDOW keeps gallery-dl
+        // and helper tools from opening a console window: the GUI has no
+        // console of its own in release builds.
+        command.creation_flags(0x0800_0000 | 0x0000_0200);
     }
     #[cfg(unix)]
     {

@@ -30,6 +30,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 [build-dependencies]
 slint-build = "1.19.1"
+winresource = "0.1"
 
 [lints]
 workspace = true
