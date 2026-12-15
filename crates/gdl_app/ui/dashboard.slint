@@ -1,0 +1,798 @@
+import { Theme, QueueRow, WorkerRowData, HistoryRow } from "theme.slint";
+import { Eyebrow, SectionLabel, GdlButton, MonoEditor, Panel, MetricBlock, ProgressTrack, ActivityGraph, CheckControl, FieldLabel, SubtleText, SizedMenuItem, GdlLineEdit, GdlComboBox } from "widgets.slint";
+import { TransfersPage } from "transfers.slint";
+import { LogPage } from "log.slint";
+import { WorkersPage } from "workers.slint";
+import { HistoryPage } from "history.slint";
+import { RunPage } from "run.slint";
+import { ToolsPage } from "tools.slint";
+import { SystemPage } from "system.slint";
+import { VerticalBox, HorizontalBox, ScrollView, ComboBox } from "std-widgets.slint";
+
+export component HeaderBar inherits Rectangle {
+    height: 78px;
+    background: Theme.topbar-bg;
+    in property <bool> indonesian: false;
+    in property <bool> compact-mode: false;
+    in property <string> version-text: "";
+    in property <string> ready-text: "READY";
+    in property <bool> ready-good: true;
+    callback combo-selected(string, string);
+            HorizontalBox {
+                padding-left: 24px;
+                padding-right: 26px;
+                padding-top: 12px;
+                padding-bottom: 10px;
+                spacing: 12px;
+                Rectangle {
+                    width: 38px;
+                    height: 56px;
+                    if Theme.dark : Image {
+                        source: @image-url("../assets/gdlscrape-logo-dark.png");
+                        x: 4px;
+                        y: 13px;
+                        width: 30px;
+                        height: 30px;
+                    }
+                    if !Theme.dark : Image {
+                        source: @image-url("../assets/gdlscrape-logo-light.png");
+                        x: 4px;
+                        y: 13px;
+                        width: 30px;
+                        height: 30px;
+                    }
+                }
+                Rectangle {
+                    width: 300px;
+                    height: 56px;
+                    HorizontalLayout {
+                        x: 0px;
+                        // Qt's brand VBox is top-aligned in the header
+                        // (title glyphs y20); centering at y8 put them 6px low.
+                        y: 2px;
+                        height: 24px;
+                        spacing: 7px;
+                        alignment: start;
+                        Text { text: "GDL"; color: Theme.brand-soft-fg; font-size: Theme.font-size-brand; font-weight: 400; vertical-alignment: center; }
+                        Text { text: "SCRAPE"; color: Theme.brand-strong-fg; font-size: Theme.font-size-brand; font-weight: 800; vertical-alignment: center; }
+                    }
+                    if !root.compact-mode : Text {
+                        x: 0px;
+                        y: 34px;
+                        text: root.indonesian ? "GALLERY-DL  •  ALUR BATCH" : "GALLERY-DL  •  BATCH PIPELINE";
+                        color: Theme.tagline-fg;
+                        font-size: 10px;
+                        font-weight: 700;
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Eyebrow {
+                    text: root.indonesian ? "TEMA" : "THEME";
+                    height: 56px;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    width: 84px;
+                    height: 56px;
+                    background: #00000000;
+                    Rectangle {
+                        x: 0px;
+                        y: 11px;
+                        width: 84px;
+                        height: 34px;
+                        border-radius: Theme.radius-input;
+                        border-width: 1px;
+                        border-color: Theme.focus-border;
+                        background: Theme.input-bg;
+                        theme-combo := ComboBox {
+                            x: 1px;
+                            y: 1px;
+                            width: 82px;
+                            height: 32px;
+                            model: root.indonesian ? ["Gelap", "Terang"] : ["Dark", "Light"];
+                            current-index: Theme.dark ? 0 : 1;
+                            selected(value) => { root.combo-selected("theme", value); }
+                        }
+                    }
+                }
+                Text {
+                    text: root.indonesian ? "Bahasa" : "Lang";
+                    color: Theme.subtle-fg;
+                    font-size: Theme.font-size-base;
+                    height: 56px;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    width: 108px;
+                    height: 56px;
+                    background: #00000000;
+                    Rectangle {
+                        x: 0px;
+                        y: 11px;
+                        width: 108px;
+                        height: 34px;
+                        border-radius: Theme.radius-input;
+                        border-width: 1px;
+                        border-color: lang-combo.has-focus ? Theme.focus-border : Theme.input-border;
+                        background: Theme.input-bg;
+                        lang-combo := ComboBox {
+                            x: 1px;
+                            y: 1px;
+                            width: 106px;
+                            height: 32px;
+                            model: ["English", "Indonesia"];
+                            current-index: root.indonesian ? 1 : 0;
+                            selected(value) => { root.combo-selected("language", value); }
+                        }
+                    }
+                }
+                Rectangle {
+                    width: 86px;
+                    height: 56px;
+                    border-radius: 12px;
+                    border-width: 1px;
+                    border-color: root.ready-good ? Theme.pill-good-border : Theme.pill-bad-border;
+                    background: root.ready-good ? Theme.pill-good-bg : Theme.pill-bad-bg;
+                    Text {
+                        text: root.ready-text;
+                        color: root.ready-good ? Theme.pill-good-fg : Theme.pill-bad-fg;
+                        font-size: 10px;
+                        font-weight: 900;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        width: parent.width;
+                        height: parent.height;
+                    }
+                }
+                if !root.compact-mode : Text {
+                    text: root.version-text + "  •  DESKTOP";
+                    color: Theme.tagline-fg;
+                    font-size: 10px;
+                    font-weight: 700;
+                    height: 56px;
+                    vertical-alignment: center;
+                }
+            }
+}
+
+// Rail spin box: same layout as widgets.SpinControl but with the 1px
+// input border drawn (the shared SpinControl sets border-color without
+// border-width, so its edge is invisible against the panel).  Kept local
+// to the dashboard file; the shared widget is used by other screens.
+component RailSpin inherits Rectangle {
+    in-out property <int> value: 0;
+    in property <int> minimum: 0;
+    in property <int> maximum: 10;
+    in property <string> suffix: "";
+    in property <bool> is-enabled: true;
+    callback changed(int);
+    min-height: 34px;
+    min-width: Theme.spin-min-width;
+    background: Theme.input-bg;
+    border-color: Theme.input-border;
+    border-width: 1px;
+    border-radius: Theme.radius-input;
+    HorizontalLayout {
+        padding-left: Theme.pad-input-h;
+        spacing: 2px;
+        Text {
+            text: root.value;
+            color: Theme.input-fg;
+            vertical-alignment: center;
+        }
+        if root.suffix != "" : Text {
+            text: root.suffix;
+            color: Theme.input-fg;
+            vertical-alignment: center;
+        }
+        Rectangle { horizontal-stretch: 1; }
+        VerticalBox {
+            width: 18px;
+            spacing: 0px;
+            padding: 0px;
+            Rectangle {
+                height: 17px;
+                background: up-ta.has-hover ? Theme.spin-button-hover-bg : Theme.spin-button-bg;
+                if Theme.dark : Image {
+                    source: @image-url("../assets/control-up-dark.png");
+                    width: Theme.control-arrow-size;
+                    height: Theme.control-arrow-size;
+                    x: 3px;
+                    y: 3px;
+                }
+                if !Theme.dark : Image {
+                    source: @image-url("../assets/control-up-light.png");
+                    width: Theme.control-arrow-size;
+                    height: Theme.control-arrow-size;
+                    x: 3px;
+                    y: 3px;
+                }
+                up-ta := TouchArea {
+                    enabled: root.is-enabled;
+                    clicked => {
+                        if root.value < root.maximum {
+                            root.value += 1;
+                            root.changed(root.value);
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                height: 17px;
+                background: down-ta.has-hover ? Theme.spin-button-hover-bg : Theme.spin-button-bg;
+                if Theme.dark : Image {
+                    source: @image-url("../assets/control-down-dark.png");
+                    width: Theme.control-arrow-size;
+                    height: Theme.control-arrow-size;
+                    x: 3px;
+                    y: 3px;
+                }
+                if !Theme.dark : Image {
+                    source: @image-url("../assets/control-down-light.png");
+                    width: Theme.control-arrow-size;
+                    height: Theme.control-arrow-size;
+                    x: 3px;
+                    y: 3px;
+                }
+                down-ta := TouchArea {
+                    enabled: root.is-enabled;
+                    clicked => {
+                        if root.value > root.minimum {
+                            root.value -= 1;
+                            root.changed(root.value);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// QUEUE TOOLS action-bar button: QPushButton with the 9pt stylesheet
+// (dashboard_ui.py), which renders at 18px on the capture display while
+// the neighbouring action buttons stay at the 12px app font.  Its menu
+// popup is the exact 298x128 QMenu of screen 05.
+component QueueToolsButton inherits Rectangle {
+    in property <bool> indonesian: false;
+    in-out property <bool> popup-open: false;
+    callback menu-action(string);
+    height: 36px;
+    border-radius: Theme.radius-button;
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.button-hover-border : Theme.button-border;
+    background: ta.has-hover ? Theme.button-hover-bg : Theme.button-bg;
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.indonesian ? "ALAT ANTREAN" : "QUEUE TOOLS";
+        color: ta.has-hover ? Theme.button-hover-fg : Theme.button-fg;
+        font-size: 18px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if Theme.dark : Image {
+        source: @image-url("../assets/control-down-dark.png");
+        x: parent.width - 24px;
+        y: (parent.height - 11px) / 2;
+        width: Theme.control-arrow-size;
+        height: Theme.control-arrow-size;
+    }
+    if !Theme.dark : Image {
+        source: @image-url("../assets/control-down-light.png");
+        x: parent.width - 24px;
+        y: (parent.height - 11px) / 2;
+        width: Theme.control-arrow-size;
+        height: Theme.control-arrow-size;
+    }
+    ta := TouchArea {
+        clicked => {
+            if (queue-popup.is-open) {
+                queue-popup.close();
+            } else {
+                queue-popup.show();
+            }
+        }
+    }
+    queue-popup := PopupWindow {
+        x: 0px;
+        y: parent.height;
+        width: 298px;
+        height: 128px;
+        close-policy: PopupClosePolicy.close-on-click-outside;
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: Theme.menu-bg;
+            border-color: Theme.menu-border;
+            border-width: 1px;
+            border-radius: 0px;
+            VerticalBox {
+                padding: 6px;
+                spacing: 0px;
+                SizedMenuItem { text: root.indonesian ? "Periksa command antrean" : "Preview queued commands"; item-height: 38px; font-size: 18px; clicked => { queue-popup.close(); root.menu-action("preview"); } }
+                SizedMenuItem { text: root.indonesian ? "Hapus job yang persis sama" : "Remove exact duplicate jobs"; item-height: 38px; font-size: 18px; clicked => { queue-popup.close(); root.menu-action("dedupe"); } }
+                SizedMenuItem { text: root.indonesian ? "Edit opsi dan filter antrean…" : "Edit queue options and filters…"; item-height: 38px; font-size: 18px; clicked => { queue-popup.close(); root.menu-action("queue-options"); } }
+            }
+        }
+    }
+    property <bool> popup-is-open: queue-popup.is-open;
+    changed popup-is-open => { root.popup-open = self.popup-is-open; }
+}
+
+export component LeftRail inherits Rectangle {
+    // QSplitter initial size 330 (dashboard_ui.py `body.setSizes([330, 910])`):
+    // panels then span x=18..311 and the dashboard starts at x=343.
+    width: 330px;
+    background: Theme.rail-bg;
+    property <bool> editor-user-edited: false;
+    in property <bool> indonesian: false;
+    in property <string> entry-count-text: "0 LINKS";
+    in property <string> loaded-file-text: "No file loaded";
+    in-out property <string> commands-text: "";
+    in-out property <string> output-dir-text: "./downloads";
+    in-out property <int> workers-value: 3;
+    in-out property <int> retries-value: 0;
+    in-out property <int> delay-value: 0;
+    in property <string> cookies-value: "none";
+    in property <string> archive-value: "zip";
+    in-out property <bool> compress-checked: false;
+    in-out property <bool> webp-checked: false;
+    in property <bool> running: false;
+    in property <bool> retry-enabled-prop: false;
+    in property <string> pause-text: "Pause";
+    callback ui-action(string);
+    callback editor-edited(string);
+    callback output-edited(string);
+    callback spin-changed(string, int);
+    callback combo-selected(string, string);
+    callback toggle-changed(string, bool);
+                ScrollView {
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+                        // LINKS / COMMANDS
+                        Panel {
+                            show-title: false;
+                            pad-top: 12px;
+                            pad-bottom: 14px;
+                            pad-left: 14px;
+                            pad-right: 14px;
+                            VerticalBox {
+                                spacing: 9px;
+                                padding: 0px;
+                                HorizontalBox {
+                                    padding: 0px;
+                                    Eyebrow { text: root.indonesian ? "TAUTAN / PERINTAH" : "LINKS / COMMANDS"; height: 16px; vertical-alignment: center; }
+                                    Rectangle { horizontal-stretch: 1; }
+                                    Text { text: root.entry-count-text; color: Theme.count-badge-fg; font-size: 10px; font-weight: 800; height: 16px; vertical-alignment: center; }
+                                }
+                                // QPlainTextEdit#linkEditor: monospace teal
+                                // text with the dim-teal placeholder set by
+                                // UiShellMixin.apply_language_to_ui.
+                                MonoEditor {
+                                    height: 190px;
+                                    text <=> root.commands-text;
+                                    placeholder-text: root.indonesian ? "Tempel URL atau full command gallery-dl. Satu entri per baris.\nContoh: gallery-dl -d \"F:\\Rips\\Download\\Creator\" https://example.com/post/123 --range 1-10" : "Paste URL or full gallery-dl command here. One entry per line.\nExample: gallery-dl -d \"F:\\Rips\\Download\\Creator\" https://example.com/post/123 --range 1-10";
+                                    read-only: root.running;
+                                    edited(new-text) => {
+                                        root.editor-user-edited = true;
+                                        root.editor-edited(new-text);
+                                    }
+                                }
+                                GridLayout {
+                                    spacing: 6px;
+                                    Row {
+                                        GdlButton { text: root.indonesian ? "Impor" : "Import"; height: 36px; icon-kind: "open"; is-enabled: !root.running; clicked => { root.ui-action("import"); } }
+                                        GdlButton { text: root.indonesian ? "Tempel" : "Paste"; height: 36px; icon-kind: "paste"; is-enabled: !root.running; clicked => { root.ui-action("paste"); } }
+                                    }
+                                    Row {
+                                        GdlButton { text: root.indonesian ? "Bersihkan" : "Clear"; height: 36px; icon-kind: "trash"; is-enabled: !root.running; clicked => { root.ui-action("clear-input"); }
+                                            col: 0; colspan: 2; }
+                                    }
+                                }
+                                SubtleText {
+                                    text: (root.loaded-file-text == "No file loaded" || root.loaded-file-text == "Belum ada file") && !root.editor-user-edited && root.commands-text != "" ? (root.indonesian ? "Autosave dipulihkan" : "Autosave restored") : root.loaded-file-text;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                        // DESTINATION
+                        Panel {
+                            show-title: false;
+                            pad-top: 12px;
+                            pad-bottom: 14px;
+                            pad-left: 14px;
+                            pad-right: 14px;
+                            VerticalBox {
+                                spacing: 9px;
+                                padding: 0px;
+                                Eyebrow { text: root.indonesian ? "TUJUAN" : "DESTINATION"; height: 16px; vertical-alignment: center; }
+                                HorizontalBox {
+                                    spacing: 6px;
+                                    padding: 0px;
+                                    GdlLineEdit {
+                                        horizontal-stretch: 1;
+                                        height: 34px;
+                                        text <=> root.output-dir-text;
+                                        read-only: root.running;
+                                        edited(new-text) => { root.output-edited(new-text); }
+                                    }
+                                    GdlButton {
+                                        text: "";
+                                        width: 38px;
+                                        height: 34px;
+                                        icon-kind: "folder";
+                                        clicked => { root.ui-action("choose-output"); }
+                                    }
+                                }
+                                SubtleText {
+                                    text: root.indonesian ? "Tujuan khusus pada command/database menggantikan folder default ini." : "A command or database row's custom destination overrides this default folder.";
+                                }
+                                GdlButton { text: "Open output folder"; kind: "ghost"; height: 36px; clicked => { root.ui-action("open-output"); } }
+                            }
+                        }
+                        // COMMON SETTINGS
+                        Panel {
+                            show-title: false;
+                            pad-top: 12px;
+                            pad-bottom: 14px;
+                            pad-left: 14px;
+                            pad-right: 14px;
+                            VerticalBox {
+                                spacing: 7px;
+                                padding: 0px;
+                                Eyebrow { text: root.indonesian ? "PENGATURAN UMUM" : "COMMON SETTINGS"; height: 16px; vertical-alignment: center; }
+                                GridLayout {
+                                    spacing: 9px;
+                                    Row {
+                                        FieldLabel { text: root.indonesian ? "Worker" : "Workers"; }
+                                        FieldLabel { text: "Cookies"; }
+                                    }
+                                    Row {
+                                        RailSpin { value <=> root.workers-value; minimum: 1; maximum: 32; is-enabled: !root.running; changed(v) => { root.spin-changed("workers", v); } }
+                                        GdlComboBox { height: 34px; model: Theme.cookies-items; current-value: root.cookies-value; is-enabled: !root.running; selected(value) => { root.combo-selected("cookies", value); } }
+                                    }
+                                    Row {
+                                        FieldLabel { text: root.indonesian ? "Coba ulang" : "Retries"; }
+                                        FieldLabel { text: root.indonesian ? "Tunda" : "Delay"; }
+                                    }
+                                    Row {
+                                        RailSpin { value <=> root.retries-value; minimum: 0; maximum: 20; is-enabled: !root.running; changed(v) => { root.spin-changed("retries", v); } }
+                                        RailSpin { value <=> root.delay-value; minimum: 0; maximum: 1440; suffix: " min"; is-enabled: !root.running; changed(v) => { root.spin-changed("delay", v); } }
+                                    }
+                                    Row {
+                                        CheckControl { text: root.indonesian ? "Kompres" : "Compress"; checked <=> root.compress-checked; is-enabled: !root.running; toggled(v) => { root.toggle-changed("compress", v); } }
+                                        GdlComboBox { height: 34px; model: Theme.archive-items; current-value: root.archive-value; is-enabled: !root.running; selected(value) => { root.combo-selected("archive", value); } }
+                                    }
+                                    Row {
+                                        CheckControl { text: "PNG → WebP"; checked <=> root.webp-checked; is-enabled: !root.running; toggled(v) => { root.toggle-changed("webp", v); }
+                                            col: 0; colspan: 2; }
+                                    }
+                                }
+                            }
+                        }
+                        // Controls (dashboard: no card title)
+                        Panel {
+                            show-title: false;
+                            pad-top: 12px;
+                            pad-bottom: 14px;
+                            pad-left: 14px;
+                            pad-right: 14px;
+                            VerticalBox {
+                                spacing: 9px;
+                                padding: 0px;
+                                GdlButton { text: root.indonesian ? "UNDUH" : "DOWNLOAD"; kind: "primary"; icon-kind: "download"; is-enabled: !root.running; clicked => { root.ui-action("download"); } }
+                                HorizontalBox {
+                                    spacing: 7px;
+                                    padding: 0px;
+                                    GdlButton { text: root.pause-text; icon-kind: "pause"; is-enabled: root.running; horizontal-stretch: 1; clicked => { root.ui-action("pause"); } }
+                                    GdlButton { text: root.indonesian ? "Ulangi" : "Retry"; icon-kind: "retry"; is-enabled: root.retry-enabled-prop; horizontal-stretch: 1; clicked => { root.ui-action("retry"); } }
+                                }
+                                GdlButton { text: root.indonesian ? "Batal Baris" : "Cancel Row"; icon-kind: "cancel"; is-enabled: root.running; clicked => { root.ui-action("cancel-row"); } }
+                                // PySide6 keeps the #danger colours on the
+                                // disabled STOP button (ID selector wins over
+                                // :disabled in QSS), so it renders pink even
+                                // at idle; stopping an idle controller is a
+                                // no-op, matching the disabled click path.
+                                GdlButton { text: root.indonesian ? "HENTIKAN" : "STOP"; kind: "danger"; icon-kind: "stop"; is-enabled: root.running; clicked => { root.ui-action("stop"); } }
+                            }
+                        }
+                        Rectangle { vertical-stretch: 1; }
+                    }
+                }
+                Rectangle {
+                    x: parent.width - 1px;
+                    width: 1px;
+                    height: parent.height;
+                    background: Theme.rail-border;
+                }
+}
+
+export component DashboardView inherits VerticalBox {
+    in property <bool> indonesian: false;
+    in-out property <int> active-page: 0;
+    in-out property <bool> show-queue-menu: false;
+    in-out property <string> output-dir-text: "./downloads";
+    in-out property <string> gdl-cmd-text: "";
+    in-out property <string> config-path-text: "";
+    in property <int> workers-value: 3;
+    in property <int> retries-value: 0;
+    in property <int> delay-value: 0;
+    in property <string> cookies-value: "none";
+    in-out property <string> search-text: "";
+    in property <string> queue-filter-value: "All";
+    in property <string> log-filter-value: "All";
+    in property <[string]> log-filter-items;
+    in property <[QueueRow]> queue-model;
+    in property <[WorkerRowData]> worker-model;
+    in property <[HistoryRow]> history-model;
+    in-out property <int> selected-row: -1;
+    in property <string> metric-rate-text: "0.0 jobs/min";
+    in property <string> metric-completed-text: "0 / 0";
+    in property <string> metric-files-text: "0";
+    in property <string> metric-eta-text: "—";
+    in property <string> pipeline-summary-text: "";
+    in property <string> eta-text: "";
+    in property <string> active-workers-text: "0 / 3";
+    in property <float> completion-fraction: 0.0;
+    in property <float> active-fraction: 0.0;
+    in property <float> activity-level: 0.0;
+    in property <string> log-text: "";
+    in property <string> log-counts-text: "";
+    in property <bool> running: false;
+    in property <bool> retry-enabled-prop: false;
+    in property <string> pause-text: "Pause";
+    callback ui-action(string);
+    callback combo-selected(string, string);
+    callback spin-changed(string, int);
+    callback output-edited(string);
+    callback search-edited(string);
+    callback row-selected(int, bool, bool, bool);
+    // Keep `show-queue-menu` in sync with the popup itself: with
+    // close-on-click-outside the popup can close without the button
+    // handler running, and a stale `true` would swallow the next click.
+    property <bool> queue-popup-open: qt-button.popup-open;
+    changed queue-popup-open => { root.show-queue-menu = self.queue-popup-open; }
+                padding-left: 14px;
+                padding-right: 18px;
+                padding-top: 14px;
+                padding-bottom: 16px;
+                spacing: 11px;
+                // Metrics panel
+                Panel {
+                    show-title: false;
+                    pad-top: 10px;
+                    pad-bottom: 8px;
+                    pad-left: 14px;
+                    pad-right: 14px;
+                    VerticalBox {
+                        spacing: 4px;
+                        padding: 0px;
+                        HorizontalBox {
+                            spacing: 10px;
+                            padding: 0px;
+                            MetricBlock { caption: "THROUGHPUT"; value: root.metric-rate-text; horizontal-stretch: 2; }
+                            MetricBlock { caption: "COMPLETED"; value: root.metric-completed-text; }
+                            MetricBlock { caption: "FILES"; value: root.metric-files-text; purple: true; }
+                            MetricBlock { caption: "ETA"; value: root.metric-eta-text; }
+                        }
+                        // The Qt trace line sits 17px above the panel's
+                        // bottom border (paint rect inset 5px + 8% sample
+                        // offset); the 46px graph in a 53px slot keeps the
+                        // panel height while placing the line there.
+                        Rectangle {
+                            height: 53px;
+                            ActivityGraph { level: root.activity-level; height: 46px; }
+                        }
+                    }
+                }
+                // Pipeline panel
+                Panel {
+                    show-title: false;
+                    pad-top: 10px;
+                    pad-bottom: 12px;
+                    pad-left: 14px;
+                    pad-right: 14px;
+                    VerticalBox {
+                        spacing: 6px;
+                        padding: 0px;
+                        HorizontalBox {
+                            spacing: 10px;
+                            padding: 0px;
+                            Eyebrow { text: "PIPELINE"; width: 124px; height: 16px; vertical-alignment: center; }
+                            Text { text: root.pipeline-summary-text; color: Theme.pipeline-fg; font-size: Theme.font-size-pipeline; wrap: no-wrap; }
+                        }
+                        HorizontalBox {
+                            spacing: 10px;
+                            padding: 0px;
+                            Text { text: "COMPLETION"; color: Theme.label-fg; font-size: 11px; font-weight: 600; width: 124px; wrap: no-wrap; }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 16px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    ProgressTrack { fraction: root.completion-fraction; }
+                                }
+                            }
+                            Text { text: root.eta-text; color: Theme.foreground; font-weight: 700; width: 84px; wrap: no-wrap; }
+                        }
+                        HorizontalBox {
+                            spacing: 10px;
+                            padding: 0px;
+                            Text { text: "ACTIVE WORKERS"; color: Theme.label-fg; font-size: 11px; font-weight: 600; width: 124px; wrap: no-wrap; }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 16px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    ProgressTrack { fraction: root.active-fraction; }
+                                }
+                            }
+                            Text { text: root.active-workers-text; color: Theme.subtle-fg; width: 84px; wrap: no-wrap; }
+                        }
+                    }
+                }
+                // Transfer panel: action bar + queue-tools menu + tabs + pages
+                // (dashboard transfer_panel; RUN/TOOLS/SYSTEM live in the
+                // QUEUE TOOLS menu / CONFIG dialog, not in the tab bar).
+                Panel {
+                    show-title: false;
+                    pad-top: 6px;
+                    pad-bottom: 10px;
+                    pad-left: 10px;
+                    pad-right: 10px;
+                    inner-spacing: 4px;
+                    vertical-stretch: 1;
+                    Rectangle {
+                        height: 36px;
+                        HorizontalBox {
+                            spacing: 6px;
+                            padding: 0px;
+                            GdlButton { text: root.indonesian ? "TAMBAH UNDUHAN" : "ADD DOWNLOADS"; height: 36px; horizontal-stretch: 1; clicked => { root.ui-action("composer"); } }
+                            GdlButton { text: "CONFIG"; height: 36px; horizontal-stretch: 1; clicked => { root.ui-action("config"); } }
+                            qt-button := QueueToolsButton {
+                                indonesian: root.indonesian;
+                                horizontal-stretch: 1;
+                                menu-action(a) => { root.show-queue-menu = false; root.ui-action(a); }
+                            }
+                            GdlButton { text: root.indonesian ? "KELOLA" : "MANAGE"; height: 36px; horizontal-stretch: 1; clicked => { root.ui-action("manage"); } }
+                            GdlButton { text: root.indonesian ? "BANTUAN" : "HELP"; height: 36px; horizontal-stretch: 1; clicked => { root.ui-action("help"); } }
+                        }
+                    }
+                    // Transfer tabs: TRANSFER/LOG/WORKERS/HISTORY only, left-aligned.
+                    HorizontalBox {
+                        spacing: 0px;
+                        padding: 0px;
+                        height: 40px;
+                        for page[idx] in ["TRANSFER", "LOG", root.indonesian ? "WORKER" : "WORKERS", root.indonesian ? "RIWAYAT" : "HISTORY"] : Rectangle {
+                            background: #00000000;
+                            VerticalBox {
+                                spacing: 0px;
+                                padding: 0px;
+                                HorizontalLayout {
+                                    padding-left: 16px;
+                                    padding-right: 16px;
+                                    height: 38px;
+                                    Text {
+                                        text: page;
+                                        color: root.active-page == idx ? Theme.tab-selected-fg : Theme.tab-fg;
+                                        font-size: 10px;
+                                        font-weight: 800;
+                                        vertical-alignment: center;
+                                        height: 38px;
+                                    }
+                                }
+                                Rectangle {
+                                    height: 2px;
+                                    background: root.active-page == idx ? Theme.tab-selected-border : #00000000;
+                                }
+                            }
+                            TouchArea { clicked => { root.active-page = idx; } }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    // Pages
+                    Rectangle {
+                        vertical-stretch: 1;
+                        min-height: 0px;
+                        background: #00000000;
+                    if root.active-page == 0 : TransfersPage {
+                        width: parent.width;
+                        height: parent.height;
+                        indonesian: root.indonesian;
+                        search-text <=> root.search-text;
+                        queue-filter-value: root.queue-filter-value;
+                        queue-model: root.queue-model;
+                        selected-row <=> root.selected-row;
+                        search-edited(t) => { root.search-edited(t); }
+                        combo-selected(w, v) => { root.combo-selected(w, v); }
+                        row-selected(i, control, shift, right-click) => { root.row-selected(i, control, shift, right-click); }
+                        queue-context(a) => { root.ui-action(a); }
+                    }
+                    if root.active-page == 1 : LogPage {
+                        width: parent.width;
+                        height: parent.height;
+                        indonesian: root.indonesian;
+                        log-filter-items: root.log-filter-items;
+                        log-filter-value: root.log-filter-value;
+                        log-text: root.log-text;
+                        log-counts-text: root.log-counts-text;
+                        combo-selected(w, v) => { root.combo-selected(w, v); }
+                    }
+                    if root.active-page == 2 : WorkersPage {
+                        width: parent.width;
+                        height: parent.height;
+                        indonesian: root.indonesian;
+                        worker-model: root.worker-model;
+                    }
+                    if root.active-page == 3 : HistoryPage {
+                        width: parent.width;
+                        height: parent.height;
+                        indonesian: root.indonesian;
+                        history-model: root.history-model;
+                        ui-action(a) => { root.ui-action(a); }
+                    }
+                    if root.active-page == 4 : RunPage {
+                        width: parent.width;
+                        height: parent.height;
+                        indonesian: root.indonesian;
+                        workers-value: root.workers-value;
+                        retries-value: root.retries-value;
+                        delay-value: root.delay-value;
+                        cookies-value: root.cookies-value;
+                        output-dir-text <=> root.output-dir-text;
+                        completion-fraction: root.completion-fraction;
+                        pipeline-summary-text: root.pipeline-summary-text;
+                        eta-text: root.eta-text;
+                        running: root.running;
+                        pause-text: root.pause-text;
+                        retry-enabled-prop: root.retry-enabled-prop;
+                        ui-action(a) => { root.ui-action(a); }
+                        spin-changed(w, v) => { root.spin-changed(w, v); }
+                        combo-selected(w, v) => { root.combo-selected(w, v); }
+                        output-edited(t) => { root.output-edited(t); }
+                    }
+                    if root.active-page == 5 : ToolsPage {
+                        width: parent.width;
+                        height: parent.height;
+                        indonesian: root.indonesian;
+                        ui-action(a) => { root.ui-action(a); }
+                    }
+                    if root.active-page == 6 : SystemPage {
+                        width: parent.width;
+                        height: parent.height;
+                        indonesian: root.indonesian;
+                        gdl-cmd-text <=> root.gdl-cmd-text;
+                        config-path-text <=> root.config-path-text;
+                        ui-action(a) => { root.ui-action(a); }
+                    }
+                    }
+                }
+            }
+
+export component StatusBar inherits Rectangle {
+    // QStatusBar height at the 10px status font (measured on screen 01:
+    // the status bar spans the bottom 20px, its top border at y=1176).
+    height: 20px;
+    background: Theme.statusbar-bg;
+    in property <string> status-text: "Ready";
+            Rectangle {
+                y: 0px;
+                height: 1px;
+                background: Theme.statusbar-border;
+            }
+            HorizontalBox {
+                padding-left: 6px;
+                padding-top: 0px;
+                padding-bottom: 0px;
+                padding-right: 0px;
+                Text {
+                    text: root.status-text;
+                    color: Theme.statusbar-fg;
+                    font-size: 10px;
+                    height: root.height;
+                    vertical-alignment: center;
+                }
+            }
+}

@@ -1,5 +1,49 @@
 # Changelog
 
+## 1.0.6 - 2026-12-15
+
+The Rust/Slint workspace is now the primary application; the Python/PySide6
+implementation is archived under `old/`.
+
+### Added
+
+- Queue options and filter editing, Transfers multi-selection, and account cache actions.
+- Linux CI coverage for every non-GUI crate so `cfg(unix)` code stays compilable.
+
+### Changed
+
+- Made the Rust/Slint workspace the primary application and moved the Python application to `old/`.
+- Kept gallery-dl discovery and periodic session writes off the GUI thread.
+
+### Fixed
+
+- Matched the Python application's local-time naming for timestamped artifacts.
+- Fixed recursive launches when forwarding commands to the external gallery-dl engine.
+- Improved duplicate detection for large queues and isolated events from older worker batches.
+- Matched Python for Mastodon instance validation, Windows disk space, CSV line endings, and version output.
+- CSV/TXT import no longer panics on files whose line count is not a multiple of the 10-line sniffing window.
+- The STOP button is enabled only while a run is active, like the Python application.
+- Clicking a row in Transfers selects the row actually clicked (header offset and scroll position are respected).
+- Link Builder can be closed again when the window is wider than 1500px; the wide layout is now tied to screen-capture mode instead of window width.
+- Combo fields map every model entry to its index, so sites beyond the first six and Mastodon OAuth can be selected.
+- Importing a config (or a bundled example) resets the staged studio/path draft instead of leaking edits into the imported config.
+- Schedules saved from the GUI compute `next_run_at` in local time, matching the scheduler.
+- Session autosave during a scheduled run keeps the manual queue instead of overwriting it with the scheduled command.
+- Ctrl+O import is refused while a download is running instead of overwriting the editor under a live run.
+- Cookie/archive combo choices are no longer reverted when a download starts.
+- The Manage summary refresh button, the postprocessor `mtime` help text and the structured value placeholder now work.
+- Invalid structured scalar input shows a parse error instead of being dropped silently.
+- Link Builder drafts are stored under the site they were typed for, and its action buttons are disabled when there is nothing to act on.
+- Queue/Log filter labels stay on the selected value, and odd site-search results no longer drop the last site.
+- A recovered corrupt library database is reported in the log and a startup dialog.
+- Clipboard Inbox settings are restored with the session; close-to-tray minimizes the window instead of exiting.
+- Autosave flush reports a real write failure so the direct-write fallback runs.
+- OAuth exit waiters identify their process by handle, not by site name.
+- `gallery-dl --version` probes are bounded by a 12 second timeout.
+- Closing the application waits for workers; if one is still running the close is delayed instead of finalizing the run.
+- Opener child processes are reaped (no zombies on Unix).
+- The screen-parity script no longer has a capture fallback pointing at another machine and treats size mismatches as failures.
+
 ## 1.0.5 — 2026-10-22
 
 ### Fixed

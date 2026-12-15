@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PY_DIR = ROOT / ".oc-logs" / "screens" / "py"
 RUST_DIR = ROOT / ".oc-logs" / "screens" / "rust"
 INDEX = PY_DIR / "index.md"
-EXE = ROOT / "rust" / "target" / "debug" / "GdlScrape.exe"
+EXE = ROOT / "target" / "debug" / "GdlScrape.exe"
 WIDTH, HEIGHT = 1852, 1196
 PW_RENDERFULLCONTENT = 2
 
@@ -164,7 +164,12 @@ def capture_with_powershell(pid: int, output: Path) -> Image.Image | None:
     # This mirrors the working W10 Win32 capture helper supplied with the
     # project environment. Keep it as a fallback for drivers where a DIB
     # created from GetWindowDC is returned empty by PrintWindow.
-    helper = Path.home() / "AppData" / "Local" / "Temp" / "claude" / "s" / "550570312479" / "scratchpad" / "shot.ps1"
+    # The helper used to live at a hard-coded scratchpad path from another
+    # machine; point GDL_SHOT_PS1 at it when the fallback is needed.
+    helper_text = os.environ.get("GDL_SHOT_PS1", "")
+    if not helper_text:
+        return None
+    helper = Path(helper_text)
     if not helper.exists():
         return None
     completed = subprocess.run(
@@ -236,7 +241,9 @@ def crop_to_reference(image: Image.Image, entry: dict[str, str]) -> Image.Image:
 
 def compare(reference: Image.Image, actual: Image.Image) -> tuple[float, int, float]:
     if actual.size != reference.size:
-        actual = actual.resize(reference.size)
+        # A capture with the wrong geometry is a failure, not something to
+        # stretch away (resizing hid every size mismatch).
+        return 100.0, reference.width * reference.height, 255.0
     diff = ImageChops.difference(reference, actual).convert("L")
     histogram = diff.histogram()
     # Ignore imperceptible deltas (antialiasing, 1-2 level colour rounding).

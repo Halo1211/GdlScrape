@@ -6,13 +6,13 @@ import ast, json, re, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "old"))
 from gallery_dl_app import core  # noqa: E402
 
 INTEREST = re.compile(r"(?i)(pass|token|secret|auth|cookie|key|sig|session|ticket|jwt|credential|bearer|://|-p|-u|-C|-o|your)")
 
 texts, argvs = set(), set()
-for path in sorted((ROOT / "tests").glob("*.py")):
+for path in sorted((ROOT / "old/tests").glob("*.py")):
     tree = ast.parse(path.read_text(encoding="utf-8"))
     for node in ast.walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -71,6 +71,6 @@ for t in cases["redact_oauth_output"]:
     chunks = [t[i:i + 3] for i in range(0, len(t), 3)]
     stream.append([chunks, "".join(r.feed(c) for c in chunks) + r.finish()])
 out["oauth_stream"] = stream
-dest = ROOT / "rust/crates/gdl_core/tests/fixtures/redact_cases.json"
+dest = ROOT / "crates/gdl_core/tests/fixtures/redact_cases.json"
 dest.write_text(json.dumps(out, ensure_ascii=False, indent=0), encoding="utf-8")
 print({k: len(v) for k, v in out.items()})

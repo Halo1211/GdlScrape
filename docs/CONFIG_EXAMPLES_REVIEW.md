@@ -1,5 +1,7 @@
 # Starter configuration reference
 
+The Rust workspace is the current application. See the [UI checklist](../crates/gdl_app/UI_CHECKLIST.md) for differences from the archived Python interface.
+
 Config Maker includes 15 small presets adapted from the official gallery-dl
 examples, documentation, and upstream discussions. They contain no login data.
 Each preset exposes its purpose and source in the interface.
@@ -11,7 +13,7 @@ example replaces the draft and does not start downloads.
 ## Included presets
 
 Files are stored in
-[`gallery_dl_app/assets/config-examples`](../gallery_dl_app/assets/config-examples).
+[`crates/gdl_config/assets/config-examples`](../crates/gdl_config/assets/config-examples).
 Preset behavior is covered by regression tests against gallery-dl 1.32.14.
 
 | Preset | Purpose | Source |

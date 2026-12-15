@@ -24,10 +24,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "old"))
 from gallery_dl_app import composer  # noqa: E402
 
-CRATE_DIR = ROOT / "rust/crates/gdl_composer"
+CRATE_DIR = ROOT / "crates/gdl_composer"
 URL = "https://example.com/gallery/1"
 _MISSING = object()
 
@@ -43,7 +43,7 @@ def _literal(node: ast.AST) -> object:
 def _state_kwargs_from_tests() -> list[dict]:
     """Mine test constructors for literal ComposerState field values."""
     result = []
-    for path in sorted((ROOT / "tests").glob("*.py")):
+    for path in sorted((ROOT / "old/tests").glob("*.py")):
         try:
             tree = ast.parse(path.read_text(encoding="utf-8"))
         except (OSError, SyntaxError):
@@ -365,7 +365,7 @@ out = {
         [data, composer.redact_auth_config(data)] for data in redacted_inputs
     ],
 }
-dest = ROOT / "rust/crates/gdl_composer/tests/fixtures/composer_cases.json"
+dest = ROOT / "crates/gdl_composer/tests/fixtures/composer_cases.json"
 dest.parent.mkdir(parents=True, exist_ok=True)
 dest.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 print({key: len(value) for key, value in out.items()})

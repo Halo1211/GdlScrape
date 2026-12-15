@@ -20,7 +20,7 @@ build/
 dist/
 release/
 *.spec
-!packaging/GdlScrape.spec
+!old/packaging/GdlScrape.spec
 
 downloads/
 *.log

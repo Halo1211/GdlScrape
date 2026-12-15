@@ -1,0 +1,1845 @@
+// GdlScrape â€” Download Composer / Config Builder dialog (stage 1 + studio editors stage 2 + W6-B3 completion).
+//
+// Python source: gallery_dl_app/composer.py
+//   * ComposerFlowchart (lines 1168-1335) -> ComposerFlowchart /
+//     ComposerConfigFlowchart below (nodes + arrows drawn with Path).
+//   * ComposerMixin.open_download_composer (lines 1349-5178) -> the
+//     ComposerDialog tabs/pages in the same creation order with the
+//     same labels: How to use (guide), Download, Options,
+//     Login & Cookies, Sites, Preview (+ Start here first in config
+//     mode).  The Python code hides the guide/sites tabs and the
+//     merged-config preview tab at runtime; stage 1 keeps every tab
+//     visible (per the stage-1 brief) â€” see STAGE1_COVERAGE in
+//     src/pages/composer.rs for the full checklist.
+//
+// All field state lives in the ComposerProps global (set from Rust in
+// pages/composer.rs) so edits recompute the command/config preview in
+// real time through gdl_composer.  Colours/widgets come from
+// theme.slint / widgets.slint only.
+
+import { Theme } from "theme.slint";
+import { GdlButton, GdlLineEdit, GdlComboBox, MonoEditor, Panel, CheckControl, SpinControl, FieldLabel, SectionLabel, SubtleText } from "widgets.slint";
+import { VerticalBox, HorizontalBox, ScrollView, ComboBox, LineEdit, TextEdit } from "std-widgets.slint";
+import { ConfigValueEditor } from "editor_config_value.slint";
+import { ContentFilterEditor } from "editor_content_filter.slint";
+import { PathRulesEditor } from "editor_path_rules.slint";
+import { PostprocessorEditor } from "editor_postprocessor.slint";
+
+export struct ComposerSiteRow {
+    key: string,
+    label: string,
+    selected: bool,
+}
+
+export struct ComposerSitePair {
+    left-key: string,
+    left-label: string,
+    left-selected: bool,
+    right-key: string,
+    right-label: string,
+    right-selected: bool,
+}
+
+export struct ComposerStudioRow {
+    key: string,
+    group: string,
+    value-type: string,
+    default-text: string,
+    description: string,
+    sensitive: bool,
+    scope: string,
+    current-text: string,
+    source-text: string,
+    pending: bool,
+}
+
+export global ComposerProps {
+    in-out property <bool> config-only: false;
+    in-out property <int> active-tab: 1;
+    in-out property <int> preview-tab: 0;
+    in-out property <bool> studio-open: false;
+    in-out property <int> scope-index: 0;
+    in-out property <int> recipe-index: 0;
+    in-out property <int> mode-index: 0;
+    in-out property <int> archive-format-index: 0;
+    in-out property <int> cookies-browser-index: 2;
+    in-out property <int> auth-method-index: 0;
+    in-out property <int> auth-site-index: 0;
+    in-out property <[string]> auth-site-model;
+    in-out property <int> oauth-site-index: 0;
+    in-out property <int> extra-secret-index: 0;
+    in-out property <string> secret-key-text: "password";
+    in-out property <string> urls-text: "";
+    in-out property <string> destination-text: "./downloads";
+    in-out property <string> directory-text: "";
+    in-out property <string> filename-text: "";
+    in-out property <string> archive-path-text: "";
+    in-out property <string> sleep-request-text: "1.0-2.0";
+    in-out property <string> sleep-429-text: "60-180";
+    in-out property <string> file-range-text: "";
+    in-out property <string> date-after-text: "";
+    in-out property <string> date-before-text: "";
+    in-out property <string> filter-text: "";
+    in-out property <string> proxy-text: "";
+    in-out property <string> user-agent-text: "";
+    in-out property <string> extra-args-text: "";
+    in-out property <string> cookies-profile-text: "";
+    in-out property <string> cookies-domain-text: "";
+    in-out property <string> cookies-file-text: "";
+    in-out property <string> username-text: "";
+    in-out property <string> secret-value-text: "";
+    in-out property <string> extra-secret-value-text: "";
+    in-out property <string> oauth-instance-text: "";
+    in-out property <string> oauth-response-text: "";
+    in-out property <string> custom-sites-text: "";
+    in-out property <string> site-search-text: "";
+    in-out property <string> studio-search-text: "";
+    in-out property <string> studio-site-value: "";
+    in-out property <[string]> studio-site-model;
+    in-out property <bool> studio-show-all: false;
+    in-out property <string> studio-status-text: "";
+    in-out property <[ComposerStudioRow]> studio-model;
+    in-out property <[string]> studio-value-key-model: [];
+    in-out property <int> studio-value-key-index: 0;
+    in-out property <int> studio-path-kind-index: 0;
+    in-out property <[string]> example-model: [];
+    in-out property <int> example-index: 0;
+    in-out property <string> example-description: "";
+    in-out property <string> example-source: "";
+    in-out property <string> example-search-text: "";
+    in-out property <[ComposerSiteRow]> site-model;
+    in-out property <[ComposerSitePair]> site-pair-model;
+    in-out property <bool> exact-destination: false;
+    in-out property <bool> archive-enabled: false;
+    in-out property <bool> cookies-update: true;
+    in-out property <bool> metadata-json: false;
+    in-out property <bool> info-json: false;
+    in-out property <bool> windows-filenames: false;
+    in-out property <bool> no-input: true;
+    in-out property <bool> credential-ack: false;
+    in-out property <bool> show-secrets: false;
+    in-out property <int> retries-value: 0;
+    in-out property <int> timeout-value: 30;
+    in-out property <string> command-preview-text: "";
+    in-out property <string> config-preview-text: "";
+    in-out property <string> changes-text: "";
+    in-out property <string> warnings-text: "";
+    in-out property <string> scope-badge-text: "";
+    in-out property <string> auth-help-text: "";
+    in-out property <string> oauth-status-text: "";
+    in-out property <string> helper-result-text: "";
+    in-out property <string> config-path-text: "";
+    // ---- Stage 2 (W6-B3): generated form detail ----
+    in-out property <int> studio-tab-index: 0;
+    in-out property <int> studio-goal-index: 0;
+    in-out property <string> studio-selected-key: "";
+    in-out property <string> studio-detail-title: "";
+    in-out property <string> studio-detail-help: "";
+    in-out property <int> studio-detail-control: 4;
+    in-out property <bool> studio-detail-bool: false;
+    in-out property <[string]> studio-detail-choice-model: [];
+    in-out property <int> studio-detail-choice-index: 0;
+    in-out property <[string]> studio-detail-checklist-model: [];
+    in-out property <[bool]> studio-detail-checklist-checked: [];
+    in-out property <int> studio-checklist-toggle-index: 0;
+    in-out property <bool> studio-checklist-toggle-value: false;
+    in-out property <string> studio-detail-text: "";
+    in-out property <string> studio-detail-placeholder: "";
+    in-out property <bool> studio-detail-sensitive: false;
+    in-out property <bool> studio-detail-ack: false;
+    in-out property <bool> studio-detail-ack-visible: false;
+    in-out property <bool> studio-detail-remove-enabled: false;
+    in-out property <bool> studio-detail-browse-visible: false;
+    in-out property <string> studio-apply-text: "";
+    in-out property <bool> studio-apply-enabled: false;
+    // ---- Stage 2: reference tab ----
+    in-out property <int> ref-group-index: 0;
+    in-out property <string> ref-search-text: "";
+    in-out property <[string]> ref-model: [];
+    in-out property <int> ref-selected-index: 0;
+    in-out property <string> ref-help-text: "";
+    in-out property <string> ref-status-text: "";
+    in-out property <[string]> ref-site-model: [];
+    in-out property <int> ref-site-index: 0;
+    in-out property <bool> ref-site-visible: false;
+    in-out property <string> ref-subcategory-text: "";
+    in-out property <bool> ref-subcategory-visible: false;
+    in-out property <[string]> ref-page-type-model: [];
+    in-out property <int> ref-page-type-index: 0;
+    in-out property <bool> ref-page-visible: false;
+    in-out property <int> ref-downloader-index: 0;
+    in-out property <bool> ref-downloader-visible: false;
+    in-out property <[string]> ref-pp-model: [];
+    in-out property <int> ref-pp-index: 0;
+    in-out property <bool> ref-pp-visible: false;
+    in-out property <int> ref-type-index: 0;
+    in-out property <string> ref-value-text: "";
+    in-out property <string> ref-value-placeholder: "";
+    in-out property <bool> ref-value-password: false;
+    in-out property <bool> ref-ack: false;
+    in-out property <bool> ref-ack-visible: false;
+    in-out property <[string]> ref-choice-model: [];
+    in-out property <int> ref-choice-index: 0;
+    in-out property <bool> ref-choice-visible: false;
+    in-out property <bool> ref-can-edit: false;
+    in-out property <bool> ref-remove-enabled: false;
+    // ---- Stage 2: archive / advanced / review studio tabs ----
+    in-out property <[string]> arch-site-model: [];
+    in-out property <string> arch-site-value: "";
+    in-out property <string> arch-path-text: "";
+    in-out property <string> arch-format-text: "{service}{user}{id}_{num}";
+    in-out property <bool> arch-duplicates: false;
+    in-out property <[string]> adv-site-model: [];
+    in-out property <string> adv-site-value: "";
+    in-out property <string> adv-key-text: "";
+    in-out property <int> adv-type-index: 0;
+    in-out property <string> adv-value-text: "";
+    in-out property <bool> adv-show: false;
+    in-out property <bool> adv-ack: false;
+    in-out property <bool> adv-sensitive-visible: false;
+    in-out property <string> studio-review-text: "";
+    in-out property <string> studio-summary-text: "";
+    // ---- Stage 2: OAuth process ----
+    in-out property <bool> oauth-running: false;
+    in-out property <string> oauth-guidance-text: "";
+    in-out property <string> oauth-response-placeholder: "";
+    in-out property <string> oauth-send-text: "";
+    // ---- Stage 2: guided Link Builder embed ----
+    in-out property <[string]> lb-site-model: [];
+    in-out property <int> lb-site-index: 0;
+    in-out property <[string]> lb-mode-model: [];
+    in-out property <int> lb-mode-index: 0;
+    in-out property <string> lb-field1-label: "";
+    in-out property <string> lb-field1-placeholder: "";
+    in-out property <string> lb-field1-text: "";
+    in-out property <string> lb-field2-label: "";
+    in-out property <string> lb-field2-placeholder: "";
+    in-out property <string> lb-field2-text: "";
+    in-out property <bool> lb-field2-visible: false;
+    in-out property <string> lb-field3-label: "";
+    in-out property <string> lb-field3-placeholder: "";
+    in-out property <string> lb-field3-text: "";
+    in-out property <bool> lb-field3-visible: false;
+    in-out property <bool> lb-batch: false;
+    in-out property <string> lb-batch-text: "";
+    in-out property <string> lb-preview-text: "";
+    in-out property <string> lb-note-text: "";
+    in-out property <string> lb-help-text: "";
+    in-out property <bool> lb-can-add: false;
+}
+
+// ---------------------------------------------------------------------------
+// Flowchart (Python ComposerFlowchart paintEvent, via Path)
+// Node geometry mirrors paintEvent at the 700px minimum width:
+// margin 12, node 155x68, gap 19 -> columns x = 12 / 186 / 360 / 534,
+// rows y = 18 / 112 / 206.  Branch nodes (A/B) use the branch fill.
+// ---------------------------------------------------------------------------
+
+component FlowNode inherits Rectangle {
+    in property <string> step;
+    in property <string> title;
+    in property <string> detail;
+    in property <bool> branch: false;
+    in property <bool> compact: false;
+    border-radius: 10px;
+    clip: true;
+    border-width: 1.5px;
+    border-color: root.branch ? (Theme.dark ? #35c8d0 : #087f7b) : (Theme.dark ? #354153 : #cbd9e7);
+    background: root.branch ? (Theme.dark ? #102a35 : #e6f7f6) : (Theme.dark ? #151b23 : #ffffff);
+    VerticalBox {
+        padding-left: root.compact ? 12px : 11px;
+        padding-right: root.compact ? 12px : 11px;
+        padding-top: root.compact ? 10px : 9px;
+        spacing: 0px;
+        Text {
+            text: root.step + "  " + root.title;
+            color: Theme.dark ? #eaf1ff : #172033;
+            font-size: root.compact ? 19px : 18px;
+            font-weight: 800;
+            font-family: Theme.font-body-family;
+            // Shorter title box: Qt puts the detail line at box+28
+            // (glyphs ~box+36 for 92px nodes); the natural Slint line
+            // height pushed it ~5px lower.  Glyphs stay centred.
+            height: 20px;
+        }
+        Text {
+            text: root.detail;
+            color: Theme.dark ? #9aa7ba : #5f6f84;
+            font-size: root.compact ? 19px : 18px;
+            font-family: Theme.font-body-family;
+            wrap: word-wrap;
+            // Qt draws the detail inside rect.adjusted(10, 28, -10, -6)
+            // and clips there: 68px nodes show one line, 92px config
+            // nodes two.  Keep the same visible lines (top-aligned so
+            // the fixed height does not centre the block) instead of
+            // letting the next line peek over the border.
+            height: root.height - 44px;
+            vertical-alignment: top;
+            overflow: clip;
+        }
+    }
+}
+
+export component ComposerFlowchart inherits Rectangle {
+    in property <bool> indonesian: false;
+    in property <bool> compact: false;
+    height: root.compact ? 310px : 314px;
+    background: #00000000;
+    // Arrows (lines + filled triangular heads).  Slint scales a Path's
+    // bounding box into the element unless the viewbox is pinned, which
+    // flung the heads to the element edges; pin it to the full size so
+    // command coordinates are literal pixels.  Endpoints mirror the
+    // FlowNode boxes below (top row mid y=55, preview mid y=149).
+    Path {
+        x: 0px; y: 0px; width: root.compact ? 860px : 940px; height: root.compact ? 310px : 314px;
+        viewbox-x: 0; viewbox-y: 0;
+        viewbox-width: root.compact ? 860 : 940;
+        viewbox-height: root.compact ? 310 : 314;
+        stroke: Theme.dark ? #35c8d0 : #087f7b; stroke-width: 2px;
+        fill: Theme.dark ? #35c8d0 : #087f7b;
+        commands: root.compact ? "M 207 55 L 223 55 M 213 50 L 223 55 L 213 60 Z M 418 55 L 434 55 M 424 50 L 434 55 L 424 60 Z M 418 89 L 434 208 M 438 197 L 434 208 L 428 199 Z M 532 89 L 532 115 M 527 105 L 532 115 L 537 105 Z M 532 208 L 532 183 M 527 193 L 532 183 L 537 193 Z M 629 149 L 645 149 M 635 144 L 645 149 L 635 154 Z M 743 183 L 743 208 M 738 198 L 743 208 L 748 198 Z" : "M 218 55 L 246 55 M 236 50 L 246 55 L 236 60 Z M 452 55 L 480 55 M 470 50 L 480 55 L 470 60 Z M 452 89 L 480 209 M 483 198 L 480 209 L 473 200 Z M 583 89 L 583 115 M 578 105 L 583 115 L 588 105 Z M 583 209 L 583 183 M 578 193 L 583 183 L 588 193 Z M 686 149 L 714 149 M 704 144 L 714 149 L 704 154 Z M 817 183 L 817 209 M 812 199 L 817 209 L 822 199 Z";
+    }
+    FlowNode { compact: root.compact; x: 12px; y: root.compact ? 21px : 21px; width: root.compact ? 195px : 206px; height: 68px; step: "1"; title: root.indonesian ? "Masukkan URL" : "Add URLs"; detail: root.indonesian ? "Satu URL per baris." : "One URL per line."; }
+    FlowNode { compact: root.compact; x: root.compact ? 223px : 246px; y: root.compact ? 21px : 21px; width: root.compact ? 195px : 206px; height: 68px; step: "2"; title: root.indonesian ? "Pilih scope" : "Choose scope"; detail: root.indonesian ? "Sekali pakai atau default." : "One job or saved defaults."; }
+    FlowNode { compact: root.compact; x: root.compact ? 434px : 480px; y: root.compact ? 21px : 21px; width: root.compact ? 195px : 206px; height: 68px; branch: true; step: "A"; title: root.indonesian ? "Override job" : "Job override"; detail: root.indonesian ? "Nilai masuk ke command." : "Values go into the command."; }
+    FlowNode { compact: root.compact; x: root.compact ? 434px : 480px; y: root.compact ? 208px : 209px; width: root.compact ? 195px : 206px; height: 68px; branch: true; step: "B"; title: root.indonesian ? "Default tersimpan" : "Saved defaults"; detail: root.indonesian ? "Simpan config + backup." : "Save config + backup."; }
+    FlowNode { compact: root.compact; x: root.compact ? 434px : 480px; y: root.compact ? 115px : 115px; width: root.compact ? 195px : 206px; height: 68px; step: "3"; title: root.indonesian ? "Periksa Preview" : "Check Preview"; detail: root.indonesian ? "Command dan JSON final." : "Final command and JSON."; }
+    FlowNode { compact: root.compact; x: root.compact ? 645px : 714px; y: root.compact ? 115px : 115px; width: root.compact ? 195px : 206px; height: 68px; step: "4"; title: root.indonesian ? "Tambah antrean" : "Add to queue"; detail: root.indonesian ? "Kirim job ke input utama." : "Send jobs to main input."; }
+    FlowNode { compact: root.compact; x: root.compact ? 645px : 714px; y: root.compact ? 208px : 209px; width: root.compact ? 195px : 206px; height: 68px; step: "5"; title: root.indonesian ? "Mulai download" : "Start download"; detail: root.indonesian ? "Tekan Ctrl+Enter." : "Press Ctrl+Enter."; }
+    Text {
+        x: 12px; y: root.compact ? 283px : 284px; width: root.compact ? 830px : 908px; height: 24px;
+        horizontal-alignment: center;
+        color: Theme.dark ? #9aa7ba : #5f6f84;
+        font-size: 20px;
+        text: root.indonesian ? "Opsi, Login & Cookies, dan preset situs bersifat opsional; gunakan hanya jika diperlukan." : "Options, Login & Cookies, and site presets are optional; use them only when needed.";
+    }
+}
+
+export component ComposerConfigFlowchart inherits Rectangle {
+    in property <bool> indonesian: false;
+    height: 150px;
+    background: #00000000;
+    Path {
+        x: 0px; y: 0px; width: 850px; height: 150px;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 850; viewbox-height: 150;
+        stroke: Theme.dark ? #35c8d0 : #087f7b; stroke-width: 2px;
+        fill: Theme.dark ? #35c8d0 : #087f7b;
+        commands: "M 204 62 L 221 62 M 211 57 L 221 62 L 211 67 Z M 412 62 L 429 62 M 419 57 L 429 62 L 419 67 Z M 620 62 L 639 62 M 629 57 L 639 62 L 629 67 Z";
+    }
+    FlowNode { x: 13px; y: 16px; width: 191px; height: 92px; step: "1"; title: root.indonesian ? "Folder unduhan" : "Download folder"; detail: root.indonesian ? "Tempat menyimpan file." : "Where files will be saved."; }
+    FlowNode { x: 221px; y: 16px; width: 191px; height: 92px; step: "2"; title: root.indonesian ? "Pengaturan situs" : "Website settings"; detail: root.indonesian ? "Pilih situs; ubah yang perlu." : "Choose a site; change what you need."; }
+    FlowNode { x: 429px; y: 16px; width: 191px; height: 92px; step: "3"; title: root.indonesian ? "Periksa perubahan" : "Review changes"; detail: root.indonesian ? "Lihat hasil sebelum simpan." : "Check the result before saving."; }
+    FlowNode { x: 639px; y: 16px; width: 191px; height: 92px; step: "4"; title: root.indonesian ? "Simpan config" : "Save config"; detail: root.indonesian ? "Siap dipakai untuk unduhan." : "Ready for your next downloads."; }
+}
+
+// ---------------------------------------------------------------------------
+// Small field wrappers (label + control, change forwarding)
+// ---------------------------------------------------------------------------
+
+component LineField inherits HorizontalLayout {
+    in-out property <string> text: "";
+    in property <string> label: "";
+    in property <string> placeholder: "";
+    in property <bool> password: false;
+    in property <bool> field-enabled: true;
+    in property <bool> fill: false;
+    in property <length> label-width: 87px;
+    in property <length> control-width: ComposerProps.config-only
+        ? (root.fill ? (root.label-width == 0px ? 850px : 762px) : 331px)
+        : (root.fill ? (root.label-width == 0px ? 939px : 842px) : 371px);
+    callback changed();
+    spacing: 10px;
+    FieldLabel { text: root.label; width: root.label-width; vertical-alignment: center; }
+    GdlLineEdit {
+        width: root.control-width;
+        horizontal-stretch: 1;
+        height: 35px;
+        text: root.text;
+        placeholder-text: root.placeholder;
+        is-enabled: root.field-enabled;
+        input-type: root.password && !ComposerProps.show-secrets ? InputType.password : InputType.text;
+        edited(new-text) => { root.text = new-text; root.changed(); }
+    }
+}
+
+component CheckField inherits HorizontalLayout {
+    in-out property <bool> checked: false;
+    in property <string> text: "";
+    callback changed();
+    spacing: 8px;
+    CheckControl {
+        text: root.text;
+        horizontal-stretch: 1;
+        checked: root.checked;
+        toggled(value) => { root.checked = value; root.changed(); }
+    }
+}
+
+component ComboField inherits HorizontalLayout {
+    in-out property <int> current-index: 0;
+    in property <[string]> model;
+    in property <string> label: "";
+    in property <bool> field-enabled: true;
+    in property <length> label-width: 87px;
+    in property <length> field-width: ComposerProps.config-only ? 331px : 371px;
+    in property <length> field-height: 35px;
+    callback changed();
+    spacing: 10px;
+    FieldLabel { text: root.label; width: root.label-width; vertical-alignment: center; }
+    GdlComboBox {
+        width: root.field-width;
+        horizontal-stretch: 1;
+        height: root.field-height;
+        model: root.model;
+        current-value: root.model.length > 0 ? root.model[root.current-index] : "";
+        is-enabled: root.field-enabled;
+        selected-index(index) => {
+            root.current-index = index;
+            root.changed();
+        }
+    }
+}
+
+component EditorBox inherits Rectangle {
+    in-out property <string> text: "";
+    in property <string> placeholder: "";
+    in property <bool> read-only: false;
+    in property <color> text-color: Theme.foreground;
+    in property <color> editor-background: Theme.editor-bg;
+    in property <length> text-inset-y: 8px;
+    in property <length> box-height: 88px;
+    callback changed();
+    min-height: root.box-height;
+    background: root.editor-background;
+    border-color: Theme.editor-border;
+    border-width: 1px;
+    border-radius: Theme.radius-editor;
+    MonoEditor {
+        width: parent.width;
+        height: parent.height;
+        text <=> root.text;
+        placeholder-text: root.placeholder;
+        read-only: root.read-only;
+        text-color: root.text-color;
+        background-color: root.editor-background;
+        text-inset-y: root.text-inset-y;
+        edited(_) => { root.changed(); }
+    }
+}
+
+component HelperOutput inherits Rectangle {
+    in property <string> text: "";
+    background: #080d13;
+    border-color: Theme.editor-border;
+    border-width: 1px;
+    border-radius: 0px;
+    clip: true;
+    Text {
+        x: 4px;
+        y: 6px;
+        width: parent.width - 8px;
+        height: parent.height - 8px;
+        text: root.text;
+        color: Theme.foreground;
+        font-family: Theme.font-mono-family;
+        font-size: 12px;
+        wrap: word-wrap;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Site Config Studio (stage 1: read-only option listing)
+// ---------------------------------------------------------------------------
+
+export component SiteStudioDialog inherits Rectangle {
+    in property <bool> indonesian: false;
+    callback ui-action(string);
+    callback studio-changed(string);
+    background: #00000066;
+    Rectangle {
+        width: min(root.width - 40px, 1040px);
+        height: min(root.height - 40px, 760px);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        background: Theme.panel-bg;
+        border-color: Theme.panel-border;
+        border-width: 1px;
+        border-radius: Theme.radius-card;
+        VerticalBox {
+            padding: 12px;
+            spacing: 8px;
+            Text { text: root.indonesian ? "Pengaturan Situs" : "Website Settings"; color: Theme.section-fg; font-size: 17px; font-weight: 800; }
+            SubtleText { text: root.indonesian ? "Pilih situs dan atur cara unduhannya. Simpan config membuat atau memperbarui file config dengan pengaturan semua situs yang Anda ubah." : "Choose a website and decide how its downloads should work. Save config creates or updates your config file with settings for every website you changed."; }
+            Text { text: root.indonesian ? "1. Pilih situs   2. Ubah yang diperlukan   3. Simpan config" : "1. Choose a website   2. Change only what you need   3. Save config"; color: Theme.title-fg; font-weight: 700; wrap: word-wrap; }
+            Text { text: (root.indonesian ? "File config: " : "Config file: ") + ComposerProps.config-path-text; color: Theme.subtle-fg; wrap: word-wrap; }
+            HorizontalBox {
+                spacing: 4px;
+                GdlButton { text: root.indonesian ? "Pengaturan Situs" : "Website Settings"; kind: ComposerProps.studio-tab-index == 0 ? "normal" : "ghost"; clicked => { ComposerProps.studio-tab-index = 0; } }
+                GdlButton { text: root.indonesian ? "Setelah Mengunduh" : "After downloading"; kind: ComposerProps.studio-tab-index == 1 ? "normal" : "ghost"; clicked => { ComposerProps.studio-tab-index = 1; root.ui-action("composer-studio-tab-postprocessor"); } }
+                GdlButton { text: root.indonesian ? "Nama File & Folder" : "File Names & Folders"; kind: ComposerProps.studio-tab-index == 2 ? "normal" : "ghost"; clicked => { ComposerProps.studio-tab-index = 2; root.ui-action("composer-studio-tab-paths"); } }
+                GdlButton { text: root.indonesian ? "Jenis File" : "File Types"; kind: ComposerProps.studio-tab-index == 3 ? "normal" : "ghost"; clicked => { ComposerProps.studio-tab-index = 3; root.ui-action("composer-studio-tab-filter"); } }
+                GdlButton { text: root.indonesian ? "Nilai Terstruktur" : "Structured Value"; kind: ComposerProps.studio-tab-index == 4 ? "normal" : "ghost"; clicked => { ComposerProps.studio-tab-index = 4; root.ui-action("composer-studio-tab-value"); } }
+                GdlButton { text: root.indonesian ? "Semua pengaturan gallery-dl" : "All gallery-dl settings"; kind: ComposerProps.studio-tab-index == 5 ? "normal" : "ghost"; clicked => { ComposerProps.studio-tab-index = 5; root.ui-action("composer-studio-tab-reference"); } }
+                GdlButton { text: root.indonesian ? "Riwayat" : "Archive"; kind: ComposerProps.studio-tab-index == 6 ? "normal" : "ghost"; clicked => { ComposerProps.studio-tab-index = 6; root.ui-action("composer-arch-load"); } }
+                GdlButton { text: root.indonesian ? "Periksa" : "Review"; kind: ComposerProps.studio-tab-index == 7 ? "normal" : "ghost"; clicked => { ComposerProps.studio-tab-index = 7; root.ui-action("composer-studio-tab-review"); } }
+                GdlButton { text: root.indonesian ? "Lanjutan" : "Advanced"; kind: ComposerProps.studio-tab-index == 8 ? "normal" : "ghost"; clicked => { ComposerProps.studio-tab-index = 8; root.ui-action("composer-adv-visibility"); } }
+            }
+            if ComposerProps.studio-tab-index == 0 : VerticalBox {
+                spacing: 8px;
+                vertical-stretch: 1;
+                SubtleText { text: root.indonesian ? "Pengaturan ini hanya memengaruhi situs yang Anda pilih. Mulai dari kontrol umum di bawah; cari atau tampilkan semua pengaturan bila perlu." : "These settings affect only the website you choose. Start with the common controls below; search or show all settings when you need more."; }
+                HorizontalBox {
+                    spacing: 8px;
+                    FieldLabel { text: root.indonesian ? "Situs" : "Website"; vertical-alignment: center; }
+                    ComboBox {
+                        horizontal-stretch: 1;
+                        model: ComposerProps.studio-site-model;
+                        current-value: ComposerProps.studio-site-value;
+                        selected(value) => { root.studio-changed(value); }
+                    }
+                    LineEdit {
+                        horizontal-stretch: 1;
+                        text <=> ComposerProps.studio-search-text;
+                        placeholder-text: root.indonesian ? "Cari pengaturan, mis. komentar atau cookies" : "Find a setting, e.g. comments or cookies";
+                        edited(new-text) => { root.studio-changed(ComposerProps.studio-site-value); }
+                    }
+                }
+                ComboBox {
+                    model: root.indonesian ? ["Mulai dari pengaturan penting", "Pilih konten yang diunduh", "Atur folder dan nama file", "Hindari unduhan berulang", "Atur koneksi dan waktu tunggu", "Atur tindakan setelah unduhan"] : ["Start with the essentials", "Choose what to download", "Choose folders and file names", "Avoid downloading the same items again", "Adjust connection and waiting times", "Do something after downloading"];
+                    current-index <=> ComposerProps.studio-goal-index;
+                    selected(_) => { root.ui-action("composer-studio-goal"); }
+                }
+                CheckControl {
+                    text: root.indonesian ? "Tampilkan semua pengaturan (lanjutan)" : "Show all settings (advanced)";
+                    checked <=> ComposerProps.studio-show-all;
+                    toggled(value) => { root.studio-changed(ComposerProps.studio-site-value); }
+                }
+                Text { text: ComposerProps.studio-status-text; color: Theme.subtle-fg; wrap: word-wrap; }
+                HorizontalBox {
+                    spacing: 8px;
+                    GdlButton { text: ComposerProps.studio-apply-text != "" ? ComposerProps.studio-apply-text : (root.indonesian ? "Terapkan perubahan" : "Apply changes"); kind: "mini"; is-enabled: ComposerProps.studio-apply-enabled; clicked => { root.ui-action("composer-studio-apply-generated"); } }
+                    if ComposerProps.studio-goal-index == 2 : GdlButton { text: root.indonesian ? "Buka Nama File & Folderâ€¦" : "Open File Names & Foldersâ€¦"; kind: "mini"; clicked => { ComposerProps.studio-tab-index = 2; root.ui-action("composer-studio-tab-paths"); } }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                ScrollView {
+                    height: 170px;
+                    VerticalBox {
+                        spacing: 2px;
+                        HorizontalBox {
+                            spacing: 6px;
+                            Text { text: "Option"; width: 170px; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; }
+                            Text { text: "Group"; width: 100px; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; }
+                            Text { text: "Type"; width: 80px; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; }
+                            Text { text: root.indonesian ? "Saat ini" : "Current"; width: 140px; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; }
+                            Text { text: "Description"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; horizontal-stretch: 1; }
+                        }
+                        for row in ComposerProps.studio-model : Rectangle {
+                            height: 20px;
+                            background: row.key == ComposerProps.studio-selected-key ? Theme.table-selection-bg : #00000000;
+                            HorizontalBox {
+                                spacing: 6px;
+                                Text { text: row.key + (row.pending ? "  â—" : ""); width: 170px; color: Theme.label-fg; font-weight: 700; }
+                                Text { text: row.group; width: 100px; color: Theme.subtle-fg; }
+                                Text { text: row.value-type; width: 80px; color: Theme.subtle-fg; }
+                                Text { text: row.current-text; width: 140px; color: Theme.subtle-fg; }
+                                Text { text: row.description + (row.sensitive ? "  [sensitive]" : ""); color: Theme.subtle-fg; wrap: word-wrap; horizontal-stretch: 1; }
+                            }
+                            TouchArea { clicked => { ComposerProps.studio-selected-key = row.key; root.ui-action("composer-studio-option-selected"); } }
+                        }
+                    }
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalBox {
+                        spacing: 8px;
+                        Panel {
+                            show-title: true;
+                            title: ComposerProps.studio-detail-title;
+                            VerticalBox {
+                                spacing: 7px;
+                                if ComposerProps.studio-detail-help != "" : SubtleText { text: ComposerProps.studio-detail-help; }
+                                if ComposerProps.studio-detail-control == 0 : CheckControl {
+                                    text: root.indonesian ? "Aktif" : "Enabled";
+                                    checked <=> ComposerProps.studio-detail-bool;
+                                    toggled(value) => { root.ui-action("composer-studio-detail-bool"); }
+                                }
+                                if ComposerProps.studio-detail-control == 1 : ComboBox {
+                                    model: ComposerProps.studio-detail-choice-model;
+                                    current-index <=> ComposerProps.studio-detail-choice-index;
+                                    selected(_) => { root.ui-action("composer-studio-detail-choice"); }
+                                }
+                                if ComposerProps.studio-detail-control == 2 : VerticalBox {
+                                    spacing: 4px;
+                                    for label[idx] in ComposerProps.studio-detail-checklist-model : CheckControl {
+                                        text: label;
+                                        checked: ComposerProps.studio-detail-checklist-checked[idx];
+                                        toggled(value) => { ComposerProps.studio-checklist-toggle-index = idx; ComposerProps.studio-checklist-toggle-value = value; root.ui-action("composer-studio-checklist-toggle"); }
+                                    }
+                                }
+                                if ComposerProps.studio-detail-control == 3 : ConfigValueEditor { }
+                                if ComposerProps.studio-detail-control == 4 : HorizontalBox {
+                                    spacing: 8px;
+                                    LineEdit {
+                                        horizontal-stretch: 1;
+                                        text <=> ComposerProps.studio-detail-text;
+                                        placeholder-text: ComposerProps.studio-detail-placeholder;
+                                        input-type: ComposerProps.studio-detail-sensitive && !ComposerProps.show-secrets ? InputType.password : InputType.text;
+                                        edited(_) => { root.ui-action("composer-studio-detail-text"); }
+                                    }
+                                    if ComposerProps.studio-detail-browse-visible : GdlButton { text: root.indonesian ? "Pilihâ€¦" : "Browseâ€¦"; kind: "mini"; clicked => { root.ui-action("composer-studio-detail-browse"); } }
+                                }
+                                if ComposerProps.studio-detail-ack-visible : CheckControl {
+                                    text: root.indonesian ? "Izinkan penyimpanan teks biasa" : "Allow plain-text storage";
+                                    checked <=> ComposerProps.studio-detail-ack;
+                                    toggled(value) => { root.ui-action("composer-studio-detail-ack"); }
+                                }
+                                HorizontalBox {
+                                    spacing: 8px;
+                                    GdlButton { text: root.indonesian ? "Pakai bawaan" : "Use default"; kind: "mini"; is-enabled: ComposerProps.studio-detail-remove-enabled; clicked => { root.ui-action("composer-studio-detail-remove"); } }
+                                    Rectangle { horizontal-stretch: 1; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if ComposerProps.studio-tab-index == 1 : ScrollView {
+                vertical-stretch: 1;
+                VerticalBox {
+                    spacing: 8px;
+                    PostprocessorEditor { }
+                }
+            }
+            if ComposerProps.studio-tab-index == 2 : ScrollView {
+                vertical-stretch: 1;
+                VerticalBox {
+                    spacing: 8px;
+                    HorizontalBox {
+                        spacing: 6px;
+                        GdlButton { text: root.indonesian ? "Pola nama file" : "File name patterns"; kind: ComposerProps.studio-path-kind-index == 0 ? "normal" : "ghost"; clicked => { root.ui-action("composer-studio-path-filename"); } }
+                        GdlButton { text: root.indonesian ? "Pola folder" : "Folder patterns"; kind: ComposerProps.studio-path-kind-index == 1 ? "normal" : "ghost"; clicked => { root.ui-action("composer-studio-path-directory"); } }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    PathRulesEditor { }
+                }
+            }
+            if ComposerProps.studio-tab-index == 3 : ScrollView {
+                vertical-stretch: 1;
+                VerticalBox {
+                    spacing: 8px;
+                    ContentFilterEditor { }
+                }
+            }
+            if ComposerProps.studio-tab-index == 4 : ScrollView {
+                vertical-stretch: 1;
+                VerticalBox {
+                    spacing: 8px;
+                    HorizontalBox {
+                        spacing: 8px;
+                        FieldLabel { text: root.indonesian ? "Pengaturan" : "Setting"; vertical-alignment: center; }
+                        ComboBox {
+                            horizontal-stretch: 1;
+                            model: ComposerProps.studio-value-key-model;
+                            current-index <=> ComposerProps.studio-value-key-index;
+                            selected(_) => { root.ui-action("composer-studio-value-key"); }
+                        }
+                    }
+                    Text { text: ComposerProps.studio-status-text; color: Theme.subtle-fg; wrap: word-wrap; }
+                    ConfigValueEditor { }
+                }
+            }
+            if ComposerProps.studio-tab-index == 5 : ScrollView {
+                vertical-stretch: 1;
+                VerticalBox {
+                    spacing: 8px;
+                    SubtleText { text: root.indonesian ? "Semua pengaturan terdokumentasi gallery-dl. Cari nama atau kegunaan, pilih pengaturan, lalu pilih nilainya. Biarkan lainnya memakai bawaan gallery-dl." : "All documented gallery-dl settings. Search by name or purpose, select a setting, then choose a value. Leave settings unchanged to use gallery-dl defaults."; }
+                    ComboBox {
+                        model: root.indonesian ? ["Semua pengaturan", "Unduhan dan pengaturan situs", "Jaringan dan transfer file", "Pesan dan log", "Tindakan setelah mengunduh", "Cache", "Template"] : ["All settings", "Downloads and website settings", "Network and file transfers", "Messages and logs", "Actions after downloading", "Cache", "Templates"];
+                        current-index <=> ComposerProps.ref-group-index;
+                        selected(_) => { root.ui-action("composer-ref-reload"); }
+                    }
+                    LineEdit {
+                        text <=> ComposerProps.ref-search-text;
+                        placeholder-text: root.indonesian ? "Cari semua path terdokumentasi" : "Search all documented paths";
+                        edited(_) => { root.ui-action("composer-ref-reload"); }
+                    }
+                    ComboBox {
+                        model: ComposerProps.ref-model;
+                        current-index <=> ComposerProps.ref-selected-index;
+                        selected(_) => { root.ui-action("composer-ref-row"); }
+                    }
+                    Text { text: ComposerProps.ref-help-text; color: Theme.subtle-fg; wrap: word-wrap; }
+                    Text { text: ComposerProps.ref-status-text; color: Theme.label-fg; wrap: word-wrap; }
+                    if ComposerProps.ref-site-visible : HorizontalBox {
+                        spacing: 8px;
+                        ComboBox {
+                            horizontal-stretch: 1;
+                            model: ComposerProps.ref-site-model;
+                            current-index <=> ComposerProps.ref-site-index;
+                            selected(_) => { root.ui-action("composer-ref-site"); }
+                        }
+                        if ComposerProps.ref-page-visible : ComboBox {
+                            horizontal-stretch: 1;
+                            model: ComposerProps.ref-page-type-model;
+                            current-index <=> ComposerProps.ref-page-type-index;
+                            selected(_) => { root.ui-action("composer-ref-pagetype"); }
+                        }
+                        if ComposerProps.ref-subcategory-visible : LineEdit {
+                            horizontal-stretch: 1;
+                            text <=> ComposerProps.ref-subcategory-text;
+                            placeholder-text: root.indonesian ? "Jenis halaman opsional, mis. user" : "Optional page type, e.g. user";
+                            edited(_) => { root.ui-action("composer-ref-target"); }
+                        }
+                    }
+                    if ComposerProps.ref-downloader-visible : ComboBox {
+                        model: root.indonesian ? ["Semua downloader", "HTTP", "yt-dlp"] : ["All downloaders", "HTTP", "yt-dlp"];
+                        current-index <=> ComposerProps.ref-downloader-index;
+                        selected(_) => { root.ui-action("composer-ref-target"); }
+                    }
+                    if ComposerProps.ref-pp-visible : ComboBox {
+                        model: ComposerProps.ref-pp-model;
+                        current-index <=> ComposerProps.ref-pp-index;
+                        selected(_) => { root.ui-action("composer-ref-target"); }
+                    }
+                    HorizontalBox {
+                        spacing: 8px;
+                        ComboBox {
+                            model: root.indonesian ? ["Teks", "Ya / Tidak", "Bilangan bulat", "Angka", "Daftar / pasangan nama-nilai", "Null"] : ["Text", "Yes / No", "Whole number", "Number", "List / named values", "Null"];
+                            current-index <=> ComposerProps.ref-type-index;
+                            selected(_) => { root.ui-action("composer-ref-type"); }
+                        }
+                        if ComposerProps.ref-choice-visible : ComboBox {
+                            horizontal-stretch: 1;
+                            model: ComposerProps.ref-choice-model;
+                            current-index <=> ComposerProps.ref-choice-index;
+                            selected(_) => { root.ui-action("composer-ref-choice"); }
+                        }
+                    }
+                    if ComposerProps.ref-can-edit && ComposerProps.ref-type-index != 4 : LineEdit {
+                        text <=> ComposerProps.ref-value-text;
+                        placeholder-text: ComposerProps.ref-value-placeholder;
+                        input-type: ComposerProps.ref-value-password ? InputType.password : InputType.text;
+                        edited(_) => { root.ui-action("composer-ref-value"); }
+                    }
+                    if ComposerProps.ref-can-edit && ComposerProps.ref-type-index == 4 : ConfigValueEditor { }
+                    if ComposerProps.ref-ack-visible : CheckControl {
+                        text: root.indonesian ? "Izinkan penyimpanan teks biasa untuk rahasia ini" : "Allow plain-text storage of this secret";
+                        checked <=> ComposerProps.ref-ack;
+                        toggled(value) => { root.ui-action("composer-ref-ack"); }
+                    }
+                    HorizontalBox {
+                        spacing: 8px;
+                        GdlButton { text: root.indonesian ? "Terapkan pengaturan ini" : "Apply this setting"; kind: "mini"; is-enabled: ComposerProps.ref-can-edit; clicked => { root.ui-action("composer-ref-apply"); } }
+                        GdlButton { text: root.indonesian ? "Pakai bawaan" : "Use default"; kind: "mini"; is-enabled: ComposerProps.ref-remove-enabled; clicked => { root.ui-action("composer-ref-remove"); } }
+                        Rectangle { horizontal-stretch: 1; }
+                        GdlButton { text: root.indonesian ? "Dokumentasi resmi" : "Official documentation"; kind: "mini"; clicked => { root.ui-action("composer-ref-docs"); } }
+                    }
+                    SubtleText { text: root.indonesian ? "Edit tetap ada di draft saat memilih pengaturan lain. Simpan config memeriksa dan menyimpan semua edit. Untuk daftar, tambahkan satu item per baris; pasangan membutuhkan nama dan pengganti/nilai." : "Your edits stay in the draft when you choose another setting. Save config checks and saves all edits. For a list, add one item per row; named values need a name and a replacement/value."; }
+                }
+            }
+            if ComposerProps.studio-tab-index == 6 : ScrollView {
+                vertical-stretch: 1;
+                VerticalBox {
+                    spacing: 8px;
+                    SubtleText { text: root.indonesian ? "Satu file riwayat SQLite per situs." : "One SQLite history file per site."; }
+                    HorizontalBox {
+                        spacing: 8px;
+                        FieldLabel { text: root.indonesian ? "Situs / extractor" : "Site / extractor"; width: 140px; vertical-alignment: center; }
+                        ComboBox {
+                            horizontal-stretch: 1;
+                            model: ComposerProps.arch-site-model;
+                            current-value: ComposerProps.arch-site-value;
+                            selected(_) => { root.ui-action("composer-arch-load"); }
+                        }
+                    }
+                    HorizontalBox {
+                        spacing: 8px;
+                        FieldLabel { text: root.indonesian ? "Database archive" : "Archive database"; width: 140px; vertical-alignment: center; }
+                        LineEdit {
+                            horizontal-stretch: 1;
+                            text <=> ComposerProps.arch-path-text;
+                            placeholder-text: "E:/RIPS/Database/kemono.sqlite3";
+                        }
+                        GdlButton { text: root.indonesian ? "Pilihâ€¦" : "Browseâ€¦"; kind: "mini"; clicked => { root.ui-action("composer-arch-browse"); } }
+                    }
+                    HorizontalBox {
+                        spacing: 8px;
+                        FieldLabel { text: "archive-format"; width: 140px; vertical-alignment: center; }
+                        LineEdit {
+                            horizontal-stretch: 1;
+                            text <=> ComposerProps.arch-format-text;
+                        }
+                    }
+                    CheckControl {
+                        text: root.indonesian ? "Izinkan ID archive duplikat (duplicates: true)" : "Allow duplicate archive IDs (duplicates: true)";
+                        checked <=> ComposerProps.arch-duplicates;
+                    }
+                    SubtleText { text: root.indonesian ? "Satu file SQLite per situs didukung. Saat duplikat tidak dicentang, JSON menulis \"duplicates\": false. GUI juga menormalkan contoh \\_ yang disalin menjadi _. Opsi situs lain tetap dipertahankan." : "One SQLite file per site is supported. With duplicates unchecked, JSON writes \"duplicates\": false. The GUI also normalizes the copied \\_ example to _. Existing unknown site options are preserved."; }
+                    HorizontalBox {
+                        spacing: 8px;
+                        GdlButton { text: root.indonesian ? "Muat saat ini" : "Load current"; kind: "mini"; clicked => { root.ui-action("composer-arch-load"); } }
+                        GdlButton { text: root.indonesian ? "Terapkan pengaturan archive" : "Apply archive settings"; kind: "mini"; clicked => { root.ui-action("composer-arch-apply"); } }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                }
+            }
+            if ComposerProps.studio-tab-index == 7 : VerticalBox {
+                spacing: 8px;
+                vertical-stretch: 1;
+                Text { text: root.indonesian ? "Config efektif (credential disembunyikan)" : "Effective config (credentials hidden)"; color: Theme.label-fg; font-weight: 700; wrap: word-wrap; }
+                EditorBox {
+                    text: ComposerProps.studio-summary-text;
+                    read-only: true;
+                    box-height: 130px;
+                }
+                Text { text: root.indonesian ? "Config yang dibuat (pratinjau lanjutan)" : "Generated config (advanced preview)"; color: Theme.label-fg; font-weight: 700; wrap: word-wrap; }
+                EditorBox {
+                    vertical-stretch: 1;
+                    text: ComposerProps.studio-review-text;
+                    read-only: true;
+                    box-height: 200px;
+                }
+                HorizontalBox {
+                    spacing: 8px;
+                    GdlButton { text: root.indonesian ? "Buang semua perubahan draft Studio" : "Discard all Site Studio draft changes"; kind: "mini"; clicked => { root.ui-action("composer-studio-discard"); } }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+            }
+            if ComposerProps.studio-tab-index == 8 : ScrollView {
+                vertical-stretch: 1;
+                VerticalBox {
+                    spacing: 8px;
+                    HorizontalBox {
+                        spacing: 8px;
+                        FieldLabel { text: root.indonesian ? "Situs / extractor" : "Site / extractor"; width: 140px; vertical-alignment: center; }
+                        ComboBox {
+                            horizontal-stretch: 1;
+                            model: ComposerProps.adv-site-model;
+                            current-value: ComposerProps.adv-site-value;
+                        }
+                    }
+                    HorizontalBox {
+                        spacing: 8px;
+                        FieldLabel { text: root.indonesian ? "Nama opsi" : "Option key"; width: 140px; vertical-alignment: center; }
+                        LineEdit {
+                            horizontal-stretch: 1;
+                            text <=> ComposerProps.adv-key-text;
+                            placeholder-text: "option-name";
+                            edited(_) => { root.ui-action("composer-adv-visibility"); }
+                        }
+                        ComboBox {
+                            model: root.indonesian ? ["Teks", "Boolean", "Integer", "Angka", "JSON", "Null"] : ["Text", "Boolean", "Integer", "Number", "JSON", "Null"];
+                            current-index <=> ComposerProps.adv-type-index;
+                        }
+                    }
+                    HorizontalBox {
+                        spacing: 8px;
+                        FieldLabel { text: root.indonesian ? "Nilai" : "Value"; width: 140px; vertical-alignment: center; }
+                        LineEdit {
+                            horizontal-stretch: 1;
+                            text <=> ComposerProps.adv-value-text;
+                            placeholder-text: root.indonesian ? "Nilai sesuai tipe" : "Typed value";
+                            input-type: ComposerProps.adv-sensitive-visible && !ComposerProps.adv-show ? InputType.password : InputType.text;
+                        }
+                    }
+                    if ComposerProps.adv-sensitive-visible : CheckControl {
+                        text: root.indonesian ? "Tampilkan nilai sensitif" : "Show sensitive value";
+                        checked <=> ComposerProps.adv-show;
+                    }
+                    if ComposerProps.adv-sensitive-visible : CheckControl {
+                        text: root.indonesian ? "Izinkan penyimpanan teks biasa jika opsi bersifat sensitif" : "Allow plain-text storage when the option is sensitive";
+                        checked <=> ComposerProps.adv-ack;
+                    }
+                    SubtleText { text: root.indonesian ? "Gunakan nama opsi yang tepat dari dokumentasi resmi gallery-dl. JSON menerima list atau object dan hanya diparsing sebagai data; nilainya tidak pernah dieksekusi." : "Use the exact option name from the official gallery-dl documentation. JSON accepts lists or objects and is parsed as data only; it is never executed."; }
+                    HorizontalBox {
+                        spacing: 8px;
+                        GdlButton { text: root.indonesian ? "Terapkan opsi bertipe" : "Apply typed option"; kind: "mini"; clicked => { root.ui-action("composer-adv-apply"); } }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                }
+            }
+            HorizontalBox {
+                spacing: 6px;
+                Rectangle { horizontal-stretch: 1; }
+                GdlButton { text: root.indonesian ? "Simpan draf & kembali" : "Keep draft & return"; kind: "mini"; clicked => { root.ui-action("composer-studio-apply"); } }
+                GdlButton { text: root.indonesian ? "Simpan config" : "Save config"; kind: "mini"; clicked => { root.ui-action("composer-studio-save-config"); } }
+                GdlButton { text: root.indonesian ? "Tutup" : "Close"; kind: "mini"; clicked => { root.ui-action("composer-close-studio"); } }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Main composer dialog
+// ---------------------------------------------------------------------------
+
+export component ComposerDialog inherits Rectangle {
+    in property <bool> indonesian: false;
+    in property <bool> config-only: false;
+    callback field-changed();
+    callback ui-action(string);
+    callback site-toggled(string, bool);
+    callback studio-changed(string);
+    callback closed();
+    property <[string]> tab-labels: root.config-only ? (root.indonesian ? ["Mulai di sini", "Cara Pakai", "Default", "Opsi", "Login & Cookies", "Situs", "Pratinjau"] : ["Start here", "How to use", "Defaults", "Options", "Login & Cookies", "Sites", "Preview"]) : (root.indonesian ? ["Cara Pakai", "1. Tautan dan tujuan", "2. Opsi untuk job ini", "Login untuk job ini", "Situs", "Pratinjau"] : ["How to use", "1. Links and destination", "2. Options for these jobs", "Login for these jobs", "Sites", "Preview"]);
+    property <int> content-tab: root.config-only && ComposerProps.active-tab > 0 ? ComposerProps.active-tab - 1 : ComposerProps.active-tab;
+    property <[string]> preview-labels: root.indonesian ? ["Command final", "Penjelasan perubahan", "Config gabungan", "Bantuan config"] : ["Final command", "Changes explained", "Merged config", "Config helper"];
+    background: #00000099;
+    TouchArea { width: parent.width; height: parent.height; clicked => { } }
+    Rectangle {
+        width: min(root.width - 40px, root.config-only ? 900px : 980px);
+        height: min(root.height - 40px, root.config-only ? 620px : 740px);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        background: Theme.dialog-bg;
+        border-color: Theme.panel-border;
+        border-width: 1px;
+        border-radius: Theme.radius-card;
+        VerticalBox {
+            width: parent.width;
+            height: parent.height;
+            padding-left: 0px; padding-right: 0px; padding-top: root.config-only && ComposerProps.active-tab == 5 ? 0px : 4px; padding-bottom: 4px;
+            spacing: 0px;
+            // Title row + scope badge
+            HorizontalBox {
+                spacing: 8px;
+                Text {
+                    text: root.config-only ? (root.indonesian ? "Pembuat Config" : "Config Builder") : (root.indonesian ? "Tambah Unduhan" : "Add downloads");
+                    color: Theme.title-fg;
+                    font-size: Theme.font-size-title;
+                    font-weight: 800;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Rectangle {
+                    width: root.config-only ? 120px : 107px;
+                    height: 24px;
+                    border-radius: 12px;
+                    border-width: 1px;
+                    border-color: Theme.pill-good-border;
+                    background: Theme.pill-good-bg;
+                    Text { text: ComposerProps.scope-badge-text; color: Theme.pill-good-fg; font-size: 10px; font-weight: 900; horizontal-alignment: center; vertical-alignment: center; width: parent.width; height: parent.height; }
+                }
+            }
+            if root.config-only && ComposerProps.active-tab == 5 : HorizontalBox {
+                padding: 0px; spacing: 0px; height: 12px;
+                Rectangle { width: 8px; }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    SubtleText {
+                        y: -8px; width: parent.width; height: 16px;
+                        text: root.indonesian ? "Pilih folder unduhan dan pengaturan situs, lalu simpan file config. Aplikasi membuatnya untuk Anda; tidak perlu menulis JSON." : "Choose a download folder and website settings, then save your config file. The app creates it for you; you do not need to write JSON.";
+                    }
+                }
+            }
+            if !(root.config-only && ComposerProps.active-tab == 5) : HorizontalBox {
+                padding: 0px; spacing: 0px;
+                if root.config-only : Rectangle { width: 8px; }
+                SubtleText {
+                    horizontal-stretch: 1;
+                    text: root.config-only ? (root.indonesian ? "Pilih folder unduhan dan pengaturan situs, lalu simpan file config. Aplikasi membuatnya untuk Anda; tidak perlu menulis JSON." : "Choose a download folder and website settings, then save your config file. The app creates it for you; you do not need to write JSON.") : (root.indonesian ? "1. Tempel atau buat tautan  2. Pilih opsi untuk job ini  3. Tambah ke antrean. Pengaturan situs tersimpan diedit melalui Config." : "1. Paste or build links  2. Choose options for these jobs  3. Add to queue. Saved website settings are edited through Config.");
+                }
+            }
+            if root.config-only : HorizontalBox {
+                padding: 0px;
+                spacing: 0px;
+                height: 34px;
+                Rectangle { width: 8px; }
+                Text {
+                    horizontal-stretch: 1;
+                    text: (root.indonesian ? "File config: " : "Config file: ") + ComposerProps.config-path-text;
+                    color: Theme.subtle-fg;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+            Rectangle { height: root.config-only ? 0px : 8px; }
+            // Tab bar
+            HorizontalBox {
+                padding-left: 8px;
+                padding-right: 0px; padding-top: 0px; padding-bottom: 0px;
+                spacing: 2px;
+                for label[idx] in root.tab-labels : Rectangle {
+                    height: 26px;
+                    width: root.config-only ? (idx == 0 ? 70px : idx == 1 ? 80px : idx == 2 ? 64px : idx == 3 ? 64px : idx == 4 ? 98px : idx == 5 ? 44px : 58px) : (idx == 0 ? 80px : idx == 1 ? 145px : idx == 2 ? 150px : idx == 3 ? 125px : idx == 4 ? 44px : 62px);
+                    background: ComposerProps.active-tab == idx ? #25344b : #17212f;
+                    border-radius: 7px;
+                    VerticalBox {
+                        spacing: 0px;
+                        Text {
+                            text: label == "Login & Cookies" ? "Login  Cookies" : label;
+                            color: ComposerProps.active-tab == idx ? #f3f7ff : Theme.tab-fg;
+                            font-size: 12px;
+                            font-weight: 400;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            height: 24px;
+                        }
+                        Rectangle { height: 2px; background: #00000000; }
+                    }
+                    TouchArea { clicked => { ComposerProps.active-tab = idx; } }
+                }
+            }
+            Rectangle {
+                x: 8px;
+                width: parent.width - 16px;
+                vertical-stretch: 1;
+                min-height: 0px;
+                background: Theme.dialog-bg;
+                border-color: Theme.panel-border;
+                border-width: 1px;
+                border-radius: Theme.radius-card;
+                // --- Tab 0: guide (download) / start here (config) ---
+                if root.content-tab == 0 && (!root.config-only || ComposerProps.active-tab == 1) : ScrollView {
+                    width: parent.width;
+                    VerticalLayout {
+                        padding-left: 8px; padding-right: 8px; padding-top: 4px; padding-bottom: 8px; spacing: 10px;
+                        Text { text: root.indonesian ? "Mulai dari sini" : "Start here"; color: Theme.section-fg; font-size: 17px; font-weight: 800; }
+                        SubtleText { text: root.indonesian ? "Composer hanya memiliki satu set field. Anda menentukan apakah nilainya hanya untuk job saat ini atau menjadi default yang dapat dipakai ulang. Ikuti diagram, lalu baca langkah detail di bawahnya." : "Composer has one set of fields. You decide whether those values belong only to the current job or become reusable defaults. Follow the diagram, then use the detailed steps below."; }
+                        HorizontalLayout {
+                            alignment: center;
+                            ComposerFlowchart { indonesian: root.indonesian; compact: root.config-only; width: root.config-only ? 860px : 940px; }
+                        }
+                        Panel {
+                            show-title: false;
+                            pad-top: 18px;
+                            GridLayout {
+                                spacing: 15px;
+                                Row {
+                                    Text { text: root.indonesian ? "TUJUAN ANDA" : "YOUR GOAL"; color: Theme.label-fg; font-size: 10px; font-weight: 800; }
+                                    Text { text: root.indonesian ? "PILIH" : "CHOOSE"; color: Theme.label-fg; font-size: 10px; font-weight: 800; }
+                                    Text { text: root.indonesian ? "HASIL" : "RESULT"; color: Theme.label-fg; font-size: 10px; font-weight: 800; }
+                                }
+                                Row {
+                                    Text { text: root.indonesian ? "Ubah folder/opsi untuk URL ini saja" : "Change folder/options for these URLs only"; color: Theme.label-fg; }
+                                    Text { text: root.indonesian ? "Override job" : "Job override"; color: Theme.label-fg; }
+                                    Text { text: root.indonesian ? "Nilai ditulis ke command yang dibuat" : "Values are written into the generated command"; color: Theme.label-fg; }
+                                }
+                                Row {
+                                    Text { text: root.indonesian ? "Gunakan kembali pengaturan yang sama" : "Reuse the same settings in future downloads"; color: Theme.label-fg; }
+                                    Text { text: root.indonesian ? "Default tersimpan" : "Saved defaults"; color: Theme.label-fg; }
+                                    Text { text: root.indonesian ? "Nilai digabung ke config aktif" : "Values are merged into the active config"; color: Theme.label-fg; }
+                                }
+                                Row {
+                                    Text { text: root.indonesian ? "Beri Pixiv, Twitter, booru, dll. pola khusus" : "Give Pixiv, Twitter, booru, etc. special patterns"; color: Theme.label-fg; }
+                                    Text { text: root.indonesian ? "Tab Situs" : "Sites tab"; color: Theme.label-fg; }
+                                    Text { text: root.indonesian ? "Blok extractor masuk ke config yang sama" : "Extractor-specific blocks are added to that same config"; color: Theme.label-fg; }
+                                }
+                                Row {
+                                    Text { text: root.indonesian ? "Akses konten privat atau terbatas usia" : "Access private or age-gated content"; color: Theme.label-fg; }
+                                    Text { text: root.indonesian ? "Tab Login & Cookies" : "Login & Cookies tab"; color: Theme.label-fg; }
+                                    Text { text: root.indonesian ? "Cookies, credential, atau OAuth terpandu" : "Guided browser cookies, cookies.txt, credentials, or OAuth"; color: Theme.label-fg; }
+                                }
+                                Row {
+                                    Text { text: root.indonesian ? "Periksa hasil tanpa download" : "Check what will happen without downloading"; color: Theme.label-fg; }
+                                    Text { text: root.indonesian ? "Tab Preview" : "Preview tab"; color: Theme.label-fg; }
+                                    Text { text: root.indonesian ? "Periksa command final dan JSON gabungan" : "Review the final command and merged JSON"; color: Theme.label-fg; }
+                                }
+                            }
+                        }
+                        Panel {
+                            show-title: true;
+                            title: root.indonesian ? "Langkah lengkap" : "Detailed steps";
+                            SubtleText {
+                                text: root.indonesian ? "1. Buka tab Download. Masukkan satu URL yang didukung per baris. Beberapa baris menghasilkan beberapa job antrean dengan pengaturan yang sama.\n2. Pilih recipe. Dasar tidak mengubah apa pun; Aman dan pelan menambah jeda; Dengan login memilih cookies browser; Arsip duplikat mengaktifkan archive SQLite; Metadata menulis JSON; Periksa keyword mengubah job menjadi -K.\n3. Pilih scope. Gunakan Override job untuk perubahan sementara. Gunakan Default tersimpan jika folder, nama file, sumber login, archive, retry, dan jeda ingin dipakai ulang.\n4. Atur file dan ketahanan. Folder download adalah lokasi dasar. Subfolder membuat tingkat di bawahnya. Folder persis mengabaikan pola subfolder. Archive melewati ID yang sudah dikenal; retry dan jeda mengurangi kegagalan sementara.\n5. Buka Opsi hanya bila perlu. Rentang membatasi nomor file; tanggal dan Filter memilih konten; Mode dapat melakukan simulasi, mencetak URL/JSON, melihat keyword, atau memeriksa extractor; ZIP/CBZ dan metadata adalah post-processing.\n6. Gunakan Login dan Cookies untuk konten privat. Pilih situs dan tepat satu metode: cookies browser, cookies.txt format Netscape, username plus password/API key, atau OAuth. Gunakan Siapkan uji aman untuk beralih ke simulasi. Credential memerlukan Default tersimpan dan konfirmasi penyimpanan teks biasa.\n7. Buka Situs hanya untuk perilaku khusus situs. Anda tidak perlu memilih situs untuk download normal. Preset yang dipilih hanya menambahkan blok config khusus extractor.\n8. Periksa Pratinjau. Command final menunjukkan isi yang masuk ke antrean. Config gabungan menunjukkan config aktif ditambah default dan blok situs yang diusulkan. Password, API key, dan token hanya tampil sebagai <hidden>.\n9. Selesaikan alur. Untuk Default tersimpan, klik Simpan Default terlebih dahulu (Composer akan mengingatkan bila belum). Klik Tambah ke Antrean, tutup Composer, lalu tekan DOWNLOAD atau Ctrl+Enter pada jendela utama." : "1. Open the Download tab. Enter one supported URL per line. Multiple lines create multiple queue jobs with the same settings.\n2. Choose a recipe. Basic changes nothing; Safe & slow adds polite delays; Logged-in selects browser cookies; Archive duplicates enables the SQLite archive; Metadata writes JSON; Inspect keywords changes the job to -K.\n3. Choose the scope. Use Job override for a temporary change. Use Saved defaults when folder, filename, login source, archive, retry, and delay should be reused.\n4. Set files and reliability. Download folder is the base location. Subfolders create levels below it. Exact folder ignores the subfolder pattern. Archive skips known IDs; retry and delays reduce transient failures.\n5. Open Options only when needed. Range limits file numbers; dates and Filter select content; Mode can simulate, print URLs/JSON, list keywords, or inspect an extractor; ZIP/CBZ and metadata are post-processing options.\n6. Use Login & Cookies for private content. Select the site and exactly one method: browser cookies, Netscape cookies.txt, username plus password/API key, or OAuth. Use Prepare safe test to switch to simulation. Credentials require Saved defaults and explicit plain-text storage confirmation.\n7. Open Sites only for site-specific behavior. You do not need to select a site for normal downloads. A selected preset only adds an extractor-specific config block.\n8. Check Preview. Final command shows what enters the queue. Merged config shows the active config plus proposed defaults and site blocks. Passwords, API keys, and tokens appear only as <hidden>.\n9. Finish the workflow. With Saved defaults, click Save Defaults first (Composer will prompt if needed). Click Add to Queue, close Composer, then press DOWNLOAD or Ctrl+Enter in the main window.";
+                            }
+                        }
+                        GridLayout {
+                            spacing: 8px;
+                            Row {
+                                Text { text: root.indonesian ? "CONTOH 1 â€” DOWNLOAD SEKALI" : "EXAMPLE 1 â€” ONE-TIME DOWNLOAD"; color: Theme.section-fg; font-weight: 800; }
+                                Text { text: root.indonesian ? "CONTOH 2 â€” PENGATURAN BERULANG" : "EXAMPLE 2 â€” REUSABLE SETUP"; color: Theme.section-fg; font-weight: 800; }
+                            }
+                            Row {
+                                SubtleText { text: root.indonesian ? "1. Tempel URL\n2. Pilih Override job\n3. Atur folder/rentang\n4. Periksa Pratinjau\n5. Tambah ke Antrean" : "1. Paste URL\n2. Choose Job override\n3. Set folder/range\n4. Check Preview\n5. Add to Queue"; }
+                                SubtleText { text: root.indonesian ? "1. Pilih Default tersimpan\n2. Atur folder/archive\n3. Atur Login & Cookies bila perlu\n4. Simpan Default\n5. Tambahkan URL ke Antrean" : "1. Choose Saved defaults\n2. Set folder/archive\n3. Configure Login & Cookies if needed\n4. Save Defaults\n5. Add URLs to Queue"; }
+                            }
+                        }
+                        SubtleText { text: root.indonesian ? "Keamanan: Tambah ke Antrean tidak langsung memulai download. Penyimpanan default mempertahankan bagian JSON yang tidak dikelola dan membuat backup bertimestamp sebelum memperbarui config. Cookies dan token bersifat sensitifâ€”jangan membagikan pratinjau config ke publik." : "Safety: Add to Queue does not start a download. Saving defaults preserves unmanaged JSON sections and creates a timestamped backup before updating an existing config. Cookies and tokens may be sensitiveâ€”do not share config previews publicly."; }
+                        GdlButton { text: root.indonesian ? "Lanjut ke Download" : "Continue to Download"; kind: "primary"; width: 200px; clicked => { ComposerProps.active-tab = root.config-only ? 2 : 1; } }
+                    }
+                }
+                if ComposerProps.active-tab == 0 && root.config-only : ScrollView {
+                    width: parent.width; height: parent.height;
+                    VerticalLayout {
+                        padding-left: 8px; padding-right: 8px; padding-top: root.config-only ? 15px : 8px; padding-bottom: 8px; spacing: 10px;
+                        HorizontalLayout {
+                            alignment: center;
+                            ComposerConfigFlowchart { indonesian: root.indonesian; width: 850px; }
+                        }
+                        SubtleText { text: root.indonesian ? "Mulai di sini. Ubah yang diperlukan; pengaturan lainnya memakai bawaan gallery-dl. Pengaturan berlaku untuk semua situs kecuali Anda memilih situs tertentu." : "Start here. Change only what you need; gallery-dl supplies defaults for the rest. Settings apply to every website unless you choose a specific website."; }
+                        GdlButton { text: root.indonesian ? "Gunakan config yang sudah ada sebagai contohâ€¦" : "Use an existing config as a starting pointâ€¦"; kind: "mini"; clicked => { root.ui-action("composer-import-config"); } }
+                        HorizontalBox {
+                            spacing: 6px;
+                            ComboBox {
+                                horizontal-stretch: 1;
+                                model: ComposerProps.example-model;
+                                current-index <=> ComposerProps.example-index;
+                                selected(_) => { root.ui-action("composer-example-selected"); }
+                            }
+                            GdlButton { text: root.indonesian ? "Pakai contoh ini" : "Use this example"; kind: "mini"; is-enabled: ComposerProps.example-model.length > 0; clicked => { root.ui-action("composer-use-example"); } }
+                        }
+                        if ComposerProps.example-description != "" : SubtleText { text: ComposerProps.example-description; }
+                        if ComposerProps.example-source != "" : SubtleText { text: ComposerProps.example-source; }
+                        FieldLabel { text: (root.indonesian ? "Folder unduhan: " : "Download folder: ") + ComposerProps.destination-text; }
+                        GdlButton { text: root.indonesian ? "1. Pilih folder unduhanâ€¦" : "1. Choose download folderâ€¦"; kind: "mini"; clicked => { root.ui-action("composer-browse-folder"); } }
+                        GdlButton { text: root.indonesian ? "2. Pilih situsâ€¦" : "2. Choose a websiteâ€¦"; kind: "mini"; clicked => { root.ui-action("composer-open-studio"); } }
+                        GdlButton { text: root.indonesian ? "Perlu login? Atur cookies atau akunâ€¦" : "Login needed? Set up cookies or an accountâ€¦"; kind: "mini"; clicked => { ComposerProps.active-tab = root.config-only ? 4 : 3; } }
+                        CheckField {
+                            text: root.indonesian ? "Lewati file yang sudah diunduh" : "Skip files already downloaded";
+                            checked <=> ComposerProps.archive-enabled;
+                            changed => { root.field-changed(); }
+                        }
+                        SubtleText { text: root.indonesian ? "Memakai file riwayat unduhan. Hapus centang untuk menghentikan riwayat bersama; pengaturan riwayat per situs tetap berlaku." : "Uses a download history file. Uncheck this to stop using the shared history; per-website history settings still apply."; }
+                        GdlButton { text: root.indonesian ? "3. Periksa config sebelum menyimpan" : "3. Review config before saving"; kind: "mini"; clicked => { ComposerProps.active-tab = root.config-only ? 6 : 5; } }
+                        Rectangle { vertical-stretch: 1; }
+                    }
+                }
+                if ComposerProps.active-tab == 0 && root.config-only : Rectangle {
+                    width: parent.width; height: parent.height;
+                    background: Theme.dialog-bg; clip: true;
+                    ComposerConfigFlowchart { x: 13px; y: 15px; width: 850px; indonesian: root.indonesian; }
+                    SubtleText { x: 13px; y: 169px; width: 840px; height: 16px; text: root.indonesian ? "Mulai di sini. Ubah yang diperlukan; pengaturan lainnya memakai bawaan gallery-dl. Pengaturan berlaku untuk semua situs kecuali Anda memilih situs tertentu." : "Start here. Change only what you need; gallery-dl supplies defaults for the rest. Settings apply to every website unless you choose a specific website."; }
+                    GdlButton { x: 14px; y: 199px; width: 840px; height: 36px; kind: "mini"; text: root.indonesian ? "Gunakan config yang sudah ada sebagai contoh…" : "Use an existing config as a starting point…"; clicked => { root.ui-action("composer-import-config"); } }
+                    GdlLineEdit { x: 14px; y: 244px; width: 840px; height: 34px; text <=> ComposerProps.example-search-text; placeholder-text: root.indonesian ? "Cari contoh berdasarkan situs atau kegunaan…" : "Find examples by website or purpose…"; }
+                    GdlComboBox { x: 13px; y: 288px; width: 714px; height: 35px; model: ComposerProps.example-model; current-value: ComposerProps.example-model.length > 0 ? ComposerProps.example-model[ComposerProps.example-index] : ""; selected(_) => { root.ui-action("composer-example-selected"); } }
+                    GdlButton { x: 737px; y: 288px; width: 116px; height: 35px; kind: "mini"; text: root.indonesian ? "Pakai contoh ini" : "Use this example"; is-enabled: ComposerProps.example-model.length > 0; clicked => { root.ui-action("composer-use-example"); } }
+                    Text { x: 13px; y: 332px; width: 840px; height: 32px; text: ComposerProps.example-description; color: Theme.subtle-fg; font-size: 11px; wrap: word-wrap; }
+                    SubtleText { x: 13px; y: 365px; width: 840px; height: 16px; text: root.indonesian ? "Memuat contoh akan mengganti draft. Pilih folder, tinjau, lalu Simpan Sebagai." : "Loading replaces the draft. Choose your folder, review, then Save As."; }
+                    Text { x: 13px; y: 393px; width: 840px; height: 16px; text: ComposerProps.example-source != "" ? (root.indonesian ? "Baca sumber contoh" : "Read the source example") : ""; color: #58a6ff; font-size: 12px; font-weight: 600; }
+                    Text { x: 13px; y: 416px; width: 840px; height: 16px; text: (root.indonesian ? "Folder unduhan: " : "Download folder: ") + (ComposerProps.destination-text != "" ? ComposerProps.destination-text : "./gallery-dl/"); color: Theme.field-label-fg; font-size: 12px; }
+                    Rectangle { x: parent.width - 9px; y: 0px; width: 8px; height: 275px; background: Theme.scrollbar-handle-bg; border-radius: 4px; opacity: 0.65; }
+                }                // --- Tab 1: Download / Defaults ---
+                if root.content-tab == 1 : ScrollView {
+                    width: parent.width; height: parent.height;
+                    VerticalLayout {
+                        padding-left: 20px; padding-right: 20px; padding-top: 8px; padding-bottom: 10px; spacing: 10px;
+                        if !root.config-only : Panel {
+                            show-title: false;
+                            pad-top: 0px;
+                            pad-left: 0px;
+                            pad-right: 0px;
+                            inner-spacing: 2px;
+                            VerticalBox {
+                                spacing: 7px;
+                                HorizontalBox {
+                                    spacing: 8px;
+                                    Text { width: 69px; text: "JOB"; color: Theme.label-fg; font-size: Theme.font-size-base; vertical-alignment: center; }
+                                    ComboBox {
+                                        horizontal-stretch: 1;
+                                        model: root.indonesian ? ["Dasar", "Aman & pelan", "Dengan login", "Arsip duplikat", "Metadata", "Periksa keyword"] : ["Basic", "Safe & slow", "Logged-in", "Archive duplicates", "Metadata", "Inspect keywords"];
+                                        current-index <=> ComposerProps.recipe-index;
+                                        selected(value) => { root.ui-action("composer-recipe"); }
+                                    }
+                                }
+                                Text {
+                                    text: root.indonesian ? "Pembuat Tautan â€” pilih situs dan konten yang diunduh" : "Link Builder â€” choose a website and what to download";
+                                    color: Theme.section-fg;
+                                    font-size: 12px;
+                                }
+                                Rectangle { height: 2px; }
+                                SubtleText {
+                                    text: root.indonesian ? "Sudah punya tautan? Gunakan Tempel tautan lengkap. Untuk membuatnya, pilih situs dan jenis konten, lalu isi nama pengguna atau ID. Entri Anda tetap tersimpan saat mengganti pilihan." : "Already have a link? Use Paste complete links. To build one, choose a website and content type, then fill in the username or ID. Your entries are kept when switching choices.";
+                                }
+                                VerticalBox {
+                                        spacing: 6px;
+                                        HorizontalBox {
+                                            height: 34px; vertical-stretch: 0; spacing: 8px;
+                                            GdlComboBox {
+                                                horizontal-stretch: 1; height: 34px;
+                                                model: ComposerProps.lb-site-model;
+                                                current-value: ComposerProps.lb-site-model[ComposerProps.lb-site-index];
+                                                selected(_) => { root.ui-action("composer-lb-site"); }
+                                            }
+                                            GdlComboBox {
+                                                horizontal-stretch: 1; height: 34px;
+                                                model: ComposerProps.lb-mode-model;
+                                                current-value: ComposerProps.lb-mode-model[ComposerProps.lb-mode-index];
+                                                selected(_) => { root.ui-action("composer-lb-mode"); }
+                                            }
+                                        }
+                                        HorizontalBox {
+                                            height: 56px; vertical-stretch: 0; spacing: 8px;
+                                            VerticalBox {
+                                                horizontal-stretch: 1; spacing: 8px;
+                                                Text { text: ComposerProps.lb-field1-label; color: Theme.label-fg; font-size: Theme.font-size-eyebrow; }
+                                                GdlLineEdit {
+                                                    height: 34px; is-enabled: !ComposerProps.lb-batch;
+                                                    placeholder-text: ComposerProps.lb-field1-placeholder;
+                                                    text <=> ComposerProps.lb-field1-text;
+                                                    edited(_) => { root.ui-action("composer-lb-changed"); }
+                                                }
+                                            }
+                                            if ComposerProps.lb-field2-visible : VerticalBox {
+                                                horizontal-stretch: 1; spacing: 2px;
+                                                Text { text: ComposerProps.lb-field2-label; color: Theme.label-fg; font-size: Theme.font-size-eyebrow; }
+                                                GdlLineEdit {
+                                                    height: 34px; is-enabled: !ComposerProps.lb-batch;
+                                                    placeholder-text: ComposerProps.lb-field2-placeholder;
+                                                    text <=> ComposerProps.lb-field2-text;
+                                                    edited(_) => { root.ui-action("composer-lb-changed"); }
+                                                }
+                                            }
+                                            if ComposerProps.lb-field3-visible : VerticalBox {
+                                                horizontal-stretch: 1; spacing: 2px;
+                                                Text { text: ComposerProps.lb-field3-label; color: Theme.label-fg; font-size: Theme.font-size-eyebrow; }
+                                                GdlLineEdit {
+                                                    height: 34px; is-enabled: !ComposerProps.lb-batch;
+                                                    placeholder-text: ComposerProps.lb-field3-placeholder;
+                                                    text <=> ComposerProps.lb-field3-text;
+                                                    edited(_) => { root.ui-action("composer-lb-changed"); }
+                                                }
+                                            }
+                                        }
+                                        HorizontalBox {
+                                            spacing: 6px;
+                                            if ComposerProps.lb-mode-index != 0 : GdlButton { text: root.indonesian ? "Isi contoh" : "Fill an example"; kind: "mini"; clicked => { root.ui-action("composer-lb-example"); } }
+                                            GdlButton { width: 136px; height: 36px; text: root.indonesian ? "Tempel tautan lengkap" : "Paste complete links"; kind: "mini"; clicked => { root.ui-action("composer-lb-paste"); } }
+                                            GdlButton { width: 124px; height: 36px; text: root.indonesian ? "Impor TXTâ€¦" : "Import links TXT..."; kind: "mini"; clicked => { root.ui-action("composer-lb-import"); } }
+                                            GdlButton { width: 103px; height: 36px; text: root.indonesian ? "Kosongkan" : "Clear this form"; kind: "mini"; clicked => { root.ui-action("composer-lb-clear"); } }
+                                        }
+                                        Rectangle {
+                                            background: Theme.panel-bg;
+                                            HorizontalBox {
+                                                padding: 0px;
+                                                CheckControl { text: root.indonesian ? "Beberapa target (satu per baris)" : "Several targets (one per line)";
+                                            checked <=> ComposerProps.lb-batch;
+                                            toggled(value) => { root.ui-action("composer-lb-changed"); }
+                                                }
+                                            }
+                                        }
+                                        if ComposerProps.lb-batch : EditorBox {
+                                            text <=> ComposerProps.lb-batch-text;
+                                            placeholder: root.indonesian ? "Satu pengguna, ID, pencarian, atau URL lengkap per baris" : "One username, ID, search query, or complete URL per line";
+                                            box-height: 64px;
+                                            changed => { root.ui-action("composer-lb-changed"); }
+                                        }
+                                        SubtleText { text: ComposerProps.lb-help-text; }
+                                        Rectangle { height: 18px; }
+                                        SubtleText { text: ComposerProps.lb-note-text; }
+                                        Rectangle { height: 12px; }
+                                        EditorBox {
+                                            text: ComposerProps.lb-preview-text;
+                                            read-only: true;
+                                            box-height: 70px;
+                                        }
+                                        HorizontalBox {
+                                            spacing: 6px;
+                                            GdlButton { width: 77px; height: 36px; text: root.indonesian ? "Salin tautan" : "Copy links"; kind: "mini"; is-enabled: ComposerProps.lb-can-add; clicked => { root.ui-action("composer-lb-copy"); } }
+                                            GdlButton { width: 121px; height: 36px; text: "Export links TXT..."; kind: "mini"; is-enabled: ComposerProps.lb-can-add; clicked => { root.ui-action("composer-lb-export"); } }
+                                            GdlButton { width: 207px; height: 36px; text: root.indonesian ? "Simpan tautan ini untuk menyiapkan lainnya" : "Keep these links to prepare more"; kind: "mini"; is-enabled: ComposerProps.lb-can-add; clicked => { root.ui-action("composer-lb-add"); } }
+                                        }
+                                }
+                                Rectangle { height: 4px; }
+                                SubtleText { text: "Ready? Click Add to Queue below to include the current link. To collect several different links first, use Keep these links and change the form. Start Download in the main window when the queue is ready."; }
+                                HorizontalBox {
+                                    spacing: 8px;
+                                    GdlButton { width: 226px; height: 36px; text: "Open saved config for this website..."; kind: "mini"; is-enabled: ComposerProps.lb-can-add; clicked => { root.ui-action("composer-lb-configure"); } }
+                                }
+                                FieldLabel { text: root.indonesian ? "Tautan yang disiapkan" : "Prepared links"; }
+                                EditorBox {
+                                    text <=> ComposerProps.urls-text;
+                                    placeholder: root.indonesian ? "Satu URL per baris" : "One URL per line";
+                                    box-height: 96px;
+                                    changed => { root.field-changed(); }
+                                }
+                                HorizontalBox {
+                                    spacing: 8px;
+                                    FieldLabel { text: root.indonesian ? "Config aktif" : "Active config"; width: 130px; vertical-alignment: center; }
+                                    Text { text: ComposerProps.config-path-text; color: Theme.subtle-fg; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 162px;
+                            background: Theme.panel-bg;
+                            border-color: Theme.panel-border;
+                            border-width: 1px;
+                            border-radius: Theme.radius-card;
+                            Text { x: 11px; y: 12px; width: parent.width - 22px; height: 14px; text: root.indonesian ? "FILE & PENYIMPANAN" : "FILES & STORAGE"; color: Theme.subtle-fg; font-size: 11px; font-weight: 600; }
+                            FieldLabel { x: 11px; y: 34px; width: 87px; height: 35px; text: root.indonesian ? "Folder download" : "Download folder"; vertical-alignment: center; }
+                            GdlLineEdit { x: 108px; y: 34px; width: 621px; height: 35px; text <=> ComposerProps.destination-text; placeholder-text: "D:/Downloads/gallery-dl"; edited(new-text) => { ComposerProps.destination-text = new-text; root.field-changed(); } }
+                            GdlButton { x: 738px; y: 34px; width: 110px; height: 35px; text: root.indonesian ? "Pilih" : "Browse"; kind: "mini"; clicked => { root.ui-action("composer-browse-folder"); } }
+                            FieldLabel { x: 11px; y: 76px; width: 87px; height: 35px; text: root.indonesian ? "Subfolder" : "Subfolders"; vertical-alignment: center; }
+                            GdlLineEdit { x: 108px; y: 76px; width: 621px; height: 35px; text <=> ComposerProps.directory-text; placeholder-text: root.indonesian ? "Kosongkan untuk folder situs/config; pisahkan override dengan ;" : "Leave blank to use website/config folders; separate overrides with ;"; edited(new-text) => { ComposerProps.directory-text = new-text; root.field-changed(); } }
+                            CheckField {
+                                x: 738px; y: 76px; width: 112px; height: 35px;
+                                text: root.indonesian ? "Folder persis (-D)" : "Exact folder (-D)";
+                                checked <=> ComposerProps.exact-destination;
+                                changed => { root.field-changed(); }
+                            }
+                            FieldLabel { x: 11px; y: 118px; width: 87px; height: 35px; text: root.indonesian ? "Nama file" : "Filename"; vertical-alignment: center; }
+                            GdlLineEdit { x: 108px; y: 118px; width: 740px; height: 35px; text <=> ComposerProps.filename-text; placeholder-text: root.indonesian ? "Kosongkan untuk nama file situs/config" : "Leave blank to use website/config filenames"; edited(new-text) => { ComposerProps.filename-text = new-text; root.field-changed(); } }
+                        }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 166px;
+                            background: Theme.panel-bg;
+                            border-color: Theme.panel-border;
+                            border-width: 1px;
+                            border-radius: Theme.radius-card;
+                            Text { x: 11px; y: 12px; width: parent.width - 22px; height: 14px; text: root.indonesian ? "KETAHANAN" : "RELIABILITY"; color: Theme.subtle-fg; font-size: 11px; font-weight: 600; }
+                            CheckField {
+                                x: 11px; y: 34px; width: 426px; height: 35px;
+                                text: root.indonesian ? "Lewati file yang pernah diunduh" : "Skip previously downloaded files";
+                                checked <=> ComposerProps.archive-enabled;
+                                changed => { root.field-changed(); }
+                            }
+                            GdlLineEdit {
+                                x: 446px; y: 34px; width: 337px; height: 35px;
+                                text <=> ComposerProps.archive-path-text;
+                                edited(new-text) => { ComposerProps.archive-path-text = new-text; root.field-changed(); }
+                            }
+                            GdlButton { x: 785px; y: 34px; width: 63px; height: 35px; text: root.indonesian ? "Pilih" : "Browse"; kind: "mini"; clicked => { root.ui-action("composer-browse-archive"); } }
+                            FieldLabel { x: 11px; y: 77px; width: 71px; height: 35px; text: root.indonesian ? "Coba ulang" : "Retries"; vertical-alignment: center; }
+                            SpinControl { x: 92px; y: 77px; width: 346px; height: 38px; value <=> ComposerProps.retries-value; minimum: 0; maximum: 99; changed(value) => { root.field-changed(); } }
+                            FieldLabel { x: 470px; y: 77px; width: 42px; height: 35px; text: "Timeout"; vertical-alignment: center; }
+                            SpinControl { x: 502px; y: 77px; width: 346px; height: 38px; value <=> ComposerProps.timeout-value; minimum: 0; maximum: 999; suffix: " s"; changed(value) => { root.field-changed(); } }
+                            FieldLabel { x: 11px; y: 122px; width: 71px; height: 35px; text: root.indonesian ? "Jeda request" : "Request delay"; vertical-alignment: center; }
+                            GdlLineEdit { x: 92px; y: 122px; width: 346px; height: 35px; text <=> ComposerProps.sleep-request-text; edited(new-text) => { ComposerProps.sleep-request-text = new-text; root.field-changed(); } }
+                            FieldLabel { x: 446px; y: 122px; width: 47px; height: 35px; text: root.indonesian ? "Jeda 429" : "429 delay"; vertical-alignment: center; }
+                            GdlLineEdit { x: 503px; y: 122px; width: 345px; height: 35px; text <=> ComposerProps.sleep-429-text; edited(new-text) => { ComposerProps.sleep-429-text = new-text; root.field-changed(); } }
+                        }
+                        Rectangle { vertical-stretch: 1; }
+                    }
+                }
+                // --- Tab 2: Options ---
+                if root.content-tab == 2 : ScrollView {
+                    y: -3px;
+                    height: parent.height + 3px;
+                    width: parent.width;
+                    VerticalLayout {
+                        padding-left: 0px; padding-right: 0px; padding-top: 4px; padding-bottom: 8px; spacing: 9px;
+                        HorizontalBox {
+                            height: 35px;
+                            spacing: 11px;
+                            LineField { horizontal-stretch: 1; label: root.indonesian ? "Rentang file" : "File range"; text <=> ComposerProps.file-range-text; placeholder: "1-20, 5-, 1:50:2"; changed => { root.field-changed(); } }
+                            ComboField {
+                                horizontal-stretch: 1;
+                                label: root.indonesian ? "Mode" : "Mode";
+                                label-width: 79px;
+                                model: root.indonesian ? ["Download file", "Hanya simulasi", "Ambil URL langsung", "Dump JSON", "Lihat keyword", "Info extractor"] : ["Download files", "Simulate only", "Get direct URLs", "Dump JSON", "List keywords", "Extractor info"];
+                                current-index <=> ComposerProps.mode-index;
+                                changed => { root.field-changed(); }
+                            }
+                        }
+                        HorizontalBox {
+                            height: 35px;
+                            spacing: 11px;
+                            LineField { horizontal-stretch: 1; label: root.indonesian ? "Tanggal setelah" : "Date after"; text <=> ComposerProps.date-after-text; placeholder: "2026-01-01"; changed => { root.field-changed(); } }
+                            LineField { horizontal-stretch: 1; label: root.indonesian ? "Tanggal sebelum" : "Date before"; label-width: root.config-only ? 79px : 87px; text <=> ComposerProps.date-before-text; placeholder: "2026-12-31"; changed => { root.field-changed(); } }
+                        }
+                        HorizontalBox {
+                            height: 35px;
+                            spacing: 11px;
+                            LineField { horizontal-stretch: 1; label: "Filter"; text <=> ComposerProps.filter-text; placeholder: "extension in (\"jpg\", \"png\") and width >= 1000"; changed => { root.field-changed(); } }
+                            ComboField {
+                                horizontal-stretch: 1;
+                                label: root.indonesian ? "Arsip output" : "Output archive";
+                                label-width: 79px;
+                                model: root.indonesian ? ["Tanpa arsip", "ZIP", "CBZ"] : ["No archive", "ZIP", "CBZ"];
+                                current-index <=> ComposerProps.archive-format-index;
+                                changed => { root.field-changed(); }
+                            }
+                        }
+                        HorizontalBox {
+                            height: 35px;
+                            spacing: 11px;
+                            LineField { horizontal-stretch: 1; label: "Proxy"; text <=> ComposerProps.proxy-text; placeholder: "http://127.0.0.1:8080"; changed => { root.field-changed(); } }
+                            LineField { horizontal-stretch: 1; label: "User-Agent"; label-width: root.config-only ? 79px : 87px; text <=> ComposerProps.user-agent-text; placeholder: "browser"; changed => { root.field-changed(); } }
+                        }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 37px;
+                            GridLayout {
+                                y: 5px;
+                                width: parent.width;
+                                height: parent.height;
+                                padding-left: 8px;
+                                spacing: 1px;
+                            Row {
+                                CheckField { width: ComposerProps.config-only ? 438px : 470px; text: root.indonesian ? "Tulis metadata JSON" : "Write metadata JSON"; checked <=> ComposerProps.metadata-json; changed => { root.field-changed(); } }
+                                CheckField { horizontal-stretch: 1; text: root.indonesian ? "Tulis info.json" : "Write info.json"; checked <=> ComposerProps.info-json; changed => { root.field-changed(); } }
+                            }
+                            Row {
+                                CheckField { width: ComposerProps.config-only ? 438px : 470px; text: root.indonesian ? "Nama file aman Windows" : "Windows-safe filenames"; checked <=> ComposerProps.windows-filenames; changed => { root.field-changed(); } }
+                                CheckField { horizontal-stretch: 1; text: root.indonesian ? "Jangan tampilkan prompt saat antrean berjalan" : "Never prompt during queue runs"; checked <=> ComposerProps.no-input; changed => { root.field-changed(); } }
+                            }
+                            }
+                        }
+                        HorizontalBox {
+                            padding: 0px; spacing: 0px;
+                            Rectangle { width: 8px; }
+                            LineField {
+                                horizontal-stretch: 1;
+                                fill: true;
+                                label: root.indonesian ? "Argumen ekstra" : "Extra arguments";
+                                label-width: 87px;
+                                text <=> ComposerProps.extra-args-text;
+                                placeholder: root.indonesian ? "Hanya untuk opsi yang belum tersedia di atas" : "Only for options not available above";
+                                changed => { root.field-changed(); }
+                            }
+                        }
+                        HorizontalBox {
+                            padding: 0px; spacing: 0px;
+                            Rectangle { width: 8px; }
+                            SubtleText {
+                                horizontal-stretch: 1;
+                                text: root.indonesian ? "Nilai lanjutan yang bisa dipakai ulang (proxy, User-Agent, metadata, dan nama file Windows) ikut disimpan sebagai default. Filter dan mode tetap khusus job." : "Advanced values that are reusable (proxy, User-Agent, metadata and Windows filenames) are also included when saving defaults. Filters and modes remain job-specific.";
+                            }
+                        }
+                        Rectangle { vertical-stretch: 1; }
+                    }
+                }
+                // --- Tab 3: Login & Cookies ---
+                if root.content-tab == 3 : ScrollView {
+                    width: parent.width; height: parent.height;
+                    VerticalLayout {
+                        padding: 8px; spacing: 10px;
+                        SubtleText { text: root.indonesian ? "Pilih satu metode login. Download publik tidak memerlukan login. Cookies browser biasanya paling mudah; credential hanya disimpan ke config; OAuth membuka alur otorisasi resmi." : "Choose one login method. Public downloads need no login. Browser cookies are usually the easiest; credentials are saved only to config; OAuth opens the official authorization flow."; }
+                        Panel {
+                            show-title: false;
+                            pad-top: 4px;
+                            pad-bottom: 4px;
+                            inner-spacing: 0px;
+                            height: 44px;
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 32px;
+                                for step[idx] in (root.indonesian ? ["1  Pilih situs", "2  Pilih metode", "3  Isi data", "4  Uji dengan aman", "5  Simpan bila perlu"] : ["1  Select site", "2  Choose method", "3  Enter data", "4  Test safely", "5  Save if needed"]) : Text {
+                                    x: idx == 0 ? 5px : idx == 1 ? 198px : idx == 2 ? 413px : idx == 3 ? 589px : 768px;
+                                    width: idx == 0 ? 124px : idx == 1 ? 124px : idx == 2 ? 124px : idx == 3 ? 112px : 140px;
+                                    height: 32px;
+                                    text: step;
+                                    color: Theme.field-label-fg;
+                                    font-weight: 600;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    wrap: word-wrap;
+                                }
+                                for arrow in 4 : Rectangle {
+                                    x: 144px + (arrow * 193px);
+                                    y: 4px;
+                                    width: 40px;
+                            height: 26px;
+                                    border-radius: 12px;
+                                    border-width: 1px;
+                                    border-color: Theme.pill-good-border;
+                                    background: Theme.pill-good-bg;
+                                    Text { text: "â†’"; color: Theme.pill-good-fg; width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                            }
+                        }
+                        Panel {
+                            show-title: false;
+                            inner-spacing: 4px;
+                            pad-left: 3px;
+                            pad-right: 8px;
+                            pad-top: 4px;
+                            pad-bottom: 9px;
+                            VerticalBox {
+                                spacing: 4px;
+                                ComboField {
+                                    x: ComposerProps.config-only ? 12px : 3px;
+                                    width: ComposerProps.config-only ? 828px : 908px;
+                                    label-width: ComposerProps.config-only ? 77px : 78px;
+                                    field-width: ComposerProps.config-only ? 740px : 820px;
+                                    field-height: 34px;
+                                    label: root.indonesian ? "Situs / extractor" : "Site / extractor";
+                                    model: ComposerProps.auth-site-model;
+                                    current-index <=> ComposerProps.auth-site-index;
+                                    changed => { root.field-changed(); }
+                                }
+                                ComboField {
+                                    x: ComposerProps.config-only ? 12px : 3px;
+                                    width: ComposerProps.config-only ? 828px : 908px;
+                                    label-width: ComposerProps.config-only ? 77px : 78px;
+                                    field-width: ComposerProps.config-only ? 740px : 820px;
+                                    field-height: 34px;
+                                    label: root.indonesian ? "Metode login" : "Login method";
+                                    model: root.indonesian ? ["Tanpa login / publik", "Cookies browser (disarankan)", "cookies.txt", "Username + password / API key", "OAuth"] : ["No login / public", "Browser cookies (recommended)", "cookies.txt", "Username + password / API key", "OAuth"];
+                                    current-index <=> ComposerProps.auth-method-index;
+                                    changed => { root.field-changed(); }
+                                }
+                                SubtleText { text: ComposerProps.auth-help-text; }
+                            }
+                        }
+                        if ComposerProps.auth-method-index == 0 : Rectangle {
+                            horizontal-stretch: 1;
+                            height: 328px;
+                            vertical-stretch: 1;
+                            background: Theme.panel-bg;
+                            border-color: Theme.panel-border;
+                            border-width: 1px;
+                            border-radius: Theme.radius-card;
+                            Text {
+                                x: 15px;
+                                y: 194px;
+                                width: parent.width - 30px;
+                                height: 24px;
+                                text: root.indonesian ? "Gunakan untuk URL publik. Tidak ada profil browser, file cookie, password, atau token yang ditambahkan ke command maupun config." : "Use this for public URLs. No browser profile, cookie file, password, or token will be added to the command or config.";
+                                color: Theme.label-fg;
+                                wrap: word-wrap;
+                            }
+                        }
+                        if ComposerProps.auth-method-index == 1 : Panel {
+                            show-title: false;
+                            VerticalBox {
+                                spacing: 7px;
+                                ComboField {
+                                    label: root.indonesian ? "Browser" : "Browser";
+                                    model: ["chrome", "firefox", "edge", "brave", "chromium", "opera"];
+                                    current-index <=> ComposerProps.cookies-browser-index;
+                                    changed => { root.field-changed(); }
+                                }
+                                LineField { label: root.indonesian ? "Profil" : "Profile"; text <=> ComposerProps.cookies-profile-text; placeholder: root.indonesian ? "Nama profil atau path profil absolut (opsional)" : "Optional profile name or absolute profile path"; changed => { root.field-changed(); } }
+                                LineField { label: root.indonesian ? "Domain" : "Domain"; text <=> ComposerProps.cookies-domain-text; placeholder: root.indonesian ? "Domain opsional, misalnya .twitter.com" : "Optional domain, e.g. .twitter.com"; changed => { root.field-changed(); } }
+                                SubtleText { text: root.indonesian ? "Tidak ada cookies yang disalin ke aplikasi: gallery-dl membaca profil browser saat job berjalan. Gunakan Override job untuk satu tugas atau Default tersimpan agar sumber ini dipakai ulang." : "Nothing is copied into this app: gallery-dl reads the selected browser profile when the job runs. Use Job override for one task or Saved defaults to reuse this source."; }
+                            }
+                        }
+                        if ComposerProps.auth-method-index == 2 : Panel {
+                            show-title: false;
+                            VerticalBox {
+                                spacing: 7px;
+                                HorizontalBox {
+                                    spacing: 8px;
+                                    LineField { horizontal-stretch: 1; label: "cookies.txt"; label-width: 90px; text <=> ComposerProps.cookies-file-text; placeholder: root.indonesian ? "cookies.txt format Netscape" : "Netscape-format cookies.txt"; changed => { root.field-changed(); } }
+                                    GdlButton { text: root.indonesian ? "Pilih" : "Browse"; kind: "mini"; clicked => { root.ui-action("composer-browse-cookies"); } }
+                                }
+                                CheckField { text: root.indonesian ? "Izinkan gallery-dl memperbarui cookies baru ke file ini" : "Let gallery-dl update refreshed cookies in this file"; checked <=> ComposerProps.cookies-update; changed => { root.field-changed(); } }
+                                Text { text: root.indonesian ? "Keamanan: cookies.txt adalah teks biasa. Jangan mengunggahnya, menempelkannya ke chat, atau menyimpannya di folder proyek bersama." : "Security: cookies.txt is plain text. Do not upload it, paste it into chat, or include it in a shared project folder."; color: Theme.bad; wrap: word-wrap; }
+                            }
+                        }
+                        if ComposerProps.auth-method-index == 3 : Panel {
+                            show-title: false;
+                            VerticalBox {
+                                spacing: 7px;
+                                LineField { label: "Username"; text <=> ComposerProps.username-text; placeholder: root.indonesian ? "Opsional untuk situs yang hanya memakai token" : "Optional for token-only sites"; changed => { root.field-changed(); } }
+                                HorizontalBox {
+                                    spacing: 8px;
+                                    FieldLabel { text: root.indonesian ? "Opsi secret" : "Secret option"; width: 120px; vertical-alignment: center; }
+                                    ComboBox {
+                                        horizontal-stretch: 1;
+                                        model: ["password", "api-key", "api-secret", "refresh-token", "access-token", "client-id", "client-secret"];
+                                        current-value: ComposerProps.secret-key-text;
+                                        selected(value) => { ComposerProps.secret-key-text = value; root.field-changed(); }
+                                    }
+                                    FieldLabel { text: root.indonesian ? "Nilai secret" : "Secret value"; width: 90px; vertical-alignment: center; }
+                                    LineEdit {
+                                        horizontal-stretch: 1;
+                                        text <=> ComposerProps.secret-value-text;
+                                        input-type: ComposerProps.show-secrets ? InputType.text : InputType.password;
+                                        placeholder-text: root.indonesian ? "Password, API key, atau token" : "Password, API key, or token";
+                                        edited(new-text) => { ComposerProps.secret-value-text = new-text; root.field-changed(); }
+                                    }
+                                }
+                                HorizontalBox {
+                                    spacing: 8px;
+                                    FieldLabel { text: root.indonesian ? "Opsi tambahan" : "Extra option"; width: 120px; vertical-alignment: center; }
+                                    ComboBox {
+                                        horizontal-stretch: 1;
+                                        model: root.indonesian ? ["Tidak ada", "api-secret", "client-secret", "access-token-secret"] : ["None", "api-secret", "client-secret", "access-token-secret"];
+                                        current-index <=> ComposerProps.extra-secret-index;
+                                        selected(value) => { root.field-changed(); }
+                                    }
+                                    FieldLabel { text: root.indonesian ? "Nilai tambahan" : "Extra value"; width: 90px; vertical-alignment: center; }
+                                    LineEdit {
+                                        horizontal-stretch: 1;
+                                        text <=> ComposerProps.extra-secret-value-text;
+                                        input-type: ComposerProps.show-secrets ? InputType.text : InputType.password;
+                                        placeholder-text: root.indonesian ? "Secret kedua (opsional)" : "Optional second secret";
+                                        edited(new-text) => { ComposerProps.extra-secret-value-text = new-text; root.field-changed(); }
+                                    }
+                                }
+                                HorizontalBox {
+                                    spacing: 8px;
+                                    CheckField { text: root.indonesian ? "Tampilkan nilai secret" : "Show secret values"; checked <=> ComposerProps.show-secrets; changed => { root.field-changed(); } }
+                                    CheckField { text: root.indonesian ? "Saya memahami secret disimpan sebagai teks biasa" : "I understand secrets are stored as plain text"; checked <=> ComposerProps.credential-ack; changed => { root.field-changed(); } }
+                                }
+                                SubtleText { text: root.indonesian ? "Credential tidak pernah dimasukkan ke command antrean atau log. Data hanya ditulis ke blok config situs terpilih setelah konfirmasi. Pratinjau mengganti nilainya dengan <hidden>." : "Credentials are never placed in queue commands or logs. They are written only to the selected site's config block after confirmation. Preview replaces their values with <hidden>."; }
+                            }
+                        }
+                        if ComposerProps.auth-method-index == 4 : Panel {
+                            show-title: false;
+                            VerticalBox {
+                                spacing: 7px;
+                                HorizontalBox {
+                                    spacing: 8px;
+                                    ComboField {
+                                        horizontal-stretch: 1;
+                                        label: root.indonesian ? "Situs OAuth" : "OAuth site";
+                                        model: ["pixiv", "deviantart", "flickr", "reddit", "smugmug", "tumblr", "mastodon"];
+                                        current-index <=> ComposerProps.oauth-site-index;
+                                        field-enabled: !ComposerProps.oauth-running;
+                                        changed => { root.field-changed(); }
+                                    }
+                                    GdlButton { text: root.indonesian ? "Mulai OAuth" : "Start OAuth"; kind: "primary"; is-enabled: !ComposerProps.oauth-running; clicked => { root.ui-action("composer-start-oauth"); } }
+                                    GdlButton { text: root.indonesian ? "Hentikan" : "Stop"; kind: "mini"; is-enabled: ComposerProps.oauth-running; clicked => { root.ui-action("composer-stop-oauth"); } }
+                                    GdlButton { text: root.indonesian ? "Salin command" : "Copy command"; clicked => { root.ui-action("composer-copy-oauth"); } }
+                                }
+                                LineField {
+                                    label: root.indonesian ? "Instance Mastodon" : "Mastodon instance";
+                                    label-width: 150px;
+                                    text <=> ComposerProps.oauth-instance-text;
+                                    placeholder: root.indonesian ? "Khusus Mastodon: hostname atau URL instance" : "Mastodon only: instance hostname or URL";
+                                    field-enabled: !ComposerProps.oauth-running && ComposerProps.oauth-site-index == 6;
+                                    changed => { root.field-changed(); }
+                                }
+                                HorizontalBox {
+                                    spacing: 8px;
+                                    LineField {
+                                        horizontal-stretch: 1;
+                                        label: root.indonesian ? "Respons otorisasi" : "Authorization response";
+                                        label-width: 150px;
+                                        text <=> ComposerProps.oauth-response-text;
+                                        password: true;
+                                        placeholder: ComposerProps.oauth-response-placeholder != "" ? ComposerProps.oauth-response-placeholder : (root.indonesian ? "Code Pixiv atau URL callback lengkap" : "Pixiv code or full callback URL");
+                                        changed => { root.field-changed(); }
+                                    }
+                                    GdlButton { text: ComposerProps.oauth-send-text != "" ? ComposerProps.oauth-send-text : (root.indonesian ? "Kirim respons" : "Send response"); kind: "mini"; is-enabled: ComposerProps.oauth-running; clicked => { root.ui-action("composer-send-oauth"); } }
+                                }
+                                EditorBox {
+                                    text <=> ComposerProps.oauth-status-text;
+                                    read-only: true;
+                                    box-height: 150px;
+                                    placeholder: root.indonesian ? "Progres OAuth muncul di sini. Browser akan terbuka untuk otorisasi." : "OAuth progress appears here. Your browser should open for authorization.";
+                                }
+                                SubtleText { text: ComposerProps.oauth-guidance-text != "" ? ComposerProps.oauth-guidance-text : (root.indonesian ? "OAuth tidak memakai field username/password di atas. gallery-dl membuka halaman otorisasi resmi situs dan biasanya menyimpan token yang diterima ke cache. Jangan pernah membagikan output token." : "OAuth does not use the username/password fields above. gallery-dl opens the site's official authorization page and normally stores received tokens in its cache. Never share token output."); }
+                            }
+                        }
+                        HorizontalBox {
+                            spacing: 8px;
+                            GdlButton { text: root.indonesian ? "Siapkan uji aman" : "Prepare safe test"; clicked => { root.ui-action("composer-prepare-safe-test"); } }
+                            GdlButton { text: root.indonesian ? "Hapus login config tersimpan" : "Remove saved config login"; clicked => { root.ui-action("composer-remove-auth"); } }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        Rectangle { vertical-stretch: 1; }
+                    }
+                }
+                // --- Tab 4: Sites ---
+                if root.content-tab == 4 : VerticalBox {
+                    width: parent.width;
+                    y: ComposerProps.config-only ? 8px : 7px;
+                    height: parent.height + (ComposerProps.config-only ? -8px : -1px);
+                    padding-left: 0px; padding-right: 0px; padding-top: 0px; padding-bottom: 8px;
+                    spacing: 0px;
+                    SubtleText {
+                        height: ComposerProps.config-only ? 15px : 19px;
+                        text: root.indonesian ? "Default folder, nama file, cookies, dan rate-limit khusus extractor. Semua ini bagian dari config yang sama, bukan sistem preset terpisah." : "Optional extractor-specific folder, filename, cookie and rate-limit defaults. These are part of the same config, not a separate preset system.";
+                    }
+                    HorizontalBox {
+                        spacing: 8px;
+                        GdlLineEdit {
+                            horizontal-stretch: 1;
+                            height: 35px;
+                            text <=> ComposerProps.site-search-text;
+                            placeholder-text: root.indonesian ? "Cari situs" : "Search sites";
+                            edited(new-text) => { ComposerProps.site-search-text = new-text; root.field-changed(); }
+                        }
+                        GdlButton { text: root.indonesian ? "Umum" : "Common"; kind: "mini"; width: 72px; clicked => { root.ui-action("composer-common-sites"); } }
+                        GdlButton { text: root.indonesian ? "Bersihkan" : "Clear"; kind: "mini"; width: 48px; clicked => { root.ui-action("composer-clear-sites"); } }
+                        GdlButton { text: root.indonesian ? "Pengaturan Situsâ€¦" : "Website Settingsâ€¦"; kind: "mini"; width: 128px; clicked => { root.ui-action("composer-open-studio"); } }
+                    }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        width: parent.width - 10px;
+                        VerticalBox {
+                            x: ComposerProps.config-only ? -3px : -3px;
+                            y: ComposerProps.config-only ? -11px : -12px;
+                            width: parent.width + 10px;
+                            height: parent.height + (ComposerProps.config-only ? 6px : 24px);
+                            spacing: 4px;
+                            for pair in ComposerProps.site-pair-model : HorizontalBox {
+                                spacing: 8px;
+                                width: ComposerProps.config-only ? 858px : parent.width;
+                                height: 18px;
+                                CheckControl {
+                                    width: ComposerProps.config-only ? 419px : 458px;
+                                    text: pair.left-label;
+                                    checked: pair.left-selected;
+                                    toggled(value) => { root.site-toggled(pair.left-key, value); }
+                                }
+                                if pair.right-label != "" : CheckControl {
+                                    width: ComposerProps.config-only ? 419px : 458px;
+                                    text: pair.right-label;
+                                    checked: pair.right-selected;
+                                    toggled(value) => { root.site-toggled(pair.right-key, value); }
+                                }
+                            }
+                        }
+                    }
+                    LineField {
+                        horizontal-stretch: 1;
+                        fill: true;
+                        label: "";
+                        label-width: 0px;
+                        text <=> ComposerProps.custom-sites-text;
+                        placeholder: root.indonesian ? "Category extractor lain, pisahkan dengan ;" : "Other extractor categories, separated by ;";
+                        changed => { root.field-changed(); }
+                    }
+                }
+                // --- Tab 5: Preview ---
+                if root.content-tab == 5 && root.config-only : VerticalBox {
+                    width: parent.width; height: parent.height;
+                    padding-left: 8px; padding-right: 8px; padding-top: 8px; padding-bottom: 8px;
+                    spacing: 0px;
+                    HorizontalBox {
+                        padding: 0px;
+                        spacing: 2px;
+                        for label[idx] in root.preview-labels : Rectangle {
+                            height: 26px;
+                            width: idx == 0 ? 104px : idx == 1 ? 120px : idx == 2 ? 99px : 92px;
+                            background: ComposerProps.preview-tab == idx ? #25344b : #00000000;
+                            border-radius: 6px;
+                            VerticalBox {
+                                spacing: 0px;
+                                Text {
+                                    text: label;
+                                    color: ComposerProps.preview-tab == idx ? #f3f7ff : Theme.tab-fg;
+                                    font-size: 12px;
+                                    font-weight: 400;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    height: 26px;
+                                }
+                                Rectangle { height: 2px; background: #00000000; }
+                            }
+                            TouchArea { clicked => { ComposerProps.preview-tab = idx; } }
+                        }
+                    }
+                    if ComposerProps.preview-tab == 0 : EditorBox {
+                        vertical-stretch: 1;
+                        editor-background: #080d13;
+                        text <=> ComposerProps.command-preview-text;
+                        read-only: true;
+                        box-height: 200px;
+                    }
+                    if ComposerProps.preview-tab == 1 : EditorBox {
+                        height: 361px;
+                        editor-background: #080d13;
+                        text-inset-y: 6px;
+                        text <=> ComposerProps.changes-text;
+                        read-only: true;
+                        box-height: 361px;
+                    }
+                    if ComposerProps.preview-tab == 2 : EditorBox {
+                        vertical-stretch: 1;
+                        editor-background: #080d13;
+                        text <=> ComposerProps.config-preview-text;
+                        read-only: true;
+                        box-height: 200px;
+                    }
+                    if ComposerProps.preview-tab == 3 : VerticalBox {
+                        spacing: 0px;
+                        SubtleText { height: 39px; text: root.indonesian ? "Periksa draft untuk default yang bertabrakan, tindakan belum terdefinisi, filter salah dan tool animasi yang belum ada. Pemeriksaan tidak mengubah pengaturan. Uji akses situs melalui Download Composer setelah menyimpan." : "Check this draft for conflicting defaults, undefined actions, invalid filters and missing animation tools. Checks do not change your settings. Test website access through the Download Composer after saving."; }
+                        HelperOutput {
+                            height: 256px;
+                            text: ComposerProps.helper-result-text != "" ? ComposerProps.helper-result-text : (root.indonesian ? "Tidak ada masalah pada pemeriksaan struktur dan tindakan. Uji akses situs dengan Simulasi saja; login, akses jaringan dan field metadata belum diverifikasi." : "No problems found in the structure and action checks. Test website access with Simulate only; login, network access and metadata fields have not been verified.");
+                        }
+                        Rectangle { height: 8px; }
+                        GdlButton { height: 36px; vertical-stretch: 0; text: root.indonesian ? "Periksa draft config saat ini" : "Check current config draft"; kind: "mini"; clicked => { root.ui-action("composer-check-helper"); } }
+                    }
+                    if ComposerProps.warnings-text != "" : Text {
+                        text: ComposerProps.warnings-text;
+                        color: Theme.subtle-fg;
+                        wrap: word-wrap;
+                    }
+                    if !root.config-only && ComposerProps.preview-tab != 3 : HorizontalBox {
+                        Rectangle { horizontal-stretch: 1; }
+                        GdlButton { text: root.indonesian ? "Salin Command" : "Copy Command"; kind: "mini"; width: 100px; height: 36px; clicked => { root.ui-action("composer-copy"); } }
+                    }
+                }
+                if root.content-tab == 5 && !root.config-only : Rectangle {
+                    width: parent.width;
+                    height: parent.height;
+                    background: #00000000;
+                    for label[idx] in root.preview-labels : Rectangle {
+                        x: idx == 0 ? 8px : idx == 2 ? 114px : idx == 3 ? 215px : parent.width;
+                        y: 8px;
+                        width: idx == 0 ? 104px : idx == 2 ? 99px : idx == 3 ? 92px : 0px;
+                        height: idx == 0 || idx == 2 || idx == 3 ? 28px : 0px;
+                        background: ComposerProps.preview-tab == idx ? #25344b : #00000000;
+                        border-radius: 6px;
+                        Text {
+                            width: parent.width;
+                            height: parent.height;
+                            text: label;
+                            color: ComposerProps.preview-tab == idx ? #f3f7ff : Theme.tab-fg;
+                            font-size: 12px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea { clicked => { ComposerProps.preview-tab = idx; } }
+                    }
+                    if ComposerProps.preview-tab == 0 : EditorBox {
+                        x: 8px;
+                        y: 36px;
+                        width: parent.width - 18px;
+                        height: 450px;
+                        editor-background: Theme.base-bg;
+                        text <=> ComposerProps.command-preview-text;
+                        read-only: true;
+                    }
+                    if ComposerProps.preview-tab == 1 : EditorBox {
+                        x: 8px; y: 36px; width: parent.width - 18px; height: 450px;
+                        editor-background: Theme.base-bg;
+                        text <=> ComposerProps.changes-text; read-only: true;
+                    }
+                    if ComposerProps.preview-tab == 2 : EditorBox {
+                        x: 8px; y: 36px; width: parent.width - 18px; height: 450px;
+                        editor-background: Theme.base-bg;
+                        text <=> ComposerProps.config-preview-text; read-only: true;
+                    }
+                    if ComposerProps.preview-tab == 3 : Rectangle {
+                        x: 15px; y: 42px; width: parent.width - 25px; height: 450px;
+                        background: #00000000;
+                        SubtleText {
+                            x: 8px; y: 7px; width: parent.width - 16px; height: 39px;
+                            text: root.indonesian ? "Periksa draft untuk default yang bertabrakan, tindakan belum terdefinisi, filter salah dan tool animasi yang belum ada. Pemeriksaan tidak mengubah pengaturan. Uji akses situs melalui Download Composer setelah menyimpan." : "Check this draft for conflicting defaults, undefined actions, invalid filters and missing animation tools. Checks do not change your settings. Test website access through the Download Composer after saving.";
+                        }
+                        HelperOutput {
+                            x: 8px; y: 50px; width: parent.width - 23px; height: 335px;
+                            text: ComposerProps.helper-result-text != "" ? ComposerProps.helper-result-text : (root.indonesian ? "Tidak ada masalah pada pemeriksaan struktur dan tindakan. Uji akses situs dengan Simulasi saja; login, akses jaringan dan field metadata belum diverifikasi." : "No problems found in the structure and action checks. Test website access with Simulate only; login, network access and metadata fields have not been verified.");
+                        }
+                        GdlButton {
+                            x: 8px; y: 395px; width: parent.width - 23px; height: 36px;
+                            text: root.indonesian ? "Periksa draft config saat ini" : "Check current config draft";
+                            kind: "mini";
+                            clicked => { root.ui-action("composer-check-helper"); }
+                        }
+                    }
+                    if ComposerProps.warnings-text != "" : Text {
+                        x: 8px; y: 493px; width: parent.width - 140px;
+                        text: ComposerProps.warnings-text;
+                        color: Theme.subtle-fg;
+                        wrap: word-wrap;
+                    }
+                    GdlButton {
+                        x: parent.width - 117px; y: 522px; width: 108px; height: 36px;
+                        text: root.indonesian ? "Salin Command" : "Copy Command";
+                        kind: "mini";
+                        clicked => { root.ui-action("composer-copy"); }
+                    }
+                }
+            }
+            // Footer buttons
+            Rectangle { height: root.config-only ? 0px : 6px; }
+            HorizontalBox {
+                spacing: root.config-only ? 10px : 8px;
+                if !root.config-only : GdlButton { text: root.indonesian ? "Tambah ke Antrean" : "Add to Queue"; kind: "primary"; height: 48px; clicked => { root.ui-action("composer-add-queue"); } }
+                Rectangle { horizontal-stretch: 1; }
+                if root.config-only : GdlButton { text: root.indonesian ? "Simpan file config" : "Save config file"; clicked => { root.ui-action("composer-save"); } }
+                if root.config-only : GdlButton { text: root.indonesian ? "Simpan Sebagai..." : "Save As..."; clicked => { root.ui-action("composer-save-as"); } }
+                GdlButton { text: root.indonesian ? "Tutup" : "Close"; height: root.config-only ? 36px : 36px; clicked => { root.ui-action("composer-close"); root.closed(); } }
+            }
+        }
+    }
+    if ComposerProps.studio-open : SiteStudioDialog {
+        width: root.width;
+        height: root.height;
+        indonesian: root.indonesian;
+        ui-action(action) => { root.ui-action(action); }
+        studio-changed(site) => { root.studio-changed(site); }
+    }
+}

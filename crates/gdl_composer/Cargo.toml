@@ -1,0 +1,15 @@
+[package]
+name = "gdl_composer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+gdl_core = { path = "../gdl_core" }
+gdl_config = { path = "../gdl_config" }
+gdl_logic = { path = "../gdl_logic" }
+serde_json = { version = "1", features = ["arbitrary_precision"] }
+idna = "1"
+
+[lints]
+workspace = true

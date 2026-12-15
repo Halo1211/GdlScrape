@@ -1,0 +1,34 @@
+import { Theme } from "theme.slint";
+import { GdlButton } from "widgets.slint";
+import { LineEdit } from "std-widgets.slint";
+
+export component QueueOptionsDialog inherits Rectangle {
+    in-out property <string> option-name: "";
+    in-out property <string> option-value: "";
+    in-out property <string> filter-expression: "";
+    in property <bool> indonesian: false;
+    callback ui-action(string);
+    callback closed();
+    background: #00000099;
+    TouchArea { width: parent.width; height: parent.height; clicked => { } }
+    Rectangle {
+        width: min(root.width - 40px, 520px);
+        height: 250px;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        background: Theme.dialog-bg;
+        VerticalLayout {
+            padding: 14px;
+            spacing: 8px;
+            Text { text: root.indonesian ? "Opsi dan filter antrean" : "Queue options and filter"; color: Theme.section-fg; font-weight: 900; }
+            LineEdit { text <=> root.option-name; placeholder-text: "--limit"; }
+            LineEdit { text <=> root.option-value; placeholder-text: root.indonesian ? "Nilai opsi" : "Option value"; }
+            LineEdit { text <=> root.filter-expression; placeholder-text: "gallery-dl filter expression"; }
+            HorizontalLayout {
+                Rectangle { horizontal-stretch: 1; }
+                GdlButton { text: root.indonesian ? "Batal" : "Cancel"; clicked => { root.closed(); } }
+                GdlButton { text: root.indonesian ? "Terapkan" : "Apply"; clicked => { root.ui-action("queue-options-apply"); } }
+            }
+        }
+    }
+}

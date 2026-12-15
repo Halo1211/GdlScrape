@@ -23,7 +23,7 @@ Design notes:
 - Screen numbers are fixed (01-66) by ``SCREEN_SLOTS``. A failing screen is
   reported under its reserved number and never shifts the following images;
   the names match the ``--screen`` stems understood by
-  ``rust/crates/gdl_app`` and ``scripts/rust_parity/rust_screens.py``.
+  ``crates/gdl_app`` and ``scripts/rust_parity/rust_screens.py``.
 - Modal ``QDialog.exec()`` calls are stubbed to ``show()`` + ``Rejected`` so the
   walker can drive nested dialogs (Composer -> Site Studio) without blocking.
 - ``QFileDialog`` is stubbed: native file pickers are OS chrome, not app UI.
@@ -93,7 +93,7 @@ def _configure_environment(sandbox: Path) -> None:
 
 
 _configure_environment(SANDBOX)
-sys.path.insert(0, str(REPO_ROOT))
+sys.path.insert(0, str(REPO_ROOT / "old"))
 
 from PySide6.QtCore import QEventLoop, QPoint, QSize, QTimer  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402

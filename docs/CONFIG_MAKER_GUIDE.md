@@ -1,5 +1,7 @@
 # Configuration guide
 
+The Rust workspace is the current application. See the [UI checklist](../crates/gdl_app/UI_CHECKLIST.md) for differences from the archived Python interface.
+
 Use **Config** to edit reusable gallery-dl defaults. Use **Add downloads** for
 links and options that apply only to the jobs you are preparing. Saving a config
 does not start a download.

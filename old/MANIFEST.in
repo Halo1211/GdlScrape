@@ -1,0 +1,9 @@
+include README.md
+include requirements.txt
+include tests/conftest.py
+recursive-include packaging *.spec *.txt *.ico
+recursive-include scripts *.py *.ps1
+recursive-include tests/fixtures *.json
+recursive-include gallery_dl_app/assets *.png
+recursive-include gallery_dl_app/assets *.json
+recursive-include docs/images *.png

@@ -3,12 +3,12 @@ import ast, json, re, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "old"))
 from gallery_dl_app import core  # noqa: E402
 
 texts, argvs = set(), set()
 LOOKS = re.compile(r"(gallery-dl|gallery_dl|https?://|^-|\s-[A-Za-z]|python|\.exe|--)")
-for path in sorted((ROOT / "tests").glob("*.py")):
+for path in sorted((ROOT / "old/tests").glob("*.py")):
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             if 0 < len(node.value) <= 600 and LOOKS.search(node.value):
@@ -49,6 +49,6 @@ out = {
     "extract_destination": [[a, safe(core.extract_destination, a)] for a in argv_list],
     "append_extra_args_to_command": [[t, safe(core.append_extra_args_to_command, t, "-o x=1 --verbose")] for t in sorted(texts)],
 }
-dest = ROOT / f"rust/crates/gdl_core/tests/fixtures/command_cases_{'windows' if sys.platform == 'win32' else 'posix'}.json"
+dest = ROOT / f"crates/gdl_core/tests/fixtures/command_cases_{'windows' if sys.platform == 'win32' else 'posix'}.json"
 dest.write_text(json.dumps(out, ensure_ascii=False, indent=0), encoding="utf-8")
 print({k: len(v) for k, v in out.items() if isinstance(v, list)})

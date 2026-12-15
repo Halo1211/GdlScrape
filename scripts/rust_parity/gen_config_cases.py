@@ -5,7 +5,7 @@ Usage: python scripts/rust_parity/gen_config_cases.py
 Inputs are mined from string constants in ``tests/*.py`` (like
 ``gen_redact_cases.py``) and extended with curated cases per public function of
 ``config_maker`` / ``config_helper``. Every expected value is produced by the
-Python implementation, so ``rust/crates/gdl_config/tests/config_parity.rs`` can
+Python implementation, so ``crates/gdl_config/tests/config_parity.rs`` can
 compare the Rust port byte for byte.
 
 Errors are recorded as ``{"err": "<ExceptionType>"}``. Functions that document
@@ -21,10 +21,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "old"))
 from gallery_dl_app import config_helper, config_maker  # noqa: E402
 
-DEST = ROOT / "rust/crates/gdl_config/tests/fixtures/config_cases.json"
+DEST = ROOT / "crates/gdl_config/tests/fixtures/config_cases.json"
 
 
 def _utf8(text: str) -> bool:
@@ -46,7 +46,7 @@ def safe(fn, *args, **kwargs):
 
 def _strings_from_tests(max_length: int = 400) -> list[str]:
     values = set()
-    for path in sorted((ROOT / "tests").glob("*.py")):
+    for path in sorted((ROOT / "old/tests").glob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -283,10 +283,10 @@ JSON_TEXTS = [
     '\ufeff{}', '{"a": 01}', '{"a": .5}', '{"a": +1}', '{"a": 0x10}', '{"a": 1} {"b": 2}',
     '{"a": "\\ud800"}',
 ]
-for path in sorted((ROOT / "tests/fixtures/configs").glob("*.json")):
+for path in sorted((ROOT / "old/tests/fixtures/configs").glob("*.json")):
     if path.stat().st_size <= 20000:
         JSON_TEXTS.append(path.read_text(encoding="utf-8"))
-for path in sorted((ROOT / "gallery_dl_app/assets/config-examples").glob("*.json")):
+for path in sorted((ROOT / "old/gallery_dl_app/assets/config-examples").glob("*.json")):
     if path.stat().st_size <= 20000:
         JSON_TEXTS.append(path.read_text(encoding="utf-8"))
 JSON_TEXTS = sorted(set(JSON_TEXTS))

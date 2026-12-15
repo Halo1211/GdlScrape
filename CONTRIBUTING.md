@@ -1,55 +1,38 @@
 # Contributing to GdlScrape
 
-For substantial changes, open an issue describing the problem and proposed
-behavior before implementation. Keep pull requests focused on one change.
-
-## Set up the project
+Run these commands from the repository root with a current stable Rust toolchain.
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -e ".[dev]"
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
 ```
 
-On Linux or macOS, use `source .venv/bin/activate` to activate the environment.
-Run the application with `python -m gallery_dl_app`.
+CI runs the Rust checks on Windows and installs the archived Python package for
+cross-implementation checks. To install the same Python dependencies locally:
 
-## Validate changes
+```powershell
+python -m pip install -e "./old[dev]"
+```
+
+To validate the archived application, run the following from `old/`.
 
 ```powershell
 python -m ruff check .
+$env:QT_QPA_PLATFORM = "offscreen"
 python -m pytest -q
 python -m build
 ```
 
-Pytest runs both function-based tests and the existing unittest cases. CI runs
-lint, tests, and wheel/source distribution builds on Windows with Python 3.10
-and 3.12.
+Run the archived Windows bundler from `old/` with
+`./scripts/build_windows.ps1`. Build the main Rust executable from the root with
+`cargo build --release --locked -p gdl_app`.
 
-Add regression coverage for changes to parsing, config preservation, persistence,
-worker lifecycles, or credential handling. For visual changes, check the relevant
-screens in both themes. Read [ARCHITECTURE.md](ARCHITECTURE.md) before changing
-module boundaries.
+Add regression coverage for changes to parsing, config preservation, storage,
+workers, and credential handling. Check both themes for UI changes. See the
+[architecture](ARCHITECTURE.md) and [migration notes](docs/RUST_CONVERSION.md)
+for crate boundaries and parity utilities.
 
-## Prepare a pull request
-
-1. Explain the problem and resulting behavior.
-2. Include the checks you ran and any remaining limitations.
-3. Update user documentation and the changelog when behavior changes.
-4. Use demo data for screenshots; remove usernames, personal paths, and tokens.
-
-Do not include account data, cookies, private URLs, downloaded media, application
-backups, or generated build files. Report vulnerabilities privately as described
-in [SECURITY.md](SECURITY.md).
-
-## Build a Windows package
-
-Run `.\scripts\build_windows.ps1` from PowerShell. The build includes gallery-dl,
-its dynamic modules, configuration assets, and Windows version metadata in one
-application executable with an `_internal` support folder. Test the
-complete extracted folder, including a local download and any changed processing
-features, before distributing the ZIP.
-
-## License
-
-Contributions are provided under the project's [MIT License](LICENSE).
+Include checks and known limitations in pull requests. Use demo data for
+screenshots and keep credentials, private URLs, backups, and generated files
+out of commits. Follow the [security policy](SECURITY.md) for private reports.

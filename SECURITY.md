@@ -2,8 +2,11 @@
 
 ## Supported versions
 
-Security fixes target the latest GdlScrape 1.x release. Keep gallery-dl and optional
-media tools updated when running from source.
+The current Rust release (1.0.x) is supported. Archived Python releases under
+`old/` are kept for reference and are not actively maintained; when reporting
+an issue, say whether it occurs in the Rust application or an archived Python
+release. Keep gallery-dl and optional media tools updated when running from
+source.
 
 ## Report a vulnerability
 
