@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
-import { FieldLabel, SubtleText, GdlButton, Panel, ProgressTrack, SpinControl } from "widgets.slint";
-import { VerticalBox, HorizontalBox, ScrollView, ComboBox, LineEdit } from "std-widgets.slint";
+import { FieldLabel, SubtleText, GdlButton, Panel, ProgressTrack, SpinControl, GdlComboBox, GdlLineEdit } from "widgets.slint";
+import { VerticalBox, HorizontalBox, ScrollView } from "std-widgets.slint";
 
 export component RunPage inherits ScrollView {
     in property <bool> indonesian: false;
@@ -20,7 +20,7 @@ export component RunPage inherits ScrollView {
     callback combo-selected(string, string);
     callback output-edited(string);
                         VerticalLayout {
-                            padding: 14px;
+                            padding: 6px;
                             spacing: 9px;
                             Panel {
                                 show-title: true;
@@ -30,7 +30,7 @@ export component RunPage inherits ScrollView {
                                     Row { FieldLabel { text: root.indonesian ? "Worker" : "Workers"; } FieldLabel { text: "Cookies"; } }
                                     Row {
                                         SpinControl { value: root.workers-value; minimum: 1; maximum: 32; is-enabled: !root.running; changed(v) => { root.spin-changed("workers", v); } }
-                                        ComboBox { model: Theme.cookies-items; current-value: root.cookies-value; selected(value) => { root.combo-selected("cookies", value); } }
+                                        GdlComboBox { model: Theme.cookies-items; current-value: root.cookies-value; selected(value) => { root.combo-selected("cookies", value); } }
                                     }
                                     Row {
                                         FieldLabel { text: root.indonesian ? "Folder output" : "Output dir"; }
@@ -38,9 +38,11 @@ export component RunPage inherits ScrollView {
                                     }
                                     Row {
                                         HorizontalBox {
+                                            colspan: 2;
+                                            padding: 0px;
                                             spacing: 6px;
-                                            LineEdit { horizontal-stretch: 1; text <=> root.output-dir-text; read-only: root.running; edited(new-text) => { root.output-edited(new-text); } }
-                                            GdlButton { text: ""; width: 38px; height: 32px; icon-kind: "folder"; clicked => { root.ui-action("choose-output"); } }
+                                            GdlLineEdit { horizontal-stretch: 1; text <=> root.output-dir-text; read-only: root.running; edited(new-text) => { root.output-edited(new-text); } }
+                                            GdlButton { text: ""; width: 38px; height: 32px; compact: true; icon-kind: "folder"; clicked => { root.ui-action("choose-output"); } }
                                         }
                                     }
                                     Row { FieldLabel { text: root.indonesian ? "Coba ulang" : "Retries"; } FieldLabel { text: root.indonesian ? "Tunda" : "Delay"; } }
@@ -68,7 +70,7 @@ export component RunPage inherits ScrollView {
                                 title: root.indonesian ? "Kontrol" : "Controls";
                                 VerticalBox {
                                     spacing: 8px;
-                                    GdlButton { text: root.indonesian ? "Mulai" : "Start"; kind: "primary"; is-enabled: !root.running; clicked => { root.ui-action("download"); } }
+                                    GdlButton { text: root.indonesian ? "Mulai" : "Start"; kind: "primary"; compact: true; is-enabled: !root.running; clicked => { root.ui-action("download"); } }
                                     GridLayout {
                                         spacing: 8px;
                                         Row {

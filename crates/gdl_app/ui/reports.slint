@@ -10,6 +10,11 @@ export component ReportsPanel inherits Panel {
     show-title: true;
     title: root.indonesian ? "Laporan" : "Reports";
     VerticalBox {
+        // A3-08: Panel already insets its children by pad-card
+        // (14px), the same edge as its title; the std-widgets
+        // VerticalBox default 8px padding would push the rows to
+        // 22px.  Zero it like the Panel children in manage.slint.
+        padding: 0px;
         spacing: 6px;
         ToolRow { label: root.indonesian ? "Ekspor Gagal" : "Export Failed"; hint: "Export failed, stopped, or cancelled commands."; action-id: "export-failed"; activated(id) => { root.ui-action(id); } }
         ToolRow { label: root.indonesian ? "Ekspor Log" : "Export Logs"; hint: "Export combined logs to a text file."; action-id: "export-logs"; activated(id) => { root.ui-action(id); } }
@@ -28,6 +33,11 @@ export component ArchivePanel inherits Panel {
     show-title: true;
     title: root.indonesian ? "Arsip & Cadangan" : "Archive & Backup";
     VerticalBox {
+        // A3-08: Panel already insets its children by pad-card
+        // (14px), the same edge as its title; the std-widgets
+        // VerticalBox default 8px padding would push the rows to
+        // 22px.  Zero it like the Panel children in manage.slint.
+        padding: 0px;
         spacing: 6px;
         ToolRow { label: root.indonesian ? "Bantuan Arsip" : "Archive Help"; hint: "Show gallery-dl archive/skip advice."; action-id: "archive-help"; activated(id) => { root.ui-action(id); } }
         ToolRow { label: root.indonesian ? "Asisten Path Arsip" : "Archive Path Assistant"; hint: "Show a ready-to-copy archive config snippet."; action-id: "archive-path"; activated(id) => { root.ui-action(id); } }

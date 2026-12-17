@@ -156,6 +156,9 @@ export component SiteStudioScreen inherits Rectangle {
                 x: 16px; y: 66px; width: 1008px; height: 17px;
                 text: "Config file: " + ComposerProps.config-path-text;
                 color: #aeb8c8; font-size: 12px; wrap: word-wrap; vertical-alignment: top;
+                // One line only: the tab bar starts at y91 and a second
+                // wrapped line would overlap it.
+                overflow: elide;
             }
 
             // -- QTabBar (y91, h28, 2px gaps) ---------------------------------
@@ -223,11 +226,14 @@ export component SiteStudioScreen inherits Rectangle {
                 if root.screen == 57 : Text { x: 27px; y: 266px; width: 986px; height: 17px; text: "instagram: 3 settings shown · 100 more under Show all settings · 0 change(s) ready to apply."; color: #aeb8c8; font-size: 12px; }
                 if root.screen != 57 : Text { x: 27px; y: 266px; width: 986px; height: 17px; text: "instagram: 11 settings shown · 92 more under Show all settings · 0 change(s) ready to apply."; color: #aeb8c8; font-size: 12px; }
                 StudioButton { x: 27px; y: 292px; width: 196px; height: 34px; text: "Apply changes for instagram (0)"; enabled: false; }
-                // Scrollbar of the content area below the header.
+                // Scrollbar of the content area below the header. The track
+                // stops 8px above the "What to download" card (y522) so the
+                // card no longer covers it; the handles keep their old
+                // proportion of the track (178/352 ~ 0.5).
                 Rectangle {
-                    x: 1005px; y: 336px; width: 8px; height: 352px; background: #080c13;
-                    if root.screen == 57 : Rectangle { width: 8px; height: 96px; y: 79px; border-radius: 4px; background: #2c3c51; }
-                    if root.screen != 57 : Rectangle { width: 8px; height: 109px; y: 1px; border-radius: 4px; background: #2c3c51; }
+                    x: 1005px; y: 336px; width: 8px; height: 178px; background: #080c13;
+                    if root.screen == 57 : Rectangle { width: 8px; height: 48px; y: 79px; border-radius: 4px; background: #2c3c51; }
+                    if root.screen != 57 : Rectangle { width: 8px; height: 55px; y: 1px; border-radius: 4px; background: #2c3c51; }
                 }
 
                 if root.screen != 57 : Rectangle {
@@ -242,30 +248,32 @@ export component SiteStudioScreen inherits Rectangle {
                     StudioButton { x: 27px; y: 479px; width: 132px; height: 34px; text: "Use these file types"; }
                     StudioButton { x: 170px; y: 479px; width: 157px; height: 34px; text: "Use shared/default filter"; enabled: false; }
                     // "What to download" card with two inner panels.
+                    // Card ends at y696, fully inside the pane (which
+                    // ends at y699); pane height and footer untouched.
                     Rectangle {
-                        x: 27px; y: 528px; width: 986px; height: 180px;
+                        x: 27px; y: 522px; width: 986px; height: 174px;
                         background: #0a0f18;
                         border-color: #253344; border-width: 1px; border-radius: 10px;
-                        Text { x: 17px; y: 15px; width: 400px; height: 18px; text: "What to download"; color: #ffffff; font-size: 13px; font-weight: 900; }
+                        Text { x: 17px; y: 13px; width: 400px; height: 18px; text: "What to download"; color: #ffffff; font-size: 13px; font-weight: 900; }
                         Rectangle {
-                            x: 9px; y: 37px; width: 471px; height: 140px;
+                            x: 9px; y: 34px; width: 471px; height: 137px;
                             background: #11161d;
                             border-color: #202937; border-width: 1px; border-radius: 0px;
                             Text { x: 9px; y: 3px; width: 440px; height: 17px; text: "Include profile sections · default"; color: #c7d2e4; font-size: 12px; }
-                            Text { x: 9px; y: 28px; width: 453px; height: 17px; text: "A (comma-separated) list of subcategories to include when processing a user profile."; color: #aeb8c8; font-size: 12px; }
-                            StudioCheck { x: 8px; y: 50px; width: 185px; height: 28px; text: "Posts (photos and videos)"; checked: true; }
-                            StudioCheck { x: 201px; y: 50px; width: 120px; height: 28px; text: "Reels"; }
-                            // Screen 55 measured: second checkbox row
-                            // glyphs at y649 in Qt vs y653 here (row
-                            // pitch 31px, not 28px).
-                            StudioCheck { x: 8px; y: 81px; width: 185px; height: 28px; text: "Tagged posts"; }
-                            StudioCheck { x: 201px; y: 81px; width: 120px; height: 28px; text: "Stories"; }
-                            StudioCheck { x: 8px; y: 100px; width: 185px; height: 28px; text: "Story highlights"; }
-                            StudioCheck { x: 201px; y: 100px; width: 170px; height: 28px; text: "Profile information"; }
+                            Text { x: 9px; y: 28px; width: 453px; height: 17px; text: "A (comma-separated) list of subcategories to include when processing a user profile."; color: #aeb8c8; font-size: 12px; overflow: elide; }
+                            StudioCheck { x: 8px; y: 48px; width: 185px; height: 28px; text: "Posts (photos and videos)"; checked: true; }
+                            StudioCheck { x: 201px; y: 48px; width: 120px; height: 28px; text: "Reels"; }
+                            // Rows pitched 28px (48/76/104): the last row
+                            // ends at 132 and leaves 5px to the panel
+                            // border at 137.
+                            StudioCheck { x: 8px; y: 76px; width: 185px; height: 28px; text: "Tagged posts"; }
+                            StudioCheck { x: 201px; y: 76px; width: 120px; height: 28px; text: "Stories"; }
+                            StudioCheck { x: 8px; y: 104px; width: 185px; height: 28px; text: "Story highlights"; }
+                            StudioCheck { x: 201px; y: 104px; width: 170px; height: 28px; text: "Profile information"; }
                             StudioButton { x: 379px; y: 79px; width: 76px; height: 34px; text: "Use default"; enabled: false; }
                         }
                         Rectangle {
-                            x: 489px; y: 37px; width: 487px; height: 140px;
+                            x: 489px; y: 34px; width: 487px; height: 137px;
                             background: #11161d;
                             border-color: #202937; border-width: 1px; border-radius: 0px;
                             Text { x: 9px; y: 3px; width: 440px; height: 17px; text: "Video downloads · default"; color: #c7d2e4; font-size: 12px; }
@@ -489,13 +497,13 @@ export component SiteStudioScreen inherits Rectangle {
             // Download History (61)
             if root.selected-tab == 3 : Rectangle {
                 x: 0px; y: 0px; width: parent.width; height: parent.height;
-                Text { x: 27px; y: 131px; width: 100px; height: 34px; text: "Site / extractor"; color: #aeb8c8; font-size: 12px; vertical-alignment: center; }
-                StudioCombo { x: 127px; y: 131px; width: 884px; text: "kemono"; }
-                Text { x: 27px; y: 175px; width: 100px; height: 34px; text: "Archive database"; color: #aeb8c8; font-size: 12px; vertical-alignment: center; }
-                StudioEdit { x: 127px; y: 175px; width: 800px; text: "E:/RIPS/Database/kemono.sqlite3"; }
+                Text { x: 27px; y: 131px; width: 106px; height: 34px; text: "Site / extractor"; color: #aeb8c8; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                StudioCombo { x: 133px; y: 131px; width: 878px; text: "kemono"; }
+                Text { x: 27px; y: 175px; width: 106px; height: 34px; text: "Archive database"; color: #aeb8c8; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                StudioEdit { x: 133px; y: 175px; width: 794px; text: "E:/RIPS/Database/kemono.sqlite3"; }
                 StudioButton { x: 935px; y: 175px; width: 77px; height: 34px; text: "Browse…"; }
-                Text { x: 27px; y: 219px; width: 100px; height: 34px; text: "archive-format"; color: #aeb8c8; font-size: 12px; vertical-alignment: center; }
-                StudioEdit { x: 127px; y: 219px; width: 884px; text: "{service}{user{id}_{num}}"; }
+                Text { x: 27px; y: 219px; width: 106px; height: 34px; text: "archive-format"; color: #aeb8c8; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                StudioEdit { x: 133px; y: 219px; width: 878px; text: "{service}{user{id}_{num}}"; }
                 StudioCheck { x: 127px; y: 260px; width: 500px; text: "Allow duplicate archive IDs (duplicates: true)"; }
                 Text { x: 27px; y: 288px; width: 986px; height: 34px; text: "One SQLite file per site is supported. With duplicates unchecked, JSON writes \"duplicates\": false. The GUI also normalizes the copied \\_ example to _. Existing unknown site options are preserved."; color: #aeb8c8; font-size: 12px; wrap: word-wrap; vertical-alignment: top; }
                 StudioButton { x: 27px; y: 330px; width: 94px; height: 34px; text: "Load current"; }
@@ -554,8 +562,8 @@ export component SiteStudioScreen inherits Rectangle {
                     Text { x: 27px; y: 157px; width: 986px; height: 34px; text: "Choose from 422 available extractor categories. Type a site name to search, then pick a result. The table shows common and site-specific options; select a row, enter a value, and click Set value. Use General defaults only when the value should apply to every site."; color: #aeb8c8; font-size: 12px; wrap: word-wrap; vertical-alignment: top; }
                     Text { x: 27px; y: 198px; width: 36px; height: 34px; text: "Level"; color: #aeb8c8; font-size: 12px; vertical-alignment: center; }
                     StudioCombo { x: 63px; y: 198px; width: 428px; text: "Per-site override"; }
-                    Text { x: 501px; y: 198px; width: 84px; height: 34px; text: "Site / extractor"; color: #aeb8c8; font-size: 12px; vertical-alignment: center; }
-                    StudioCombo { x: 585px; y: 198px; width: 427px; text: "instagram"; }
+                    Text { x: 501px; y: 198px; width: 106px; height: 34px; text: "Site / extractor"; color: #aeb8c8; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                    StudioCombo { x: 607px; y: 198px; width: 405px; text: "instagram"; }
                     StudioEdit { x: 27px; y: 241px; width: 985px; placeholder: "Search option name, group, or description"; }
                     // Options table (27,284)-(1012,490): header 44px,
                     // rows 45px, separators at x166/363/464/803/891.
@@ -577,28 +585,28 @@ export component SiteStudioScreen inherits Rectangle {
                         for line in [45px, 90px, 135px, 180px] : Rectangle {
                             x: 0px; y: line; width: parent.width; height: 1px; background: #202937;
                         }
-                        Text { x: 11px; y: 45px; width: 128px; height: 45px; text: "write-pages"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
-                        Text { x: 150px; y: 45px; width: 186px; height: 45px; text: "false"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
-                        Text { x: 347px; y: 45px; width: 90px; height: 45px; text: "Built-in default"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
-                        Text { x: 448px; y: 45px; width: 328px; height: 45px; text: "false"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
-                        Text { x: 787px; y: 45px; width: 77px; height: 45px; text: "text"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
-                        Text { x: 875px; y: 45px; width: 110px; height: 45px; text: "Documented"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
-                        Text { x: 11px; y: 90px; width: 128px; height: 45px; text: "whitelist"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
-                        Text { x: 347px; y: 90px; width: 90px; height: 45px; text: "Built-in default"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
-                        Text { x: 787px; y: 90px; width: 77px; height: 45px; text: "text"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
-                        Text { x: 875px; y: 90px; width: 110px; height: 45px; text: "Filters"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
-                        Text { x: 11px; y: 135px; width: 128px; height: 45px; text: "wd"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
-                        Text { x: 150px; y: 135px; width: 186px; height: 45px; text: "false"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
-                        Text { x: 347px; y: 135px; width: 90px; height: 45px; text: "Built-in default"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
-                        Text { x: 448px; y: 135px; width: 328px; height: 45px; text: "false"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
-                        Text { x: 787px; y: 135px; width: 77px; height: 45px; text: "boolean"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
-                        Text { x: 875px; y: 135px; width: 110px; height: 45px; text: "Extractor-specific"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
-                        Text { x: 11px; y: 180px; width: 128px; height: 45px; text: "warn-videos"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
-                        Text { x: 150px; y: 180px; width: 186px; height: 45px; text: "true"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
-                        Text { x: 347px; y: 180px; width: 90px; height: 45px; text: "Built-in default"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
-                        Text { x: 448px; y: 180px; width: 328px; height: 45px; text: "true"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
-                        Text { x: 787px; y: 180px; width: 77px; height: 45px; text: "boolean"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
-                        Text { x: 875px; y: 180px; width: 110px; height: 45px; text: "Documented"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; }
+                        Text { x: 11px; y: 45px; width: 128px; height: 45px; text: "write-pages"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                        Text { x: 150px; y: 45px; width: 186px; height: 45px; text: "false"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                        Text { x: 347px; y: 45px; width: 90px; height: 45px; text: "Built-in default"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                        Text { x: 448px; y: 45px; width: 328px; height: 45px; text: "false"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                        Text { x: 787px; y: 45px; width: 77px; height: 45px; text: "text"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                        Text { x: 875px; y: 45px; width: 110px; height: 45px; text: "Documented"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                        Text { x: 11px; y: 90px; width: 128px; height: 45px; text: "whitelist"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                        Text { x: 347px; y: 90px; width: 90px; height: 45px; text: "Built-in default"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                        Text { x: 787px; y: 90px; width: 77px; height: 45px; text: "text"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                        Text { x: 875px; y: 90px; width: 110px; height: 45px; text: "Filters"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                        Text { x: 11px; y: 135px; width: 128px; height: 45px; text: "wd"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                        Text { x: 150px; y: 135px; width: 186px; height: 45px; text: "false"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                        Text { x: 347px; y: 135px; width: 90px; height: 45px; text: "Built-in default"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                        Text { x: 448px; y: 135px; width: 328px; height: 45px; text: "false"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                        Text { x: 787px; y: 135px; width: 77px; height: 45px; text: "boolean"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                        Text { x: 875px; y: 135px; width: 110px; height: 45px; text: "Extractor-specific"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                        Text { x: 11px; y: 180px; width: 128px; height: 45px; text: "warn-videos"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                        Text { x: 150px; y: 180px; width: 186px; height: 45px; text: "true"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                        Text { x: 347px; y: 180px; width: 90px; height: 45px; text: "Built-in default"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                        Text { x: 448px; y: 180px; width: 328px; height: 45px; text: "true"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                        Text { x: 787px; y: 180px; width: 77px; height: 45px; text: "boolean"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                        Text { x: 875px; y: 180px; width: 110px; height: 45px; text: "Documented"; color: #d9e4f5; font-size: 12px; vertical-alignment: center; overflow: elide; }
                         Rectangle {
                             x: parent.width - 10px; y: 1px; width: 8px; height: parent.height - 2px; background: #080c13;
                             Rectangle { x: 0px; y: 1px; width: 8px; height: 26px; border-radius: 4px; background: #2c3c51; }

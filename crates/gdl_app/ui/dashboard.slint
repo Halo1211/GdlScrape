@@ -1,5 +1,5 @@
 import { Theme, QueueRow, WorkerRowData, HistoryRow } from "theme.slint";
-import { Eyebrow, SectionLabel, GdlButton, MonoEditor, Panel, MetricBlock, ProgressTrack, ActivityGraph, CheckControl, FieldLabel, SubtleText, SizedMenuItem, GdlLineEdit, GdlComboBox } from "widgets.slint";
+import { Eyebrow, SectionLabel, GdlButton, MonoEditor, Panel, MetricBlock, ProgressTrack, ActivityGraph, CheckControl, FieldLabel, SubtleText, SizedMenuItem, GdlLineEdit, GdlComboBox, SpinControl } from "widgets.slint";
 import { TransfersPage } from "transfers.slint";
 import { LogPage } from "log.slint";
 import { WorkersPage } from "workers.slint";
@@ -62,7 +62,7 @@ export component HeaderBar inherits Rectangle {
                         text: root.indonesian ? "GALLERY-DL  •  ALUR BATCH" : "GALLERY-DL  •  BATCH PIPELINE";
                         color: Theme.tagline-fg;
                         font-size: 10px;
-                        font-weight: 700;
+                        font-weight: 800;
                     }
                 }
                 Rectangle { horizontal-stretch: 1; }
@@ -82,7 +82,7 @@ export component HeaderBar inherits Rectangle {
                         height: 34px;
                         border-radius: Theme.radius-input;
                         border-width: 1px;
-                        border-color: Theme.focus-border;
+                        border-color: theme-combo.has-focus ? Theme.focus-border : Theme.input-border;
                         background: Theme.input-bg;
                         theme-combo := ComboBox {
                             x: 1px;
@@ -95,10 +95,8 @@ export component HeaderBar inherits Rectangle {
                         }
                     }
                 }
-                Text {
+                Eyebrow {
                     text: root.indonesian ? "Bahasa" : "Lang";
-                    color: Theme.subtle-fg;
-                    font-size: Theme.font-size-base;
                     height: 56px;
                     vertical-alignment: center;
                 }
@@ -126,132 +124,54 @@ export component HeaderBar inherits Rectangle {
                         }
                     }
                 }
+                // QLabel#statusPill: hugs its text (padding 4px 12px, 12px
+                // radius) and is vertically centred in the 56px header row.
+                // A fixed 86px box clipped "GALLERY-DL MISSING" and let the
+                // text spill over the version label.
                 Rectangle {
-                    width: 86px;
+                    width: ready-label.preferred-width + 26px;
                     height: 56px;
-                    border-radius: 12px;
-                    border-width: 1px;
-                    border-color: root.ready-good ? Theme.pill-good-border : Theme.pill-bad-border;
-                    background: root.ready-good ? Theme.pill-good-bg : Theme.pill-bad-bg;
-                    Text {
-                        text: root.ready-text;
-                        color: root.ready-good ? Theme.pill-good-fg : Theme.pill-bad-fg;
-                        font-size: 10px;
-                        font-weight: 900;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
+                    background: #00000000;
+                    Rectangle {
+                        x: 0px;
+                        y: 16px;
                         width: parent.width;
-                        height: parent.height;
+                        height: 24px;
+                        border-radius: 12px;
+                        border-width: 1px;
+                        border-color: root.ready-good ? Theme.pill-good-border : Theme.pill-bad-border;
+                        background: root.ready-good ? Theme.pill-good-bg : Theme.pill-bad-bg;
+                        ready-label := Text {
+                            x: 1px;
+                            y: 1px;
+                            width: parent.width - 2px;
+                            height: parent.height - 2px;
+                            text: root.ready-text;
+                            color: root.ready-good ? Theme.pill-good-fg : Theme.pill-bad-fg;
+                            font-size: 10px;
+                            font-weight: 900;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
                     }
                 }
                 if !root.compact-mode : Text {
                     text: root.version-text + "  •  DESKTOP";
                     color: Theme.tagline-fg;
                     font-size: 10px;
-                    font-weight: 700;
+                    font-weight: 800;
                     height: 56px;
                     vertical-alignment: center;
                 }
             }
 }
 
-// Rail spin box: same layout as widgets.SpinControl but with the 1px
-// input border drawn (the shared SpinControl sets border-color without
-// border-width, so its edge is invisible against the panel).  Kept local
-// to the dashboard file; the shared widget is used by other screens.
-component RailSpin inherits Rectangle {
-    in-out property <int> value: 0;
-    in property <int> minimum: 0;
-    in property <int> maximum: 10;
-    in property <string> suffix: "";
-    in property <bool> is-enabled: true;
-    callback changed(int);
-    min-height: 34px;
-    min-width: Theme.spin-min-width;
-    background: Theme.input-bg;
-    border-color: Theme.input-border;
-    border-width: 1px;
-    border-radius: Theme.radius-input;
-    HorizontalLayout {
-        padding-left: Theme.pad-input-h;
-        spacing: 2px;
-        Text {
-            text: root.value;
-            color: Theme.input-fg;
-            vertical-alignment: center;
-        }
-        if root.suffix != "" : Text {
-            text: root.suffix;
-            color: Theme.input-fg;
-            vertical-alignment: center;
-        }
-        Rectangle { horizontal-stretch: 1; }
-        VerticalBox {
-            width: 18px;
-            spacing: 0px;
-            padding: 0px;
-            Rectangle {
-                height: 17px;
-                background: up-ta.has-hover ? Theme.spin-button-hover-bg : Theme.spin-button-bg;
-                if Theme.dark : Image {
-                    source: @image-url("../assets/control-up-dark.png");
-                    width: Theme.control-arrow-size;
-                    height: Theme.control-arrow-size;
-                    x: 3px;
-                    y: 3px;
-                }
-                if !Theme.dark : Image {
-                    source: @image-url("../assets/control-up-light.png");
-                    width: Theme.control-arrow-size;
-                    height: Theme.control-arrow-size;
-                    x: 3px;
-                    y: 3px;
-                }
-                up-ta := TouchArea {
-                    enabled: root.is-enabled;
-                    clicked => {
-                        if root.value < root.maximum {
-                            root.value += 1;
-                            root.changed(root.value);
-                        }
-                    }
-                }
-            }
-            Rectangle {
-                height: 17px;
-                background: down-ta.has-hover ? Theme.spin-button-hover-bg : Theme.spin-button-bg;
-                if Theme.dark : Image {
-                    source: @image-url("../assets/control-down-dark.png");
-                    width: Theme.control-arrow-size;
-                    height: Theme.control-arrow-size;
-                    x: 3px;
-                    y: 3px;
-                }
-                if !Theme.dark : Image {
-                    source: @image-url("../assets/control-down-light.png");
-                    width: Theme.control-arrow-size;
-                    height: Theme.control-arrow-size;
-                    x: 3px;
-                    y: 3px;
-                }
-                down-ta := TouchArea {
-                    enabled: root.is-enabled;
-                    clicked => {
-                        if root.value > root.minimum {
-                            root.value -= 1;
-                            root.changed(root.value);
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 // QUEUE TOOLS action-bar button: QPushButton with the 9pt stylesheet
-// (dashboard_ui.py), which renders at 18px on the capture display while
-// the neighbouring action buttons stay at the 12px app font.  Its menu
-// popup is the exact 298x128 QMenu of screen 05.
+// (dashboard_ui.py). 9pt equals the 12px app font at 96 dpi, so the label
+// and its menu stay at the base size; the earlier 18px/38px values came
+// from a capture where point fonts used the raw display DPI while pixel
+// fonts did not, and made this button (and its menu) oversized.
 component QueueToolsButton inherits Rectangle {
     in property <bool> indonesian: false;
     in-out property <bool> popup-open: false;
@@ -266,7 +186,7 @@ component QueueToolsButton inherits Rectangle {
         height: parent.height;
         text: root.indonesian ? "ALAT ANTREAN" : "QUEUE TOOLS";
         color: ta.has-hover ? Theme.button-hover-fg : Theme.button-fg;
-        font-size: 18px;
+        font-size: Theme.font-size-base;
         font-weight: 700;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -297,8 +217,8 @@ component QueueToolsButton inherits Rectangle {
     queue-popup := PopupWindow {
         x: 0px;
         y: parent.height;
-        width: 298px;
-        height: 128px;
+        width: 240px;
+        height: 104px;
         close-policy: PopupClosePolicy.close-on-click-outside;
         Rectangle {
             width: parent.width;
@@ -310,9 +230,9 @@ component QueueToolsButton inherits Rectangle {
             VerticalBox {
                 padding: 6px;
                 spacing: 0px;
-                SizedMenuItem { text: root.indonesian ? "Periksa command antrean" : "Preview queued commands"; item-height: 38px; font-size: 18px; clicked => { queue-popup.close(); root.menu-action("preview"); } }
-                SizedMenuItem { text: root.indonesian ? "Hapus job yang persis sama" : "Remove exact duplicate jobs"; item-height: 38px; font-size: 18px; clicked => { queue-popup.close(); root.menu-action("dedupe"); } }
-                SizedMenuItem { text: root.indonesian ? "Edit opsi dan filter antrean…" : "Edit queue options and filters…"; item-height: 38px; font-size: 18px; clicked => { queue-popup.close(); root.menu-action("queue-options"); } }
+                SizedMenuItem { text: root.indonesian ? "Periksa command antrean" : "Preview queued commands"; item-height: 30px; clicked => { queue-popup.close(); root.menu-action("preview"); } }
+                SizedMenuItem { text: root.indonesian ? "Hapus job yang persis sama" : "Remove exact duplicate jobs"; item-height: 30px; clicked => { queue-popup.close(); root.menu-action("dedupe"); } }
+                SizedMenuItem { text: root.indonesian ? "Edit opsi dan filter antrean…" : "Edit queue options and filters…"; item-height: 30px; clicked => { queue-popup.close(); root.menu-action("queue-options"); } }
             }
         }
     }
@@ -450,7 +370,7 @@ export component LeftRail inherits Rectangle {
                                         FieldLabel { text: "Cookies"; }
                                     }
                                     Row {
-                                        RailSpin { value <=> root.workers-value; minimum: 1; maximum: 32; is-enabled: !root.running; changed(v) => { root.spin-changed("workers", v); } }
+                                        SpinControl { value <=> root.workers-value; minimum: 1; maximum: 32; is-enabled: !root.running; changed(v) => { root.spin-changed("workers", v); } }
                                         GdlComboBox { height: 34px; model: Theme.cookies-items; current-value: root.cookies-value; is-enabled: !root.running; selected(value) => { root.combo-selected("cookies", value); } }
                                     }
                                     Row {
@@ -458,8 +378,8 @@ export component LeftRail inherits Rectangle {
                                         FieldLabel { text: root.indonesian ? "Tunda" : "Delay"; }
                                     }
                                     Row {
-                                        RailSpin { value <=> root.retries-value; minimum: 0; maximum: 20; is-enabled: !root.running; changed(v) => { root.spin-changed("retries", v); } }
-                                        RailSpin { value <=> root.delay-value; minimum: 0; maximum: 1440; suffix: " min"; is-enabled: !root.running; changed(v) => { root.spin-changed("delay", v); } }
+                                        SpinControl { value <=> root.retries-value; minimum: 0; maximum: 20; is-enabled: !root.running; changed(v) => { root.spin-changed("retries", v); } }
+                                        SpinControl { value <=> root.delay-value; minimum: 0; maximum: 1440; suffix: " min"; is-enabled: !root.running; changed(v) => { root.spin-changed("delay", v); } }
                                     }
                                     Row {
                                         CheckControl { text: root.indonesian ? "Kompres" : "Compress"; checked <=> root.compress-checked; is-enabled: !root.running; toggled(v) => { root.toggle-changed("compress", v); } }
@@ -601,7 +521,7 @@ export component DashboardView inherits VerticalBox {
                             spacing: 10px;
                             padding: 0px;
                             Eyebrow { text: "PIPELINE"; width: 124px; height: 16px; vertical-alignment: center; }
-                            Text { text: root.pipeline-summary-text; color: Theme.pipeline-fg; font-size: Theme.font-size-pipeline; wrap: no-wrap; }
+                            Text { text: root.pipeline-summary-text; color: Theme.pipeline-fg; font-size: Theme.font-size-pipeline; wrap: no-wrap; overflow: elide; horizontal-stretch: 1; }
                         }
                         HorizontalBox {
                             spacing: 10px;
@@ -615,7 +535,7 @@ export component DashboardView inherits VerticalBox {
                                     ProgressTrack { fraction: root.completion-fraction; }
                                 }
                             }
-                            Text { text: root.eta-text; color: Theme.foreground; font-weight: 700; width: 84px; wrap: no-wrap; }
+                            Text { text: root.eta-text; color: Theme.foreground; font-weight: 700; min-width: 120px; wrap: no-wrap; overflow: elide; horizontal-alignment: end; }
                         }
                         HorizontalBox {
                             spacing: 10px;
@@ -649,15 +569,36 @@ export component DashboardView inherits VerticalBox {
                         HorizontalBox {
                             spacing: 6px;
                             padding: 0px;
-                            GdlButton { text: root.indonesian ? "TAMBAH UNDUHAN" : "ADD DOWNLOADS"; height: 36px; horizontal-stretch: 1; clicked => { root.ui-action("composer"); } }
-                            GdlButton { text: "CONFIG"; height: 36px; horizontal-stretch: 1; clicked => { root.ui-action("config"); } }
-                            qt-button := QueueToolsButton {
-                                indonesian: root.indonesian;
+                            // Equal-width action bar (audit A4-06): a GdlButton's
+                            // preferred width follows its label, so five
+                            // stretch-1 siblings still measured 340/277/292/
+                            // 285/262px (Python: 289px each).  The wrapper has
+                            // no preferred width, absorbs the equal share, and
+                            // the button simply fills it.
+                            Rectangle {
                                 horizontal-stretch: 1;
-                                menu-action(a) => { root.show-queue-menu = false; root.ui-action(a); }
+                                GdlButton { width: parent.width; text: root.indonesian ? "TAMBAH UNDUHAN" : "ADD DOWNLOADS"; height: 36px; clicked => { root.ui-action("composer"); } }
                             }
-                            GdlButton { text: root.indonesian ? "KELOLA" : "MANAGE"; height: 36px; horizontal-stretch: 1; clicked => { root.ui-action("manage"); } }
-                            GdlButton { text: root.indonesian ? "BANTUAN" : "HELP"; height: 36px; horizontal-stretch: 1; clicked => { root.ui-action("help"); } }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                GdlButton { width: parent.width; text: "CONFIG"; height: 36px; clicked => { root.ui-action("config"); } }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                qt-button := QueueToolsButton {
+                                    width: parent.width;
+                                    indonesian: root.indonesian;
+                                    menu-action(a) => { root.show-queue-menu = false; root.ui-action(a); }
+                                }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                GdlButton { width: parent.width; text: root.indonesian ? "KELOLA" : "MANAGE"; height: 36px; clicked => { root.ui-action("manage"); } }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                GdlButton { width: parent.width; text: root.indonesian ? "BANTUAN" : "HELP"; height: 36px; clicked => { root.ui-action("help"); } }
+                            }
                         }
                     }
                     // Transfer tabs: TRANSFER/LOG/WORKERS/HISTORY only, left-aligned.

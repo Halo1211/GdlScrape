@@ -1,10 +1,17 @@
 import { Theme } from "theme.slint";
-import { GdlButton, GdlLineEdit, GdlComboBox, CheckControl, MonoEditor, SubtleText } from "widgets.slint";
+import { GdlButton, GdlLineEdit, GdlComboBox, CheckControl, MonoEditor, SubtleText, CloseBadge } from "widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 
 component LinkBuilderButton inherits Rectangle {
     in property <string> text;
     in property <bool> enabled: true;
     callback clicked();
+    // Floor only: call sites size min-width for the longer of the EN/ID
+    // labels, and the layout below grows the button to the label's
+    // preferred width when that is wider.  Padding keeps glyphs inside
+    // the border; elide is the last resort if a narrow window squeezes
+    // the row, so text can never paint outside the button (A2-12).
+    min-width: 64px;
     min-height: 36px;
     border-width: 1px;
     border-color: root.enabled ? Theme.button-border : Theme.button-disabled-border;
@@ -12,6 +19,10 @@ component LinkBuilderButton inherits Rectangle {
     background: root.enabled ? Theme.button-bg : Theme.button-disabled-bg;
     HorizontalLayout {
         alignment: center;
+        padding-left: Theme.pad-button-h;
+        padding-right: Theme.pad-button-h;
+        padding-top: Theme.pad-button-v;
+        padding-bottom: Theme.pad-button-v;
         Text {
             text: root.text;
             color: root.enabled ? Theme.button-fg : Theme.disabled-fg;
@@ -19,6 +30,7 @@ component LinkBuilderButton inherits Rectangle {
             font-weight: 400;
             horizontal-alignment: center;
             vertical-alignment: center;
+            overflow: elide;
         }
     }
     TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
@@ -73,8 +85,11 @@ export component LinkBuilderDialog inherits Rectangle {
         border-color: root.screen-mode ? #00000000 : Theme.panel-border;
         border-width: root.screen-mode ? 0px : 1px;
         border-radius: root.screen-mode ? 0px : Theme.radius-card;
-        VerticalLayout {
-            padding-left: root.screen-mode ? 0px : 18px;
+        // The dialog is a fixed-height card; on short windows its rows
+        // (through the bottom Close button) did not fit. Scroll the body.
+        ScrollView {
+            VerticalLayout {
+                padding-left: root.screen-mode ? 0px : 18px;
             padding-right: root.screen-mode ? 0px : 18px;
             padding-top: root.screen-mode ? 12px : 18px;
             padding-bottom: root.screen-mode ? 0px : 18px;
@@ -140,10 +155,10 @@ export component LinkBuilderDialog inherits Rectangle {
             }
             HorizontalLayout {
                 spacing: 6px;
-                if root.mode-value != (root.indonesian ? "Tempel tautan lengkap" : "Paste a complete link") : LinkBuilderButton { width: 118px; height: 36px; text: root.indonesian ? "Isi contoh" : "Fill an example"; clicked => { root.ui-action("link-example"); } }
-                LinkBuilderButton { width: 136px; height: 36px; text: root.indonesian ? "Tempel tautan lengkap" : "Paste complete links"; clicked => { root.ui-action("link-paste"); } }
-                LinkBuilderButton { width: 124px; height: 36px; text: root.indonesian ? "Impor tautan TXT..." : "Import links TXT..."; clicked => { root.ui-action("link-import"); } }
-                LinkBuilderButton { width: 104px; height: 36px; text: root.indonesian ? "Kosongkan formulir ini" : "Clear this form"; clicked => { root.ui-action("link-clear"); } }
+                if root.mode-value != (root.indonesian ? "Tempel tautan lengkap" : "Paste a complete link") : LinkBuilderButton { min-width: 118px; height: 36px; text: root.indonesian ? "Isi contoh" : "Fill an example"; clicked => { root.ui-action("link-example"); } }
+                LinkBuilderButton { min-width: 160px; height: 36px; text: root.indonesian ? "Tempel tautan lengkap" : "Paste complete links"; clicked => { root.ui-action("link-paste"); } }
+                LinkBuilderButton { min-width: 148px; height: 36px; text: root.indonesian ? "Impor tautan TXT..." : "Import links TXT..."; clicked => { root.ui-action("link-import"); } }
+                LinkBuilderButton { min-width: 172px; height: 36px; text: root.indonesian ? "Kosongkan formulir ini" : "Clear this form"; clicked => { root.ui-action("link-clear"); } }
             }
             CheckControl {
                 text: root.indonesian ? "Beberapa target (satu per baris)" : "Several targets (one per line)";
@@ -161,18 +176,20 @@ export component LinkBuilderDialog inherits Rectangle {
             MonoEditor { text: root.preview-text; read-only: true; height: 70px; }
             HorizontalLayout {
                 spacing: 8px;
-                LinkBuilderButton { width: 77px; height: 36px; text: root.indonesian ? "Salin tautan" : "Copy links"; enabled: root.can-copy; clicked => { root.ui-action("link-copy"); } }
-                LinkBuilderButton { width: 121px; height: 36px; text: root.indonesian ? "Ekspor tautan TXT..." : "Export links TXT..."; enabled: root.can-export; clicked => { root.ui-action("link-export"); } }
-                LinkBuilderButton { width: 207px; height: 36px; text: root.indonesian ? "Simpan tautan ini untuk menyiapkan lainnya" : "Keep these links to prepare more"; enabled: root.can-add; clicked => { root.ui-action("link-add"); } }
+                LinkBuilderButton { min-width: 100px; height: 36px; text: root.indonesian ? "Salin tautan" : "Copy links"; enabled: root.can-copy; clicked => { root.ui-action("link-copy"); } }
+                LinkBuilderButton { min-width: 152px; height: 36px; text: root.indonesian ? "Ekspor tautan TXT..." : "Export links TXT..."; enabled: root.can-export; clicked => { root.ui-action("link-export"); } }
+                LinkBuilderButton { min-width: 296px; height: 36px; text: root.indonesian ? "Simpan tautan ini untuk menyiapkan lainnya" : "Keep these links to prepare more"; enabled: root.can-add; clicked => { root.ui-action("link-add"); } }
             }
             SubtleText { text: root.indonesian ? "Sudah siap? Klik Tambah ke Antrean di bawah untuk menyertakan tautan saat ini. Untuk mengumpulkan beberapa tautan berbeda, pakai Simpan tautan ini lalu ubah formulir. Mulai Download di halaman utama ketika antrean siap." : "Ready? Click Add to Queue below to include the current link. To collect several different links first, use Keep these links and change the form. Start Download in the main window when the queue is ready."; }
             HorizontalLayout {
                 spacing: 8px;
-                if root.detected-site-text != "" : Text { text: (root.indonesian ? "Situs terdeteksi: " : "Detected site: ") + root.detected-site-text; color: Theme.label-fg; vertical-alignment: center; }
-                LinkBuilderButton { width: 226px; height: 36px; text: root.indonesian ? "Buka config tersimpan untuk situs ini..." : "Open saved config for this website..."; enabled: root.can-configure; clicked => { root.ui-action("link-configure"); } }
+                if root.detected-site-text != "" : Text { text: (root.indonesian ? "Situs terdeteksi: " : "Detected site: ") + root.detected-site-text; color: Theme.label-fg; vertical-alignment: center; overflow: elide; }
+                LinkBuilderButton { min-width: 288px; height: 36px; text: root.indonesian ? "Buka config tersimpan untuk situs ini..." : "Open saved config for this website..."; enabled: root.can-configure; clicked => { root.ui-action("link-configure"); } }
                 Rectangle { horizontal-stretch: 1; }
-                if !root.screen-mode : LinkBuilderButton { width: 64px; height: 36px; text: root.indonesian ? "Tutup" : "Close"; clicked => { root.closed(); } }
+                if !root.screen-mode : LinkBuilderButton { min-width: 64px; height: 36px; text: root.indonesian ? "Tutup" : "Close"; clicked => { root.closed(); } }
             }
         }
+        }
+        if !root.screen-mode : CloseBadge { x: parent.width - 34px; y: 6px; clicked => { root.closed(); } }
     }
 }

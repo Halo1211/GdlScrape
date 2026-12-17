@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { SectionLabel, SubtleText, FieldLabel, GdlButton, Panel, CheckControl, GdlComboBox } from "widgets.slint";
+import { SectionLabel, SubtleText, FieldLabel, GdlButton, Panel, CheckControl, GdlComboBox, CloseBadge } from "widgets.slint";
 import { VerticalBox, HorizontalBox, ScrollView } from "std-widgets.slint";
 
 // Read-only wrapped text inside a flickable (the PySide6 QPlainTextEdit
@@ -19,6 +19,8 @@ component ScrollText inherits Rectangle {
         content-height: max(self.height, txt.preferred-height);
         txt := Text {
             width: parent.width;
+            height: self.preferred-height;
+            vertical-alignment: top;
             text: root.text;
             color: root.text-color;
             font-family: root.font-family;
@@ -276,13 +278,13 @@ export component FeatureHubDialog inherits Rectangle {
                                         HorizontalBox {
                                             spacing: 10px;
                                             padding: 0px;
-                                            FieldLabel { text: "Archive format"; width: 82px; vertical-alignment: center; }
+                                            FieldLabel { text: "Archive format"; width: 96px; vertical-alignment: center; }
                                             GdlComboBox { height: 34px; horizontal-stretch: 1; model: Theme.archive-items; current-value: root.archive-value; selected(value) => { root.combo-selected("archive", value); } }
                                         }
                                         HorizontalBox {
                                             spacing: 10px;
                                             padding: 0px;
-                                            FieldLabel { text: "Max per part"; width: 82px; vertical-alignment: center; }
+                                            FieldLabel { text: "Max per part"; width: 96px; vertical-alignment: center; }
                                             GdlComboBox { height: 34px; horizontal-stretch: 1; model: Theme.part-items; current-value: root.part-value; is-enabled: false; selected(value) => { root.combo-selected("part", value); } }
                                         }
                                         CheckControl { text: "Convert PNG to WebP"; checked <=> root.webp-checked; toggled(v) => { root.toggle-changed("webp", v); } }
@@ -376,6 +378,7 @@ export component FeatureHubDialog inherits Rectangle {
                     }
                 }
             }
+            CloseBadge { x: parent.width - 34px; y: 6px; clicked => { root.closed(); } }
         }
     }
 
@@ -433,6 +436,7 @@ export component HelpCenterDialog inherits Rectangle {
                     GdlButton { text: "Close"; height: 36px; min-width: 88px; clicked => { root.closed(); } }
                 }
             }
+            CloseBadge { x: parent.width - 34px; y: 6px; clicked => { root.closed(); } }
         }
     }
 
@@ -443,27 +447,38 @@ export component MessageDialog inherits Rectangle {
     callback closed();
         background: #00000099;
     TouchArea { width: parent.width; height: parent.height; clicked => { } }
+        // Qt show_scroll_message: QDialog 600x380 (min 460x260, max width
+        // 760), 10px margins, 7px spacing, sectionTitle header, a
+        // QPlainTextEdit (mono 12px, #080d13, radius 8) and an OK button
+        // (72x28) at the bottom right - not in the header row.
         Rectangle {
-            width: min(root.width - 40px, 680px);
-            height: min(root.height - 40px, 520px);
+            width: min(root.width - 40px, 600px);
+            height: min(root.height - 40px, 380px);
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
             background: Theme.dialog-bg;
             VerticalBox {
-                padding: 12px;
-                spacing: 8px;
+                padding: 10px;
+                spacing: 7px;
                 HorizontalBox {
                     padding: 0px;
-                    Text { text: root.message-title; color: Theme.section-fg; font-weight: 900; vertical-alignment: center; }
-                    Rectangle { horizontal-stretch: 1; }
-                    GdlButton { text: root.indonesian ? "Tutup" : "Close"; kind: "mini"; clicked => { root.closed(); } }
+                    spacing: 6px;
+                    SectionLabel { text: root.message-title; wrap: word-wrap; horizontal-stretch: 1; }
+                    Rectangle {
+                        width: 24px;
+                        height: 22px;
+                        border-radius: 4px;
+                        background: close-ta.has-hover ? Theme.hover-bg : #00000000;
+                        Text { text: "×"; color: Theme.subtle-fg; font-size: 16px; width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center; }
+                        close-ta := TouchArea { clicked => { root.closed(); } }
+                    }
                 }
                 Rectangle {
                     vertical-stretch: 1;
                     background: Theme.base-bg;
-                    border-color: Theme.focus-border;
+                    border-color: Theme.editor-border;
                     border-width: 1px;
-                    border-radius: 0px;
+                    border-radius: Theme.radius-input;
                     clip: true;
                     ScrollText {
                         x: 5px;
@@ -471,7 +486,15 @@ export component MessageDialog inherits Rectangle {
                         width: parent.width - 5px;
                         height: parent.height - 12px;
                         text: root.message-text;
+                        font-family: Theme.font-mono-family;
+                        font-size: 12px;
+                        text-color: Theme.log-fg;
                     }
+                }
+                HorizontalBox {
+                    padding: 0px;
+                    Rectangle { horizontal-stretch: 1; }
+                    GdlButton { text: "OK"; kind: "mini"; width: 72px; clicked => { root.closed(); } }
                 }
             }
         }

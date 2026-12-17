@@ -1131,11 +1131,7 @@ fn push_manage(window: &AppWindow, app: &mut App) {
         }
     }
     window.set_manage_active_tab(app.manage.active_tab);
-    let account_rows: Vec<slint::SharedString> =
-        pages::manage::account_rows(&app.manage, active_id)
-            .into_iter()
-            .map(Into::into)
-            .collect();
+    let account_rows = pages::manage::account_rows(&app.manage, active_id);
     window.set_manage_account_rows(slint::ModelRc::new(slint::VecModel::from(account_rows)));
     window.set_manage_selected_account(app.manage.selected_account);
     window.set_manage_account_name(app.manage.account_form.name.clone().into());
@@ -1165,10 +1161,7 @@ fn push_manage(window: &AppWindow, app: &mut App) {
     window.set_manage_account_cache_path(app.manage.account_form.cache_file.clone().into());
     window.set_manage_account_status(app.manage.account_status.clone().into());
 
-    let sched_rows: Vec<slint::SharedString> = pages::manage::schedule_rows(&app.manage)
-        .into_iter()
-        .map(Into::into)
-        .collect();
+    let sched_rows = pages::manage::schedule_rows(&app.manage);
     window.set_manage_schedule_rows(slint::ModelRc::new(slint::VecModel::from(sched_rows)));
     window.set_manage_selected_schedule(app.manage.selected_schedule);
     window.set_manage_schedule_name(app.manage.schedule_name.clone().into());
@@ -1193,10 +1186,7 @@ fn push_manage(window: &AppWindow, app: &mut App) {
             .into(),
     );
 
-    let lib_rows: Vec<slint::SharedString> = pages::manage::library_rows(&app.manage)
-        .into_iter()
-        .map(Into::into)
-        .collect();
+    let lib_rows = pages::manage::library_rows(&app.manage);
     window.set_manage_library_rows(slint::ModelRc::new(slint::VecModel::from(lib_rows)));
     window.set_manage_selected_library(app.manage.selected_library);
     window.set_manage_library_search(app.manage.library_search.clone().into());
@@ -3183,6 +3173,56 @@ fn run_gui(screen: Option<&str>, screenshot: Option<&Path>) -> Result<(), slint:
                     props.set_active_tab(0);
                     props.set_preview_tab(0);
                 }
+                // Layout-harness screens for the interactive Site Studio
+                // dialog: 67 = Website Settings with the "include" option
+                // selected, 68 = Review, 69..75 = tabs 1-6 and 8. The tab
+                // action is dispatched exactly like a user click so editors
+                // are populated. Only reachable through --screen, never
+                // from the normal UI.
+                67..=75 => {
+                    pages::composer::open_composer(&window, &app_arc, true);
+                    let option =
+                        std::env::var("GDL_STUDIO_OPTION").unwrap_or_else(|_| "include".to_owned());
+                    if let Ok(mut app) = app_arc.lock() {
+                        pages::composer::open_studio_for(&window, &mut app, Some("instagram"));
+                        pages::composer::select_generated_option(&window, &mut app, &option);
+                    }
+                    let (tab, action) = match number {
+                        68 => (7, "composer-studio-tab-review"),
+                        69 => (1, "composer-studio-tab-postprocessor"),
+                        70 => (2, "composer-studio-tab-paths"),
+                        71 => (3, "composer-studio-tab-filter"),
+                        72 => (4, "composer-studio-tab-value"),
+                        73 => (5, "composer-studio-tab-reference"),
+                        74 => (6, "composer-arch-load"),
+                        75 => (8, "composer-adv-visibility"),
+                        _ => (0, ""),
+                    };
+                    let props = window.global::<ComposerProps>();
+                    props.set_studio_tab_index(tab);
+                    if !action.is_empty() {
+                        pages::composer::handle_composer_action(&window, &app_arc, action);
+                    }
+                    // Harness diagnostics: which detail control was built and
+                    // which choices it exposes (kept out of normal launches).
+                    let choice_model = props.get_studio_detail_choice_model();
+                    let choices: Vec<String> = {
+                        use slint::Model as _;
+                        (0..choice_model.row_count())
+                            .filter_map(|index| choice_model.row_data(index))
+                            .map(|choice| choice.to_string())
+                            .collect()
+                    };
+                    eprintln!(
+                        "studio harness: option={} tab={} control={} choice-index={} choices={:?} title={}",
+                        option,
+                        tab,
+                        props.get_studio_detail_control(),
+                        props.get_studio_detail_choice_index(),
+                        choices,
+                        props.get_studio_detail_title()
+                    );
+                }
                 _ => {}
             }
         } else {
@@ -3197,6 +3237,26 @@ fn run_gui(screen: Option<&str>, screenshot: Option<&Path>) -> Result<(), slint:
     result
 }
 
+/// Physical screenshot size. `GDL_SCREENSHOT_SIZE=WxH` is a LOGICAL size
+/// (e.g. 1000x640 for the window minimum) converted with the window scale
+/// factor; without it the parity capture keeps its fixed physical size.
+fn screenshot_size(window: &AppWindow) -> slint::PhysicalSize {
+    let parsed = std::env::var("GDL_SCREENSHOT_SIZE").ok().and_then(|value| {
+        let (w, h) = value.split_once('x')?;
+        Some((w.trim().parse::<f32>().ok()?, h.trim().parse::<f32>().ok()?))
+    });
+    match parsed {
+        Some((w, h)) => {
+            let scale = window.window().scale_factor();
+            slint::PhysicalSize::new(
+                (w * scale).round().max(1.0) as u32,
+                (h * scale).round().max(1.0) as u32,
+            )
+        }
+        None => slint::PhysicalSize::new(SCREEN_WIDTH, SCREEN_HEIGHT),
+    }
+}
+
 /// Shows the window just long enough for layout and the startup worker
 /// posts to settle, then renders the whole window into a pixel buffer with
 /// Slint's own renderer.  Unlike `PrintWindow`, the result does not depend on
@@ -3204,10 +3264,7 @@ fn run_gui(screen: Option<&str>, screenshot: Option<&Path>) -> Result<(), slint:
 fn capture_screenshot(window: &AppWindow, path: &Path) -> Result<(), slint::PlatformError> {
     window
         .window()
-        .set_size(slint::WindowSize::Physical(slint::PhysicalSize::new(
-            SCREEN_WIDTH,
-            SCREEN_HEIGHT,
-        )));
+        .set_size(slint::WindowSize::Physical(screenshot_size(window)));
     window.show()?;
     let weak = window.as_weak();
     let path = path.to_path_buf();
@@ -3261,7 +3318,8 @@ fn write_snapshot_png(
 fn screen_number(name: &str) -> Option<u8> {
     let number = name.get(..2)?.parse::<u8>().ok()?;
     let expected_prefix = format!("{number:02}_");
-    (name.starts_with(&expected_prefix) && (1..=66).contains(&number)).then_some(number)
+    // 67..75 are the interactive Site Studio layout-harness screens.
+    (name.starts_with(&expected_prefix) && (1..=75).contains(&number)).then_some(number)
 }
 
 struct GuiRecoveryUi<'a> {

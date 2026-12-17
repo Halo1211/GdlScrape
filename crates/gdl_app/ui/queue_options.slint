@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { GdlButton } from "widgets.slint";
+import { GdlButton, CloseBadge } from "widgets.slint";
 import { LineEdit } from "std-widgets.slint";
 
 export component QueueOptionsDialog inherits Rectangle {
@@ -30,5 +30,6 @@ export component QueueOptionsDialog inherits Rectangle {
                 GdlButton { text: root.indonesian ? "Terapkan" : "Apply"; clicked => { root.ui-action("queue-options-apply"); } }
             }
         }
+        CloseBadge { x: parent.width - 34px; y: 6px; clicked => { root.closed(); } }
     }
 }

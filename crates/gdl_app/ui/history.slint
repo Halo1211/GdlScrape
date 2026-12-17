@@ -13,6 +13,15 @@ export component HistoryPage inherits VerticalBox {
     padding-top: 8px;
     padding-bottom: 4px;
     spacing: 6px;
+    // The four fixed columns shrink together on narrow windows instead
+    // of keeping the Qt widths (4 x 150px) down to the minimum window,
+    // where they would leave only ~8px for the stretch URL column.
+    // Each column is a quarter of (root.width - 134px), clamped to
+    // 90..150px: 134px reserves a 124px URL slot plus the 8px page
+    // padding and 2px table border, so at the 1000px minimum
+    // (root 610-618px) the columns are 119-121px and URL keeps 124px,
+    // while at full width they reach the Python 4 x 150px again.
+    property <length> col-width: max(90px, min(150px, (root.width - 134px) / 4));
     HorizontalBox {
         spacing: 8px;
         padding: 0px;
@@ -22,7 +31,10 @@ export component HistoryPage inherits VerticalBox {
         GdlButton { text: root.indonesian ? "Bersihkan" : "Clear"; width: 86px; height: 34px; clicked => { root.ui-action("history-clear"); } }
     }
     // Single bordered table surface (header + rows) filling the page,
-    // like the Python QTableWidget; columns 100/100/100/100/stretch.
+    // like the Python QTableWidget; four shrinkable columns (col-width,
+    // 150px at full width) plus the stretch URL column.  The header
+    // labels come from StretchTableHeader, which left-aligns them with
+    // the same 6px inset as the row cells in each column slot.
     Rectangle {
         vertical-stretch: 1;
         min-height: 0px;
@@ -35,7 +47,7 @@ export component HistoryPage inherits VerticalBox {
             spacing: 0px;
             StretchTableHeader {
                 labels: root.indonesian ? ["Waktu", "Status", "Layanan", "ID", "URL"] : ["Time", "Status", "Service", "ID", "URL"];
-                w0: 150px; w1: 150px; w2: 150px; w3: 150px; fixed-width: 600px;
+                w0: root.col-width; w1: root.col-width; w2: root.col-width; w3: root.col-width; fixed-width: root.col-width * 4;
             }
             ScrollView {
                 vertical-stretch: 1;
@@ -46,13 +58,30 @@ export component HistoryPage inherits VerticalBox {
                         height: 32px;
                         background: Theme.table-bg;
                         HorizontalLayout {
-                            padding-left: 6px;
+                            // 6px left inset inside each cell slot (Qt QSS
+                            // item padding); slot widths are root.col-width,
+                            // identical to the header's, URL stretches.
                             spacing: 0px;
-                            Text { text: row.time; color: Theme.table-fg; width: 150px; vertical-alignment: center; }
-                            Text { text: row.status; color: row.status-color; width: 150px; font-weight: 700; vertical-alignment: center; }
-                            Text { text: row.service; color: Theme.table-fg; width: 150px; vertical-alignment: center; }
-                            Text { text: row.ident; color: Theme.table-fg; width: 150px; vertical-alignment: center; }
-                            Text { text: row.url; color: Theme.table-fg; horizontal-stretch: 1; vertical-alignment: center; }
+                            Rectangle {
+                                width: root.col-width;
+                                Text { text: row.time; color: Theme.table-fg; x: 6px; width: parent.width - 6px; height: parent.height; vertical-alignment: center; overflow: elide; }
+                            }
+                            Rectangle {
+                                width: root.col-width;
+                                Text { text: row.status; color: row.status-color; x: 6px; width: parent.width - 6px; height: parent.height; font-weight: 700; vertical-alignment: center; overflow: elide; }
+                            }
+                            Rectangle {
+                                width: root.col-width;
+                                Text { text: row.service; color: Theme.table-fg; x: 6px; width: parent.width - 6px; height: parent.height; vertical-alignment: center; overflow: elide; }
+                            }
+                            Rectangle {
+                                width: root.col-width;
+                                Text { text: row.ident; color: Theme.table-fg; x: 6px; width: parent.width - 6px; height: parent.height; vertical-alignment: center; overflow: elide; }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                Text { text: row.url; color: Theme.table-fg; x: 6px; width: parent.width - 6px; height: parent.height; vertical-alignment: center; overflow: elide; }
+                            }
                         }
                         Rectangle {
                             y: parent.height - 1px;

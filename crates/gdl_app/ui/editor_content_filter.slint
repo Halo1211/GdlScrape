@@ -29,6 +29,10 @@ export global ContentFilterProps {
 }
 
 export component ContentFilterEditor inherits VerticalLayout {
+    // Keep every row at its preferred height: the tab viewport is taller
+    // than the content, and stretched rows made the combo and action
+    // buttons huge.
+    alignment: start;
     spacing: 6px;
     padding-top: 6px;
     padding-bottom: 6px;
@@ -43,11 +47,13 @@ export component ContentFilterEditor inherits VerticalLayout {
         color: Theme.subtle-fg;
     }
     ComboBox {
+        height: Theme.control-height;
         model: ContentFilterProps.choice-model;
         current-index <=> ContentFilterProps.choice-index;
         selected(_) => { ContentFilterProps.choice-selected(self.current-index); }
     }
     if ContentFilterProps.extensions-visible : LineEdit {
+        height: Theme.control-height;
         text <=> ContentFilterProps.extensions-text;
         placeholder-text: ContentFilterProps.extensions-placeholder;
         edited(_) => { ContentFilterProps.extensions-edited(ContentFilterProps.extensions-text); }

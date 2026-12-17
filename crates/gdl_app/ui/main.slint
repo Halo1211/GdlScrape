@@ -10,7 +10,7 @@ import { Theme, QueueRow, WorkerRowData, HistoryRow } from "theme.slint";
 import { HeaderBar, LeftRail, DashboardView, StatusBar } from "dashboard.slint";
 import { SizedMenuItem } from "widgets.slint";
 import { FeatureHubDialog, HelpCenterDialog, MessageDialog, ConfirmDialog } from "dialogs.slint";
-import { ManageDialog } from "manage.slint";
+import { ManageDialog, ManageRow } from "manage.slint";
 import { LinkBuilderDialog } from "link_builder.slint";
 import { ComposerDialog, ComposerProps, ComposerSiteRow, ComposerStudioRow } from "composer.slint";
 import { ConfigValueProps } from "editor_config_value.slint";
@@ -187,7 +187,7 @@ export component AppWindow inherits Window {
     in-out property <bool> link-can-configure: false;
 
     in-out property <int> manage-active-tab: 0;
-    in-out property <[string]> manage-account-rows: [];
+    in-out property <[ManageRow]> manage-account-rows: [];
     in-out property <int> manage-selected-account: -1;
     in-out property <string> manage-account-name: "";
     in-out property <string> manage-account-site: "pixiv";
@@ -202,7 +202,7 @@ export component AppWindow inherits Window {
     in-out property <string> manage-account-oauth-instance: "";
     in-out property <string> manage-account-cache-path: "";
     in-out property <string> manage-account-status: "";
-    in-out property <[string]> manage-schedule-rows: [];
+    in-out property <[ManageRow]> manage-schedule-rows: [];
     in-out property <int> manage-selected-schedule: -1;
     in-out property <string> manage-schedule-name: "Daily archive check";
     in-out property <string> manage-schedule-command: "";
@@ -215,7 +215,7 @@ export component AppWindow inherits Window {
     in-out property <string> manage-schedule-account: "No account profile";
     in-out property <[string]> manage-schedule-account-model: ["No account profile"];
     in-out property <string> manage-schedule-status: "";
-    in-out property <[string]> manage-library-rows: [];
+    in-out property <[ManageRow]> manage-library-rows: [];
     in-out property <int> manage-selected-library: -1;
     in-out property <string> manage-library-search: "";
     in-out property <string> manage-library-status: "";

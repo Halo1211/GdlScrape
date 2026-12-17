@@ -10,6 +10,8 @@ use gdl_manage::accounts::{
 use gdl_store::FeatureStore;
 use serde_json::Value;
 
+use crate::app::ManageRow;
+
 fn now_seconds() -> f64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -508,17 +510,25 @@ pub fn refresh_accounts(state: &mut ManageState, store: &FeatureStore) {
     }
 }
 
-pub fn account_rows(state: &ManageState, active_id: Option<i64>) -> Vec<String> {
+/// Rows of the Accounts table, one field per header column
+/// (ID, Active, Profile, Site, Login method, Account / source).
+/// The sixth header column is the stretch column, so its text goes in
+/// `c6` and `c5` stays empty (the Slint row renders `c5` at zero width).
+pub fn account_rows(state: &ManageState, active_id: Option<i64>) -> Vec<ManageRow> {
     state
         .accounts
         .iter()
         .map(|row| {
             let r = accounts::account_row(row, active_id);
-            let active = if r.active { " [active]" } else { "" };
-            format!(
-                "#{}{}  {}  {}  {}  {}",
-                r.id, active, r.name, r.site, r.method, r.detail
-            )
+            ManageRow {
+                c0: format!("#{}", r.id).into(),
+                c1: if r.active { "Yes" } else { "" }.into(),
+                c2: r.name.into(),
+                c3: r.site.into(),
+                c4: r.method.into(),
+                c5: "".into(),
+                c6: r.detail.into(),
+            }
         })
         .collect()
 }
@@ -707,7 +717,9 @@ pub fn refresh_schedules(state: &mut ManageState, store: &FeatureStore) {
     }
 }
 
-pub fn schedule_rows(state: &ManageState) -> Vec<String> {
+/// Rows of the Schedules table, one field per header column
+/// (ID, Enabled, Name, Frequency, Next run, Account, Commands).
+pub fn schedule_rows(state: &ManageState) -> Vec<ManageRow> {
     state
         .schedules
         .iter()
@@ -721,14 +733,34 @@ pub fn schedule_rows(state: &ManageState) -> Vec<String> {
                 .and_then(Value::as_f64)
                 .unwrap_or(0.0);
             let next_text = gdl_manage::format_schedule_timestamp(&Value::from(next));
-            format!(
-                "#{}  {}  {}  {}  next: {}",
-                id,
-                if enabled { "on" } else { "off" },
-                name,
-                mode,
-                next_text
-            )
+            let account = row
+                .get("account_profile_id")
+                .and_then(Value::as_i64)
+                .map(|id| {
+                    state
+                        .accounts
+                        .iter()
+                        .find(|account| account.get("id").and_then(Value::as_i64) == Some(id))
+                        .and_then(|account| account.get("name"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("Missing profile")
+                        .to_owned()
+                })
+                .unwrap_or_default();
+            let commands = row
+                .get("command_text")
+                .and_then(Value::as_str)
+                .map(|text| text.lines().count())
+                .unwrap_or(0);
+            ManageRow {
+                c0: format!("#{id}").into(),
+                c1: (if enabled { "on" } else { "off" }).into(),
+                c2: name.into(),
+                c3: mode.into(),
+                c4: next_text.into(),
+                c5: account.into(),
+                c6: commands.to_string().into(),
+            }
         })
         .collect()
 }
@@ -980,16 +1012,32 @@ pub fn refresh_library(state: &mut ManageState, store: &FeatureStore) {
     }
 }
 
-pub fn library_rows(state: &ManageState) -> Vec<String> {
+/// Rows of the Library table, one field per header column
+/// (ID, Title, Service, Tag, Last status, New files, URL).
+pub fn library_rows(state: &ManageState) -> Vec<ManageRow> {
     state
         .library
         .iter()
         .map(|row| {
             let id = row.get("id").and_then(Value::as_i64).unwrap_or_default();
             let url = row.get("url").and_then(Value::as_str).unwrap_or("");
+            let title = row.get("title").and_then(Value::as_str).unwrap_or("");
+            let service = row.get("service").and_then(Value::as_str).unwrap_or("");
             let tag = row.get("tag").and_then(Value::as_str).unwrap_or("");
             let status = row.get("last_status").and_then(Value::as_str).unwrap_or("");
-            format!("#{id}  [{status}]  {tag}  {url}")
+            let new_files = row
+                .get("last_downloaded")
+                .and_then(Value::as_i64)
+                .unwrap_or(0);
+            ManageRow {
+                c0: format!("#{id}").into(),
+                c1: title.into(),
+                c2: service.into(),
+                c3: tag.into(),
+                c4: status.into(),
+                c5: new_files.to_string().into(),
+                c6: url.into(),
+            }
         })
         .collect()
 }
@@ -1282,7 +1330,43 @@ mod tests {
         assert_eq!(state.schedule_mode, "weekly");
         assert_eq!(state.schedule_weekly_time, "10:30");
         assert_eq!(state.schedule_weekly, "0,2");
-        assert!(schedule_rows(&state)[0].contains("weekly"));
+        let rows = schedule_rows(&state);
+        assert_eq!(rows[0].c0.as_str(), "#4");
+        assert_eq!(rows[0].c1.as_str(), "on");
+        assert_eq!(rows[0].c2.as_str(), "weekly");
+        assert_eq!(rows[0].c3.as_str(), "weekly");
+        assert!(
+            [
+                rows[0].c0.as_str(),
+                rows[0].c1.as_str(),
+                rows[0].c3.as_str()
+            ]
+            .iter()
+            .any(|field| !field.is_empty())
+        );
+    }
+
+    #[test]
+    fn library_rows_split_values_into_header_columns() {
+        let mut state = ManageState::default();
+        state.library.push(serde_json::json!({
+            "id": 7,
+            "title": "Artwork",
+            "url": "https://example.com/a",
+            "service": "pixiv",
+            "tag": "fav",
+            "last_status": "done",
+            "last_downloaded": 3
+        }));
+        let rows = library_rows(&state);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].c0.as_str(), "#7");
+        assert_eq!(rows[0].c1.as_str(), "Artwork");
+        assert_eq!(rows[0].c2.as_str(), "pixiv");
+        assert_eq!(rows[0].c3.as_str(), "fav");
+        assert_eq!(rows[0].c4.as_str(), "done");
+        assert_eq!(rows[0].c5.as_str(), "3");
+        assert_eq!(rows[0].c6.as_str(), "https://example.com/a");
     }
 
     #[test]

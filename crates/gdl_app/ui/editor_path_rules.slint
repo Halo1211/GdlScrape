@@ -56,6 +56,8 @@ export global PathRulesProps {
 }
 
 export component PathRulesEditor inherits VerticalLayout {
+    // Rows keep their preferred height; leftover tab space stays at the end.
+    alignment: start;
     spacing: 6px;
     padding-top: 8px;
     padding-bottom: 8px;
@@ -93,12 +95,14 @@ export component PathRulesEditor inherits VerticalLayout {
                     }
                     Text {
                         x: 6px;
+                        y: 0px;
                         width: parent.width - 12px;
+                        height: parent.height;
                         text: row;
                         color: Theme.label-fg;
                         overflow: elide;
                         vertical-alignment: center;
-                        font-size: Theme.font-size-eyebrow;
+                        font-size: Theme.font-size-base;
                     }
                 }
             }
@@ -134,6 +138,7 @@ export component PathRulesEditor inherits VerticalLayout {
     }
 
     ComboBox {
+        height: Theme.control-height;
         model: PathRulesProps.condition-model;
         current-index <=> PathRulesProps.condition-index;
         selected(_) => { PathRulesProps.condition-selected(self.current-index); }
@@ -142,12 +147,14 @@ export component PathRulesEditor inherits VerticalLayout {
     if PathRulesProps.argument-visible : HorizontalLayout {
         spacing: 4px;
         LineEdit {
+            height: Theme.control-height;
             horizontal-stretch: 1;
             text <=> PathRulesProps.argument-text;
             placeholder-text: PathRulesProps.argument-placeholder;
             edited(_) => { PathRulesProps.argument-edited(PathRulesProps.argument-text); }
         }
         if PathRulesProps.argument-choices.length > 0 : ComboBox {
+            height: Theme.control-height;
             width: 180px;
             model: PathRulesProps.argument-choices;
             selected(value) => { PathRulesProps.argument-edited(value); }
@@ -176,6 +183,7 @@ export component PathRulesEditor inherits VerticalLayout {
         }
     }
     if !PathRulesProps.destination-multiline : LineEdit {
+        height: Theme.control-height;
         text <=> PathRulesProps.destination-text;
         placeholder-text: PathRulesProps.destination-placeholder;
         edited(_) => { PathRulesProps.destination-edited(PathRulesProps.destination-text); }
@@ -184,7 +192,7 @@ export component PathRulesEditor inherits VerticalLayout {
     Text {
         text: PathRulesProps.preview-text;
         wrap: word-wrap;
-        color: PathRulesProps.preview-error ? #e99874 : Theme.subtle-fg;
+        color: PathRulesProps.preview-error ? Theme.bad : Theme.subtle-fg;
     }
 
     HorizontalLayout {

@@ -1595,7 +1595,7 @@ dependencies = [
 
 [[package]]
 name = "gdl_app"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "arboard",
  "chrono",
@@ -1620,7 +1620,7 @@ dependencies = [
 
 [[package]]
 name = "gdl_composer"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "gdl_config",
  "gdl_core",
@@ -1631,7 +1631,7 @@ dependencies = [
 
 [[package]]
 name = "gdl_config"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "gdl_core",
  "serde",
@@ -1640,7 +1640,7 @@ dependencies = [
 
 [[package]]
 name = "gdl_core"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "chrono",
  "csv",
@@ -1651,11 +1651,11 @@ dependencies = [
 
 [[package]]
 name = "gdl_links"
-version = "1.0.6"
+version = "1.0.7"
 
 [[package]]
 name = "gdl_logic"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "chrono",
  "gdl_core",
@@ -1664,7 +1664,7 @@ dependencies = [
 
 [[package]]
 name = "gdl_manage"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "chrono",
  "gdl_core",
@@ -1675,7 +1675,7 @@ dependencies = [
 
 [[package]]
 name = "gdl_queue"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "calamine",
  "csv",
@@ -1688,7 +1688,7 @@ dependencies = [
 
 [[package]]
 name = "gdl_reports"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "chrono",
  "csv",
@@ -1703,7 +1703,7 @@ dependencies = [
 
 [[package]]
 name = "gdl_store"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "base64 0.22.1",
  "gdl_core",
@@ -1715,7 +1715,7 @@ dependencies = [
 
 [[package]]
 name = "gdl_tools"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "gdl_core",
  "serde_json",
@@ -1723,7 +1723,7 @@ dependencies = [
 
 [[package]]
 name = "gdl_worker"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "gdl_core",
  "gdl_queue",

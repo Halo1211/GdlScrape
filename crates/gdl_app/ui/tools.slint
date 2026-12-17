@@ -194,7 +194,9 @@ component CompactMessage inherits Rectangle {
         x: 46px;
         y: 10px;
         width: parent.width - 58px;
-        height: 30px;
+        // Use every pixel above the OK row instead of a fixed 30px that
+        // clipped a third wrapped line.
+        height: parent.height - 56px;
         text: root.body;
         color: #aeb8c8;
         font-size: 12px;

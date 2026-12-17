@@ -14,6 +14,18 @@ export component TransfersPage inherits VerticalBox {
     callback queue-context(string);
     in-out property <length> ctx-x: 0px;
     in-out property <length> ctx-y: 0px;
+    // Fixed Qt column widths (38/100/125/250/95/92/105).  When the window
+    // is narrow the Destination column shrinks first so Status/Stats never
+    // fall off the right edge.  The 40px floor is only a guard for widths
+    // below the minimum window: at the 1000px minimum (root 610-618px)
+    // dest is 45-53px, so the columns total 600-608px and exactly fill
+    // the table instead of overflowing it by 37-45px as the old 90px
+    // floor did (645px of columns in a 600-608px table).
+    property <length> dest-width: max(40px, min(250px, root.width - 10px - 38px - 100px - 125px - 95px - 92px - 105px));
+    // Single source of column widths, shared by the header slots and
+    // the row cells so a label always starts above its cell text.
+    property <[length]> table-columns: [38px, 100px, 125px, root.dest-width, 95px, 92px, 105px];
+    property <length> columns-width: root.table-columns[0] + root.table-columns[1] + root.table-columns[2] + root.table-columns[3] + root.table-columns[4] + root.table-columns[5] + root.table-columns[6];
     min-height: 0px;
     padding-left: 4px;
     padding-right: 4px;
@@ -28,9 +40,9 @@ export component TransfersPage inherits VerticalBox {
         Eyebrow { text: "TRANSFERS"; height: 34px; vertical-alignment: center; }
         Rectangle { horizontal-stretch: 1; }
         GdlLineEdit {
-            width: 123px;
+            width: 260px;
             height: 34px;
-            placeholder-text: root.indonesian ? "Cari URL, layanan, ID, tujuan, tag..." : "Search URL, service, ID, destination, tag...";
+            placeholder-text: root.indonesian ? "Filter antrean" : "Filter transfers";
             text <=> root.search-text;
             edited(new-text) => { root.search-edited(new-text); }
         }
@@ -47,7 +59,8 @@ export component TransfersPage inherits VerticalBox {
     // queue the table background still fills the remaining card height.
     // Column widths are the fixed PySide6 widths (38/100/125/250/95/92/105,
     // last column "Stats" per UiShellMixin.apply_language_to_ui)
-    // with centred header labels; spare width stays blank at the right.
+    // with left-aligned header labels on the same 6px cell inset;
+    // spare width stays blank at the right.
     Rectangle {
         vertical-stretch: 1;
         min-height: 0px;
@@ -66,30 +79,30 @@ export component TransfersPage inherits VerticalBox {
                 // of the header row keeps the table background (screen 01).
                 Rectangle {
                     x: 0px;
-                    width: 805px;
+                    width: root.columns-width;
                     height: 44px;
                     background: Theme.table-header-bg;
                 }
                 HorizontalLayout {
                     spacing: 0px;
                     height: 44px;
-                    Text { text: "#"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 38px; horizontal-alignment: center; vertical-alignment: center; }
-                    Text { text: root.indonesian ? "Layanan" : "Service"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 100px; horizontal-alignment: center; vertical-alignment: center; }
-                    Text { text: "ID"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 125px; horizontal-alignment: center; vertical-alignment: center; }
-                    Text { text: root.indonesian ? "Tujuan" : "Destination"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 250px; horizontal-alignment: center; vertical-alignment: center; }
-                    Text { text: "Tag"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 95px; horizontal-alignment: center; vertical-alignment: center; }
-                    Text { text: "Status"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 92px; horizontal-alignment: center; vertical-alignment: center; }
-                    Text { text: root.indonesian ? "Statistik" : "Stats"; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; width: 105px; horizontal-alignment: center; vertical-alignment: center; }
+                    // Header labels share the row cells' 6px left
+                    // inset inside the same table-columns slots, so
+                    // each label starts exactly above its cell text.
+                    for label[idx] in ["#", root.indonesian ? "Layanan" : "Service", "ID", root.indonesian ? "Tujuan" : "Destination", "Tag", "Status", root.indonesian ? "Statistik" : "Stats"] : Rectangle {
+                        width: root.table-columns[idx];
+                        Text { text: label; color: Theme.table-header-fg; font-size: 10px; font-weight: 800; x: 6px; width: parent.width - 6px; height: parent.height; horizontal-alignment: left; vertical-alignment: center; }
+                    }
                 }
                 Rectangle {
                     x: 0px;
                     y: parent.height - 1px;
-                    width: 805px;
+                    width: root.columns-width;
                     height: 1px;
                     background: Theme.table-header-border;
                 }
             }
-            ScrollView {
+            queue-scroll := ScrollView {
                 vertical-stretch: 1;
                 min-height: 0px;
                 VerticalLayout {
@@ -107,22 +120,28 @@ export component TransfersPage inherits VerticalBox {
                                     root.row-selected(idx, event.modifiers.control, event.modifiers.shift, event.button == PointerEventButton.right);
                                     if (event.button == PointerEventButton.right) {
                                         root.ctx-x = Math.min(row-ta.pressed-x, Math.max(0px, parent.width - 144px));
-                                        root.ctx-y = Math.min(44px + idx * Theme.table-row-height + row-ta.pressed-y, Math.max(0px, root.height - 347px));
+                                        // The row list scrolls: add the viewport
+                                        // offset (content-y is negative) so the
+                                        // menu opens next to the clicked row.
+                                        root.ctx-y = Math.min(44px + idx * Theme.table-row-height + row-ta.pressed-y + queue-scroll.content-y, Math.max(0px, root.height - 347px));
                                         ctx-menu-popup.show();
                                     }
                                 }
                             }
                         }
                         HorizontalLayout {
-                            padding-left: 6px;
+                            // Each cell text carries a 6px left inset inside
+                            // its own column slot (Qt QSS item padding), so
+                            // the column boundaries stay aligned with the
+                            // left-aligned header labels above.  Slot widths
+                            // come from the same table-columns list as the
+                            // header; service/status keep their colours and
+                            // status keeps its bold weight.
                             spacing: 0px;
-                            Text { text: row.num; color: Theme.table-fg; width: 38px; vertical-alignment: center; }
-                            Text { text: row.service; color: row.service-color; width: 100px; vertical-alignment: center; }
-                            Text { text: row.ident; color: Theme.table-fg; width: 125px; vertical-alignment: center; }
-                            Text { text: row.dest; color: Theme.table-fg; width: 250px; vertical-alignment: center; }
-                            Text { text: row.tag; color: Theme.table-fg; width: 95px; vertical-alignment: center; }
-                            Text { text: row.status; color: row.status-color; width: 92px; font-weight: 700; vertical-alignment: center; }
-                            Text { text: row.stats; color: Theme.table-fg; width: 105px; vertical-alignment: center; }
+                            for cell[col] in [row.num, row.service, row.ident, row.dest, row.tag, row.status, row.stats] : Rectangle {
+                                width: root.table-columns[col];
+                                Text { text: cell; color: col == 1 ? row.service-color : col == 5 ? row.status-color : Theme.table-fg; x: 6px; width: parent.width - 6px; height: parent.height; font-weight: col == 5 ? 700 : 400; vertical-alignment: center; overflow: elide; }
+                            }
                         }
                         Rectangle {
                             y: parent.height - 1px;

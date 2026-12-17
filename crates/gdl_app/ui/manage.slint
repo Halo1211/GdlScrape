@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { GdlButton, SectionLabel, SubtleText, FieldLabel, CheckControl, SizedMenuItem, GdlLineEdit, GdlComboBox, GdlTextArea } from "widgets.slint";
+import { GdlButton, SectionLabel, SubtleText, FieldLabel, CheckControl, SizedMenuItem, GdlLineEdit, GdlComboBox, GdlTextArea, CloseBadge } from "widgets.slint";
 import { ScrollView, VerticalBox, HorizontalBox } from "std-widgets.slint";
 
 // QGroupBox look: card with the title knocking out the top border
@@ -39,9 +39,24 @@ component GroupBox inherits Rectangle {
     }
 }
 
+// One row of a Manage table (A3-01): each field is one column so text
+// never crosses a column boundary.  Empty slots are rendered as a zero
+// width cell (Accounts uses five fixed columns plus the empty c5 slot
+// before the stretch column c6).
+export struct ManageRow {
+    c0: string,
+    c1: string,
+    c2: string,
+    c3: string,
+    c4: string,
+    c5: string,
+    c6: string,
+}
+
 // Table header row spanning the full table width (the shared
-// TableHeader widget sizes to its columns instead): centred 10px labels
-// on the header background with the bottom rule.
+// TableHeader widget sizes to its columns instead): 10px labels
+// left-aligned with the same 6px inset as the row cell text in their
+// column slot, on the header background with the bottom rule.
 component ManageTableHeader inherits Rectangle {
     in property <[string]> labels: [];
     in property <length> w0: 100px;
@@ -49,8 +64,16 @@ component ManageTableHeader inherits Rectangle {
     in property <length> w2: 100px;
     in property <length> w3: 100px;
     in property <length> w4: 100px;
-    in property <length> w5: 100px;
-    in property <length> fixed-width: 0px;
+    // Total width of every fixed column; the last column stretches
+    // over what remains of the table width.  Call sites keep this
+    // equal to the sum of their fixed column widths (w0..w4 plus,
+    // for seven-column tables, the derived sixth column below).
+    in property <length> fixed-columns-width: 0px;
+    // Width of the sixth column when a seventh stretch column
+    // follows it, derived from the fixed total.  (A3-09: the old
+    // w5 property could never apply to the six-column Accounts
+    // header, whose sixth column is the stretch column.)
+    property <length> last-fixed-column-width: root.fixed-columns-width - (root.w0 + root.w1 + root.w2 + root.w3 + root.w4);
     // Qt header sections are 46px tall in every manage table
     // (screen 10: y82..127, screen 12: y139..184, screen 9:
     // y127..172 — top border to bottom-rule row inclusive); at
@@ -62,26 +85,75 @@ component ManageTableHeader inherits Rectangle {
         x: 0px;
         spacing: 0px;
         padding: 0px;
-        for label[idx] in root.labels : Text {
-            text: label;
-            color: Theme.table-header-fg;
-            font-size: 10px;
-            font-weight: 800;
-            horizontal-alignment: center;
-            // Qt centres the labels in the 45px section (glyphs
-            // ~20px below the section top on screens 9/10/12).
-            y: 2px;
-            vertical-alignment: center;
-            height: 46px;
-            // Last column takes the remaining table width (stretch
-            // section); an explicit width would defeat layout stretch.
-            width: idx == root.labels.length - 1 ? root.width - root.fixed-width : idx == 0 ? root.w0 : idx == 1 ? root.w1 : idx == 2 ? root.w2 : idx == 3 ? root.w3 : idx == 4 ? root.w4 : idx == 5 ? root.w5 : 100px;
+        for label[idx] in root.labels : Rectangle {
+            // Each label sits in the same column slot as its row cells:
+            // w0..w4, the derived sixth column, and the last column
+            // taking the remaining table width (stretch section); an
+            // explicit width would defeat layout stretch.
+            width: idx == root.labels.length - 1 ? root.width - root.fixed-columns-width : idx == 0 ? root.w0 : idx == 1 ? root.w1 : idx == 2 ? root.w2 : idx == 3 ? root.w3 : idx == 4 ? root.w4 : idx == 5 ? root.last-fixed-column-width : 100px;
+            background: #00000000;
+            Text {
+                text: label;
+                color: Theme.table-header-fg;
+                font-size: 10px;
+                font-weight: 800;
+                x: 6px;
+                width: parent.width - 6px;
+                horizontal-alignment: left;
+                // Qt puts the label glyphs ~20px below the section top
+                // of the 45px section (screens 9/10/12); keep the 2px
+                // offset so the centred glyph line does not move.
+                y: 2px;
+                vertical-alignment: center;
+                height: 46px;
+            }
         }
     }
     Rectangle {
         y: parent.height - 1px;
         height: 1px;
         background: Theme.table-header-border;
+    }
+}
+
+// One data row of a Manage table.  Cells sit on the same column grid as
+// ManageTableHeader: `widths` holds the six fixed column widths (the last
+// one is 0px for Accounts, whose sixth header column is the stretch
+// column) and the seventh cell takes the remaining table width.  The 6px
+// inset matches the Qt cell padding.
+component ManageRowLine inherits Rectangle {
+    in property <ManageRow> data: { c0: "", c1: "", c2: "", c3: "", c4: "", c5: "", c6: "" };
+    in property <[length]> widths: [];
+    // Sum of the fixed column widths; the last cell spans the rest.
+    in property <length> fixed-width: 0px;
+    in property <bool> selected: false;
+    in property <bool> alt: false;
+    callback clicked();
+
+    height: 32px;
+    background: root.selected ? Theme.menu-selected-bg : (root.alt ? Theme.table-alt-bg : Theme.table-bg);
+    HorizontalLayout {
+        // Explicit x: the cell widths below depend on root.width; without
+        // it the layout would also size its parent and form a binding loop.
+        x: 0px;
+        spacing: 0px;
+        padding: 0px;
+        for cell[idx] in [root.data.c0, root.data.c1, root.data.c2, root.data.c3, root.data.c4, root.data.c5, root.data.c6] : Rectangle {
+            width: idx < root.widths.length ? root.widths[idx] : (idx == 6 ? Math.max(0px, root.width - root.fixed-width) : 0px);
+            background: #00000000;
+            Text {
+                x: 6px;
+                width: Math.max(0px, parent.width - 12px);
+                text: cell;
+                color: Theme.table-fg;
+                overflow: elide;
+                vertical-alignment: center;
+                font-size: Theme.font-size-base;
+            }
+        }
+    }
+    TouchArea {
+        clicked => { root.clicked(); }
     }
 }
 
@@ -230,7 +302,7 @@ component TimeEdit inherits Rectangle {
 export component ManageDialog inherits Rectangle {
     in property <bool> indonesian: false;
     in-out property <int> active-tab: 0;
-    in-out property <[string]> account-rows: [];
+    in-out property <[ManageRow]> account-rows: [];
     in-out property <int> selected-account: -1;
     in-out property <string> account-name: "";
     in-out property <string> account-site: "pixiv";
@@ -250,7 +322,7 @@ export component ManageDialog inherits Rectangle {
     in-out property <string> app-status-text: "";
     in-out property <string> app-locations-text: "";
 
-    in-out property <[string]> schedule-rows: [];
+    in-out property <[ManageRow]> schedule-rows: [];
     in-out property <int> selected-schedule: -1;
     in-out property <string> schedule-name: "Daily archive check";
     in-out property <string> schedule-command: "";
@@ -264,7 +336,7 @@ export component ManageDialog inherits Rectangle {
     in-out property <[string]> schedule-account-model: ["No account profile"];
     in-out property <string> schedule-status: "";
 
-    in-out property <[string]> library-rows: [];
+    in-out property <[ManageRow]> library-rows: [];
     in-out property <int> selected-library: -1;
     in-out property <string> library-search: "";
     in-out property <string> library-status: "";
@@ -278,6 +350,22 @@ export component ManageDialog inherits Rectangle {
 
     property <bool> show-password: false;
     property <bool> show-api-secret: false;
+    // A3-02: one label column for every Schedules form row (the
+    // widest label, "Account profile"), so each row's first field
+    // starts at the same x instead of 88/104/96px-based offsets.
+    property <length> schedule-form-label-w: 104px;
+    // A3-01: one width list per table, shared by ManageTableHeader and
+    // ManageRowLine so a row cell always starts at its header column.
+    // Seven-column tables list all six fixed columns (the seventh
+    // stretches); Accounts lists its five fixed columns plus a 0px sixth
+    // slot because its sixth header column stretches (the row's c5 slot
+    // is empty, c6 carries the Account / source text).
+    property <[length]> library-columns: [44px, 55px, 67px, 51px, 82px, 77px];
+    property <length> library-fixed-width: root.library-columns[0] + root.library-columns[1] + root.library-columns[2] + root.library-columns[3] + root.library-columns[4] + root.library-columns[5];
+    property <[length]> schedule-columns: [44px, 70px, 61px, 81px, 76px, 73px];
+    property <length> schedule-fixed-width: root.schedule-columns[0] + root.schedule-columns[1] + root.schedule-columns[2] + root.schedule-columns[3] + root.schedule-columns[4] + root.schedule-columns[5];
+    property <[length]> account-columns: [44px, 63px, 65px, 52px, 99px, 0px];
+    property <length> account-fixed-width: root.account-columns[0] + root.account-columns[1] + root.account-columns[2] + root.account-columns[3] + root.account-columns[4] + root.account-columns[5];
 
     callback ui-action(string);
     callback closed();
@@ -332,6 +420,8 @@ export component ManageDialog inherits Rectangle {
                         HorizontalBox {
                             padding-left: 10px;
                             padding-right: 10px;
+                            padding-top: 0px;
+                            padding-bottom: 0px;
                             spacing: 0px;
                             Text {
                                 text: tab;
@@ -592,18 +682,21 @@ export component ManageDialog inherits Rectangle {
                                     spacing: 0px;
                                     ManageTableHeader {
                                         labels: ["ID", "Title", "Service", "Tag", "Last status", "New files", "URL"];
-                                        w0: 44px; w1: 55px; w2: 67px; w3: 51px; w4: 82px; w5: 77px; fixed-width: 376px;
+                                        w0: root.library-columns[0]; w1: root.library-columns[1]; w2: root.library-columns[2]; w3: root.library-columns[3]; w4: root.library-columns[4];
+                                        fixed-columns-width: root.library-fixed-width;
                                     }
                                     ScrollView {
                                         vertical-stretch: 1;
                                         min-height: 0px;
                                         VerticalLayout {
                                             spacing: 0px;
-                                            for row[idx] in root.library-rows : Rectangle {
-                                                height: 32px;
-                                                background: idx == root.selected-library ? Theme.menu-selected-bg : (Math.mod(idx, 2) == 0 ? Theme.table-bg : Theme.table-alt-bg);
-                                                TouchArea { clicked => { root.library-select(idx); } }
-                                                Text { text: row; color: Theme.table-fg; overflow: elide; vertical-alignment: center; x: 6px; width: parent.width - 12px; font-size: Theme.font-size-base; }
+                                            for entry[idx] in root.library-rows : ManageRowLine {
+                                                data: entry;
+                                                widths: root.library-columns;
+                                                fixed-width: root.library-fixed-width;
+                                                selected: idx == root.selected-library;
+                                                alt: Math.mod(idx, 2) == 1;
+                                                clicked => { root.library-select(idx); }
                                             }
                                         }
                                     }
@@ -614,85 +707,107 @@ export component ManageDialog inherits Rectangle {
 
                         if root.active-tab == 2 : VerticalLayout {
                             spacing: 6px;
-                            // Qt scheduler page: the table sits 12px
-                            // below the pane top padding (frame +
-                            // layout margin in the page widget).
-                            // With the 46px header this lands the
-                            // header rule and form rows on their Qt
-                            // baselines (the top border itself is a
-                            // full-width line either way).
-                            Rectangle { height: 12px; }
-                            Rectangle {
-                                height: 143px;
-                                background: Theme.table-bg;
-                                border-color: Theme.table-border;
-                                border-width: 1px;
-                                border-radius: Theme.radius-table;
-                                clip: true;
+                            // A3-07: the fixed content (12px spacer +
+                            // 143px table + form with the 160px Queue
+                            // snapshot editor) totals ~535px, taller
+                            // than the ~425px pane at the 640px minimum
+                            // window height, so it scrolls (like tabs
+                            // 0/4) instead of squeezing the editor and
+                            // table.  The action row stays pinned
+                            // below the scroll area.
+                            ScrollView {
+                                vertical-stretch: 1;
+                                min-height: 0px;
                                 VerticalLayout {
-                                    spacing: 0px;
-                                    ManageTableHeader {
-                                        labels: ["ID", "Enabled", "Name", "Frequency", "Next run", "Account", "Commands"];
-                                        w0: 44px; w1: 70px; w2: 61px; w3: 81px; w4: 76px; w5: 73px; fixed-width: 405px;
-                                    }
-                                    ScrollView {
-                                        vertical-stretch: 1;
-                                        min-height: 0px;
+                                    spacing: 6px;
+                                    // Qt scheduler page: the table sits 12px
+                                    // below the pane top padding (frame +
+                                    // layout margin in the page widget).
+                                    // With the 46px header this lands the
+                                    // header rule and form rows on their Qt
+                                    // baselines (the top border itself is a
+                                    // full-width line either way).
+                                    Rectangle { height: 12px; }
+                                    Rectangle {
+                                        height: 143px;
+                                        background: Theme.table-bg;
+                                        border-color: Theme.table-border;
+                                        border-width: 1px;
+                                        border-radius: Theme.radius-table;
+                                        clip: true;
                                         VerticalLayout {
                                             spacing: 0px;
-                                            for row[idx] in root.schedule-rows : Rectangle {
-                                                height: 32px;
-                                                background: idx == root.selected-schedule ? Theme.menu-selected-bg : (Math.mod(idx, 2) == 0 ? Theme.table-bg : Theme.table-alt-bg);
-                                                TouchArea { clicked => { root.schedule-select(idx); } }
-                                                Text { text: row; color: Theme.table-fg; overflow: elide; vertical-alignment: center; x: 6px; width: parent.width - 12px; font-size: Theme.font-size-base; }
+                                            ManageTableHeader {
+                                                labels: ["ID", "Enabled", "Name", "Frequency", "Next run", "Account", "Commands"];
+                                                w0: root.schedule-columns[0]; w1: root.schedule-columns[1]; w2: root.schedule-columns[2]; w3: root.schedule-columns[3]; w4: root.schedule-columns[4];
+                                                fixed-columns-width: root.schedule-fixed-width;
+                                            }
+                                            ScrollView {
+                                                vertical-stretch: 1;
+                                                min-height: 0px;
+                                                VerticalLayout {
+                                                    spacing: 0px;
+                                                    for entry[idx] in root.schedule-rows : ManageRowLine {
+                                                        data: entry;
+                                                        widths: root.schedule-columns;
+                                                        fixed-width: root.schedule-fixed-width;
+                                                        selected: idx == root.selected-schedule;
+                                                        alt: Math.mod(idx, 2) == 1;
+                                                        clicked => { root.schedule-select(idx); }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
-                                }
-                            }
-                            // Screen 10: Qt form fields start at x125
-                            // (label column 88px + 6px spacing from
-                            // x31); at 94px labels Slint's fields sat
-                            // 6px right (x131).  The stretched field
-                            // absorbs the difference so the right-hand
-                            // label/combo column stays put.
-                            VerticalBox {
-                                spacing: 9px;
-                                padding: 0px;
-                                HorizontalBox {
-                                    spacing: 8px;
-                                    padding: 0px;
-                                    FieldLabel { text: "Name"; width: 88px; vertical-alignment: center; }
-                                    GdlLineEdit { horizontal-stretch: 1; height: 34px; text <=> root.schedule-name; }
-                                    FieldLabel { text: "Frequency"; width: 72px; vertical-alignment: center; }
-                                    GdlComboBox { width: 134px; height: 34px; model: ["interval", "daily", "weekly"]; current-value <=> root.schedule-mode; }
-                                }
-                                HorizontalBox {
-                                    spacing: 8px;
-                                    padding: 0px;
-                                    FieldLabel { text: "Interval"; width: 88px; vertical-alignment: center; }
-                                    ScheduleSpin { horizontal-stretch: 1; value <=> root.schedule-interval; minimum: 1; maximum: 10080; }
-                                    FieldLabel { text: "Time"; width: 72px; vertical-alignment: center; }
-                                    TimeEdit { width: 134px; height: 34px; text <=> root.schedule-daily; edited(_) => { root.schedule-daily = self.text; root.schedule-weekly-time = self.text; } }
-                                }
-                                HorizontalBox {
-                                    spacing: 8px;
-                                    padding: 0px;
-                                    FieldLabel { text: "Weekdays"; width: 88px; vertical-alignment: center; }
-                                    GdlLineEdit { horizontal-stretch: 1; height: 34px; text <=> root.schedule-weekly; }
-                                    CheckControl { text: "Enabled"; width: 154px; checked <=> root.schedule-enabled; }
-                                }
-                                HorizontalBox {
-                                    spacing: 8px;
-                                    padding: 0px;
-                                    FieldLabel { text: "Account profile"; width: 88px; vertical-alignment: center; }
-                                    GdlComboBox { horizontal-stretch: 1; height: 34px; model: root.schedule-account-model; current-value <=> root.schedule-account; }
-                                }
-                                HorizontalBox {
-                                    spacing: 8px;
-                                    padding: 0px;
-                                    FieldLabel { text: "Queue snapshot"; width: 88px; vertical-alignment: center; }
-                                    GdlTextArea { horizontal-stretch: 1; height: 160px; text <=> root.schedule-command; placeholder-text: "One URL or gallery-dl command per line"; }
+                                    // A3-02: every row's first label uses
+                                    // the shared schedule-form-label-w
+                                    // column, so all first fields start
+                                    // at the same x (104px label + 8px
+                                    // spacing from the form edge).  The
+                                    // stretched first field absorbs the
+                                    // widening, so the fixed-width
+                                    // right-hand controls keep their
+                                    // right edges.
+                                    VerticalBox {
+                                        spacing: 9px;
+                                        padding: 0px;
+                                        HorizontalBox {
+                                            spacing: 8px;
+                                            padding: 0px;
+                                            FieldLabel { text: "Name"; width: root.schedule-form-label-w; vertical-alignment: center; }
+                                            GdlLineEdit { horizontal-stretch: 1; height: 34px; text <=> root.schedule-name; }
+                                            FieldLabel { text: "Frequency"; width: 72px; vertical-alignment: center; }
+                                            GdlComboBox { width: 134px; height: 34px; model: ["interval", "daily", "weekly"]; current-value <=> root.schedule-mode; }
+                                        }
+                                        HorizontalBox {
+                                            spacing: 8px;
+                                            padding: 0px;
+                                            FieldLabel { text: "Interval"; width: root.schedule-form-label-w; vertical-alignment: center; }
+                                            ScheduleSpin { horizontal-stretch: 1; value <=> root.schedule-interval; minimum: 1; maximum: 10080; }
+                                            FieldLabel { text: "Time"; width: 72px; vertical-alignment: center; }
+                                            TimeEdit { width: 134px; height: 34px; text <=> root.schedule-daily; edited(_) => { root.schedule-daily = self.text; root.schedule-weekly-time = self.text; } }
+                                        }
+                                        HorizontalBox {
+                                            spacing: 8px;
+                                            padding: 0px;
+                                            FieldLabel { text: "Weekdays"; width: root.schedule-form-label-w; vertical-alignment: center; }
+                                            GdlLineEdit { horizontal-stretch: 1; height: 34px; text <=> root.schedule-weekly; }
+                                            CheckControl { text: "Enabled"; width: 154px; checked <=> root.schedule-enabled; }
+                                        }
+                                        HorizontalBox {
+                                            spacing: 8px;
+                                            padding: 0px;
+                                            FieldLabel { text: "Account profile"; width: root.schedule-form-label-w; vertical-alignment: center; }
+                                            GdlComboBox { horizontal-stretch: 1; height: 34px; model: root.schedule-account-model; current-value <=> root.schedule-account; }
+                                        }
+                                        HorizontalBox {
+                                            spacing: 8px;
+                                            padding: 0px;
+                                            FieldLabel { text: "Queue snapshot"; width: root.schedule-form-label-w; vertical-alignment: center; }
+                                            GdlTextArea { horizontal-stretch: 1; height: 160px; text <=> root.schedule-command; placeholder-text: "One URL or gallery-dl command per line"; }
+                                        }
+                                    }
+                                    Rectangle { vertical-stretch: 1; }
                                 }
                             }
                             HorizontalBox {
@@ -705,7 +820,6 @@ export component ManageDialog inherits Rectangle {
                                 Rectangle { horizontal-stretch: 1; }
                             }
                             if root.schedule-status != "" : SubtleText { text: root.schedule-status; }
-                            Rectangle { vertical-stretch: 1; }
                         }
 
                         if root.active-tab == 3 : VerticalLayout {
@@ -728,7 +842,7 @@ export component ManageDialog inherits Rectangle {
                                     HorizontalBox {
                                         spacing: 12px;
                                         padding: 0px;
-                                        FieldLabel { text: "Allowed hosts"; width: 75px; vertical-alignment: center; }
+                                        FieldLabel { text: "Allowed hosts"; width: 88px; vertical-alignment: center; }
                                         GdlLineEdit { horizontal-stretch: 1; height: 34px; text <=> root.inbox-allowed-hosts; placeholder-text: "Optional: pixiv.net, x.com, instagram.com"; }
                                     }
                                     CheckControl { text: "Keep application running in the system tray when the window is closed"; checked <=> root.close-to-tray; }
@@ -780,18 +894,21 @@ export component ManageDialog inherits Rectangle {
                                         spacing: 0px;
                                         ManageTableHeader {
                                             labels: ["ID", "Active", "Profile", "Site", "Login method", "Account / source"];
-                                            w0: 44px; w1: 63px; w2: 65px; w3: 52px; w4: 99px; w5: 114px; fixed-width: 323px;
+                                            w0: root.account-columns[0]; w1: root.account-columns[1]; w2: root.account-columns[2]; w3: root.account-columns[3]; w4: root.account-columns[4];
+                                            fixed-columns-width: root.account-fixed-width;
                                         }
                                         ScrollView {
                                             vertical-stretch: 1;
                                             min-height: 0px;
                                             VerticalLayout {
                                                 spacing: 0px;
-                                                for row[idx] in root.account-rows : Rectangle {
-                                                    height: 32px;
-                                                    background: idx == root.selected-account ? Theme.menu-selected-bg : (Math.mod(idx, 2) == 0 ? Theme.table-bg : Theme.table-alt-bg);
-                                                    TouchArea { clicked => { root.account-select(idx); } }
-                                                    Text { text: row; color: Theme.table-fg; overflow: elide; vertical-alignment: center; x: 6px; width: parent.width - 12px; font-size: Theme.font-size-base; }
+                                                for entry[idx] in root.account-rows : ManageRowLine {
+                                                    data: entry;
+                                                    widths: root.account-columns;
+                                                    fixed-width: root.account-fixed-width;
+                                                    selected: idx == root.selected-account;
+                                                    alt: Math.mod(idx, 2) == 1;
+                                                    clicked => { root.account-select(idx); }
                                                 }
                                             }
                                         }
@@ -804,9 +921,9 @@ export component ManageDialog inherits Rectangle {
                                     padding-top: 4px;
                                     spacing: 9px;
                                     Row {
-                                        FieldLabel { text: "Profile name"; width: 75px; vertical-alignment: center; }
+                                        FieldLabel { text: "Profile name"; width: 80px; vertical-alignment: center; }
                                         GdlLineEdit { horizontal-stretch: 1; height: 34px; text <=> root.account-name; placeholder-text: "Optional — generated from site and login method"; }
-                                        FieldLabel { text: "Site / extractor"; width: 88px; vertical-alignment: center; }
+                                        FieldLabel { text: "Site / extractor"; width: 106px; vertical-alignment: center; }
                                         GdlComboBox { horizontal-stretch: 1; height: 34px; model: root.account-site-model; current-value <=> root.account-site; }
                                     }
                                     Row {
@@ -836,7 +953,7 @@ export component ManageDialog inherits Rectangle {
                                     padding-bottom: 49px;
                                     spacing: 9px;
                                     Row {
-                                        FieldLabel { text: "Browser where you are logged in"; width: 185px; vertical-alignment: center; }
+                                        FieldLabel { text: "Browser where you are logged in"; width: 205px; vertical-alignment: center; }
                                         GdlComboBox { height: 34px; model: ["chrome", "edge", "firefox", "brave", "chromium", "opera", "vivaldi", "safari"]; current-value <=> root.account-browser; }
                                     }
                                     Row {
@@ -993,8 +1110,8 @@ export component ManageDialog inherits Rectangle {
                                             cache-popup := PopupWindow {
                                                 x: 0px;
                                                 y: parent.height;
-                                                width: 285px;
-                                                height: 166px;
+                                                width: 250px;
+                                                height: 134px;
                                                 close-policy: PopupClosePolicy.close-on-click-outside;
                                                 Rectangle {
                                                     width: parent.width;
@@ -1006,10 +1123,10 @@ export component ManageDialog inherits Rectangle {
                                                     VerticalBox {
                                                         padding: 6px;
                                                         spacing: 0px;
-                                                        SizedMenuItem { text: "Check cache status"; item-height: 38px; font-size: 18px; clicked => { cache-popup.close(); root.ui-action("manage-cache-status"); } }
-                                                        SizedMenuItem { text: "Clear expired cache entries"; item-height: 38px; font-size: 18px; clicked => { cache-popup.close(); root.ui-action("manage-cache-clear-expired"); } }
-                                                        SizedMenuItem { text: "Clear all of this profile's cache"; item-height: 38px; font-size: 18px; clicked => { cache-popup.close(); root.ui-action("manage-cache-clear-all"); } }
-                                                        SizedMenuItem { text: "Vacuum / optimize cache"; item-height: 38px; font-size: 18px; clicked => { cache-popup.close(); root.ui-action("manage-cache-vacuum"); } }
+                                                        SizedMenuItem { text: "Check cache status"; item-height: 30px; clicked => { cache-popup.close(); root.ui-action("manage-cache-status"); } }
+                                                        SizedMenuItem { text: "Clear expired cache entries"; item-height: 30px; clicked => { cache-popup.close(); root.ui-action("manage-cache-clear-expired"); } }
+                                                        SizedMenuItem { text: "Clear all of this profile's cache"; item-height: 30px; clicked => { cache-popup.close(); root.ui-action("manage-cache-clear-all"); } }
+                                                        SizedMenuItem { text: "Vacuum / optimize cache"; item-height: 30px; clicked => { cache-popup.close(); root.ui-action("manage-cache-vacuum"); } }
                                                     }
                                                 }
                                             }
@@ -1034,6 +1151,7 @@ export component ManageDialog inherits Rectangle {
                 GdlButton { text: root.indonesian ? "Tutup" : "Close"; height: 36px; clicked => { root.closed(); } }
             }
         }
+        CloseBadge { x: parent.width - 34px; y: 6px; clicked => { root.closed(); } }
     }
     // Screen-parity overlay for the Cache Tools menu (screen 13): the
     // reference is a menu-only grab, so --screen mode centres the menu in

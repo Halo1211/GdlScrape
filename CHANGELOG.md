@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.0.7 - 2026-12-17
+
+GUI layout audit across every Slint screen, with the shared widgets and theme
+tokens fixed first so one correction repairs every page that uses them.
+
+### Changed
+
+- Manage tables (Accounts, Schedules, Library) render one field per header
+  column instead of a single concatenated string, so columns line up with
+  their headers.
+- Input controls share one 34px height token derived from the Python QSS box,
+  replacing per-screen heights and workarounds.
+- Dark-theme tab labels use a dimmer colour for better contrast against the
+  selected tab.
+
+### Fixed
+
+- Overlapping, clipped, and cramped controls on the Dashboard, Composer, Site
+  Studio, Manage, dialogs, tools, history, transfers, workers, and reports
+  screens, including the 1000x640 minimum window, long text, empty data,
+  light/dark themes, and English/Indonesian labels.
+- Table rows and headers no longer drift out of alignment when scrolled or
+  when rows have different content lengths.
+- Site Studio option details and the Review tab now fit their panes, and the
+  tab content is rebuilt correctly when switching tabs.
+- Long labels and table cells now elide or reserve their wrapped height
+  instead of being hard-clipped.
+
+### Added
+
+- Screenshot harness support for logical sizes through
+  `GDL_SCREENSHOT_SIZE=WxH` and interactive Site Studio screens 67-75, used to
+  verify the dialog layout.
+
 ## 1.0.6 - 2026-12-15
 
 The Rust/Slint workspace is now the primary application; the Python/PySide6

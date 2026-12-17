@@ -6079,7 +6079,7 @@ fn open_studio(window: &AppWindow, app: &mut App) {
 /// Open the studio (Python `open_site_config_studio`): generated form,
 /// editor tabs, reference, archive, advanced, and review all sync
 /// against the shared draft.
-fn open_studio_for(window: &AppWindow, app: &mut App, preferred_site: Option<&str>) {
+pub(crate) fn open_studio_for(window: &AppWindow, app: &mut App, preferred_site: Option<&str>) {
     let props = global(window);
     let catalog = site_catalog();
     let preferred = preferred_site

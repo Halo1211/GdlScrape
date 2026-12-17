@@ -7,6 +7,22 @@ export component Eyebrow inherits Text {
     font-weight: 800;
 }
 
+// Small × close affordance for the corner of dialog cards.  Placed as the
+// last child of a card so it paints on top; the caller positions it
+// (x: parent.width - 34px; y: 6px) because a component cannot read its
+// parent's size from the inside.  Hover shows a soft background.
+export component CloseBadge inherits Rectangle {
+    callback clicked();
+    width: 24px;
+    height: 24px;
+    border-radius: 4px;
+    background: badge-ta.has-hover ? Theme.hover-bg : #00000000;
+    Text { text: "×"; color: Theme.subtle-fg; font-size: 16px; width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center; }
+    badge-ta := TouchArea { clicked => { root.clicked(); } }
+    accessible-role: button;
+    accessible-label: "Close";
+}
+
 export component SectionLabel inherits Text {
     color: Theme.section-fg;
     font-size: Theme.font-size-section;
@@ -225,26 +241,33 @@ export component GdlButton inherits Rectangle {
     in property <bool> trailing-at-right: false;
     // Menu-style buttons: content packed at the start instead of centered.
     in property <bool> left-aligned: false;
+    // Compact height (audit A4-07): the Python Run page uses
+    // setFixedHeight(32) for Start and the output-folder button, below
+    // the primary/danger 46px minimum.  Default false keeps the
+    // historical min-height for every other call site.
+    in property <bool> compact: false;
     callback clicked();
-    property <color> fg: !root.is-enabled && root.kind != "ghost" && root.kind != "nav" ? Theme.disabled-fg
+    property <color> fg: root.kind == "danger" ? Theme.danger-fg
+        : !root.is-enabled && root.kind != "ghost" && root.kind != "nav" ? Theme.disabled-fg
         : root.kind == "primary" ? Theme.primary-fg
-        : root.kind == "danger" ? Theme.danger-fg
         : root.kind == "warn" ? Theme.warn-fg
         : root.kind == "ghost" || root.kind == "nav" ? Theme.ghost-fg
         : ta.has-hover ? Theme.button-hover-fg : Theme.button-fg;
-    min-height: root.kind == "primary" || root.kind == "danger" ? Theme.button-strong-min-height : root.kind == "mini" ? Theme.btn-min-height : Theme.button-min-height;
+    min-height: root.compact ? 32px : root.kind == "primary" || root.kind == "danger" ? Theme.button-strong-min-height : root.kind == "mini" ? Theme.btn-min-height : Theme.button-min-height;
     min-width: root.kind == "mini" ? Theme.mini-min-width : 0px;
     border-radius: root.kind == "mini" ? Theme.radius-button-base : Theme.radius-button;
     border-width: 1px;
-    border-color: !root.is-enabled ? Theme.button-disabled-border
+    border-color: root.kind == "danger" ? Theme.danger-bg
+        : !root.is-enabled ? Theme.button-disabled-border
         : root.kind == "primary" ? (ta.pressed ? Theme.primary-hover-border : root.kind == "primary" ? Theme.primary-border : Theme.primary-border)
-        : root.kind == "danger" ? Theme.danger-bg
         : root.kind == "warn" ? Theme.warn-bg
         : root.kind == "ghost" || root.kind == "nav" ? Theme.ghost-border
         : ta.has-hover ? Theme.button-hover-border : Theme.button-border;
-    background: !root.is-enabled && root.kind != "ghost" && root.kind != "nav" ? Theme.button-disabled-bg
+    // Qt's ID selectors (#danger) outrank QPushButton:disabled, so the
+    // STOP button keeps its pink fill while disabled (see LeftRail).
+    background: root.kind == "danger" ? (ta.has-hover ? Theme.danger-hover-bg : Theme.danger-bg)
+        : !root.is-enabled && root.kind != "ghost" && root.kind != "nav" ? Theme.button-disabled-bg
         : root.kind == "primary" ? (ta.pressed || ta.has-hover ? Theme.primary-hover-bg : Theme.primary-bg)
-        : root.kind == "danger" ? (ta.has-hover ? Theme.danger-hover-bg : Theme.danger-bg)
         : root.kind == "warn" ? Theme.warn-bg
         : root.kind == "ghost" || root.kind == "nav" ? Theme.ghost-bg
         : ta.pressed ? Theme.button-pressed-bg
@@ -252,7 +275,11 @@ export component GdlButton inherits Rectangle {
     HorizontalLayout {
         alignment: root.left-aligned ? LayoutAlignment.start : LayoutAlignment.center;
         padding-left: root.kind == "mini" ? Theme.pad-mini-h : Theme.pad-button-h;
-        padding-right: root.kind == "mini" ? Theme.pad-mini-h : Theme.pad-button-h;
+        // Reserve room for the right-edge chevron (drawn at x = width - 20px,
+        // 16px wide) so a long label elides instead of running under it
+        // (audit A1-T13): the label box ends 26px from the right edge,
+        // leaving a 6px gap before the chevron starts at width - 20px.
+        padding-right: root.trailing-at-right ? 26px : root.kind == "mini" ? Theme.pad-mini-h : Theme.pad-button-h;
         padding-top: Theme.pad-button-v;
         padding-bottom: Theme.pad-button-v;
         spacing: 6px;
@@ -279,6 +306,7 @@ export component GdlButton inherits Rectangle {
             // swap thickened every button label vs the captures.
             font-weight: root.kind == "primary" || root.kind == "danger" ? 900 : 700;
             color: root.fg;
+            overflow: elide;
         }
         if root.trailing-icon-kind != "" && !root.trailing-at-right : VerticalLayout {
             alignment: center;
@@ -391,6 +419,8 @@ export component ProgressTrack inherits Rectangle {
         border-radius: Theme.radius-progress;
         background: Theme.progress-chunk-start;
     }
+    accessible-role: progress-indicator;
+    accessible-value: "\{Math.round(root.clamped * 100)}%";
 }
 
 
@@ -446,6 +476,11 @@ export component CheckControl inherits Rectangle {
         Rectangle {
             width: Theme.checkbox-size;
             height: Theme.checkbox-size;
+            // Fixed-size indicator: centre it on the row's cross axis so it
+            // lines up with the vertically centred label when the caller
+            // gives CheckControl a taller cell (e.g. the 34px grid row in
+            // the dashboard, audit A1-T05/A4-02).
+            cross-axis-self-alignment: center;
             border-radius: Theme.radius-checkbox;
             border-width: 1px;
             border-color: root.checked ? Theme.checkbox-checked-border : Theme.checkbox-border;
@@ -463,6 +498,9 @@ export component CheckControl inherits Rectangle {
             color: root.is-enabled ? Theme.checkbox-fg : Theme.disabled-fg;
             font-family: Theme.font-body-family;
             vertical-alignment: center;
+            // The layout bounds the width to the remaining row space; elide
+            // long labels instead of hard-clipping them (audit A1-T05).
+            overflow: elide;
         }
     }
     TouchArea {
@@ -472,6 +510,10 @@ export component CheckControl inherits Rectangle {
             root.toggled(root.checked);
         }
     }
+    accessible-role: checkbox;
+    accessible-checked: root.checked;
+    accessible-label: root.text;
+    accessible-enabled: root.is-enabled;
 }
 
 export component SpinControl inherits Rectangle {
@@ -481,10 +523,10 @@ export component SpinControl inherits Rectangle {
     in property <string> suffix: "";
     in property <bool> is-enabled: true;
     callback changed(int);
-    min-height: 34px;
+    min-height: Theme.control-height;
     min-width: Theme.spin-min-width;
     background: Theme.input-bg;
-    border-color: Theme.focus-border == Theme.input-border ? Theme.input-border : Theme.input-border;
+    border-color: Theme.input-border;
     border-width: 1px;
     border-radius: Theme.radius-input;
     HorizontalLayout {
@@ -492,75 +534,94 @@ export component SpinControl inherits Rectangle {
         spacing: 2px;
         Text {
             text: root.value;
-            color: Theme.input-fg;
+            color: root.is-enabled ? Theme.input-fg : Theme.disabled-fg;
             vertical-alignment: center;
         }
         if root.suffix != "" : Text {
             text: root.suffix;
-            color: Theme.muted;
+            // QSS QSpinBox colours the suffix with the input text colour
+            // (#d9e4f5 dark), not the muted label colour (audit T-10).
+            color: root.is-enabled ? Theme.input-fg : Theme.disabled-fg;
             vertical-alignment: center;
         }
         Rectangle { horizontal-stretch: 1; }
-        VerticalBox {
+        // 18px arrow column with a 1px left separator (QSS QSpinBox
+        // up/down-button border), drawn over the buttons' left edge.
+        Rectangle {
             width: 18px;
-            spacing: 0px;
-            padding: 0px;
-            Rectangle {
-                height: 17px;
-                background: up-ta.has-hover ? Theme.spin-button-hover-bg : Theme.spin-button-bg;
-                if Theme.dark : Image {
-                    source: @image-url("../assets/control-up-dark.png");
-                    width: Theme.control-arrow-size;
-                    height: Theme.control-arrow-size;
-                    x: 3px;
-                    y: 3px;
+            VerticalBox {
+                spacing: 0px;
+                padding: 0px;
+                Rectangle {
+                    height: 17px;
+                    background: root.is-enabled && up-ta.has-hover ? Theme.spin-button-hover-bg : Theme.spin-button-bg;
+                    if Theme.dark : Image {
+                        source: @image-url("../assets/control-up-dark.png");
+                        width: Theme.control-arrow-size;
+                        height: Theme.control-arrow-size;
+                        x: 3px;
+                        y: 3px;
+                    }
+                    if !Theme.dark : Image {
+                        source: @image-url("../assets/control-up-light.png");
+                        width: Theme.control-arrow-size;
+                        height: Theme.control-arrow-size;
+                        x: 3px;
+                        y: 3px;
+                    }
+                    up-ta := TouchArea {
+                        enabled: root.is-enabled;
+                        clicked => {
+                            if root.value < root.maximum {
+                                root.value += 1;
+                                root.changed(root.value);
+                            }
+                        }
+                    }
                 }
-                if !Theme.dark : Image {
-                    source: @image-url("../assets/control-up-light.png");
-                    width: Theme.control-arrow-size;
-                    height: Theme.control-arrow-size;
-                    x: 3px;
-                    y: 3px;
-                }
-                up-ta := TouchArea {
-                    enabled: root.is-enabled;
-                    clicked => {
-                        if root.value < root.maximum {
-                            root.value += 1;
-                            root.changed(root.value);
+                Rectangle {
+                    height: 17px;
+                    background: root.is-enabled && down-ta.has-hover ? Theme.spin-button-hover-bg : Theme.spin-button-bg;
+                    if Theme.dark : Image {
+                        source: @image-url("../assets/control-down-dark.png");
+                        width: Theme.control-arrow-size;
+                        height: Theme.control-arrow-size;
+                        x: 3px;
+                        y: 3px;
+                    }
+                    if !Theme.dark : Image {
+                        source: @image-url("../assets/control-down-light.png");
+                        width: Theme.control-arrow-size;
+                        height: Theme.control-arrow-size;
+                        x: 3px;
+                        y: 3px;
+                    }
+                    down-ta := TouchArea {
+                        enabled: root.is-enabled;
+                        clicked => {
+                            if root.value > root.minimum {
+                                root.value -= 1;
+                                root.changed(root.value);
+                            }
                         }
                     }
                 }
             }
             Rectangle {
-                height: 17px;
-                background: down-ta.has-hover ? Theme.spin-button-hover-bg : Theme.spin-button-bg;
-                if Theme.dark : Image {
-                    source: @image-url("../assets/control-down-dark.png");
-                    width: Theme.control-arrow-size;
-                    height: Theme.control-arrow-size;
-                    x: 3px;
-                    y: 3px;
-                }
-                if !Theme.dark : Image {
-                    source: @image-url("../assets/control-down-light.png");
-                    width: Theme.control-arrow-size;
-                    height: Theme.control-arrow-size;
-                    x: 3px;
-                    y: 3px;
-                }
-                down-ta := TouchArea {
-                    enabled: root.is-enabled;
-                    clicked => {
-                        if root.value > root.minimum {
-                            root.value -= 1;
-                            root.changed(root.value);
-                        }
-                    }
-                }
+                x: 0px;
+                width: 1px;
+                height: parent.height;
+                background: Theme.input-border;
             }
         }
     }
+    // Slint 1.19 has a dedicated spinbox role (std SpinBox uses
+    // `accessible-role: spinbox`); accessible-value is a string, so the
+    // int value is coerced as in the std widget (audit T-18).
+    accessible-role: spinbox;
+    accessible-label: root.suffix;
+    accessible-value: root.value;
+    accessible-enabled: root.is-enabled;
 }
 
 export component ToolRow inherits HorizontalBox {
@@ -640,9 +701,12 @@ export component MonoEditor inherits Rectangle {
     clip: true;
     forward-focus: ti;
     flick := Flickable {
-        x: 6px;
+        x: 8px;
         y: root.text-inset-y;
-        width: parent.width - 12px;
+        // Text viewport ends at parent.width - 16px, where the scrollbar
+        // track starts, so the track no longer covers the last 8px of
+        // the text column (audit T-06).
+        width: parent.width - 24px;
         height: parent.height - (root.text-inset-y * 2);
         content-width: self.width;
         content-height: max(self.height, ti.preferred-height);
@@ -678,43 +742,51 @@ export component MonoEditor inherits Rectangle {
         }
     }
     if root.placeholder-text != "" && root.text == "" : Text {
-        x: 6px;
+        x: 8px;
         y: root.text-inset-y;
-        width: parent.width - 12px;
+        width: parent.width - 24px;
         text: root.placeholder-text;
         color: Theme.editor-placeholder-fg;
         font-family: Theme.font-mono-family;
         font-size: Theme.font-size-mono;
         wrap: word-wrap;
+        vertical-alignment: top;
     }
     if flick.content-height > flick.height : Rectangle {
-        x: parent.width - 12px;
+        // 8px scrollbar column (Theme.scrollbar-width) starting at
+        // parent.width - 16px, exactly where the text viewport now ends
+        // (x 8px + width - 24px); the strip no longer overlays the text
+        // column (audit T-06).
+        x: parent.width - 16px;
         y: root.text-inset-y;
-        width: 5px;
+        width: Theme.scrollbar-width;
         height: parent.height - 16px;
-        border-radius: 2.5px;
+        border-radius: 4px;
         background: Theme.scrollbar-track-bg;
-        opacity: 0.6;
         Rectangle {
             width: parent.width;
-            height: Math.max(18px, parent.height * flick.height / flick.content-height);
+            height: Math.max(28px, parent.height * flick.height / flick.content-height);
             y: -flick.content-y / (flick.content-height - flick.height) * (parent.height - self.height);
-            border-radius: 2.5px;
-            background: Theme.scrollbar-handle-bg;
+            border-radius: 4px;
+            // Hover only recolours the handle; the text must not move when
+            // the pointer merely passes over the bar (audit A1-T03/A2-15).
+            background: scrollbar-ta.has-hover ? Theme.scrollbar-handle-hover-bg : Theme.scrollbar-handle-bg;
         }
-    }
-    if flick.content-height > flick.height : TouchArea {
-        x: parent.width - 16px;
-        y: 8px;
-        width: 14px;
-        height: parent.height - 16px;
-        clicked => {
-            let ratio = Math.min(1.0, Math.max(0.0, self.mouse-y / Math.max(1px, parent.height - 16px)));
-            flick.content-y = -ratio * (flick.content-height - flick.height);
-        }
-        moved => {
-            let ratio = Math.min(1.0, Math.max(0.0, self.mouse-y / Math.max(1px, parent.height - 16px)));
-            flick.content-y = -ratio * (flick.content-height - flick.height);
+        scrollbar-ta := TouchArea {
+            width: parent.width;
+            height: parent.height;
+            clicked => {
+                let ratio = Math.min(1.0, Math.max(0.0, self.mouse-y / Math.max(1px, self.height)));
+                flick.content-y = -ratio * (flick.content-height - flick.height);
+            }
+            moved => {
+                // `moved` also fires on plain hover; only scroll while the
+                // button is held so hovering cannot move the text.
+                if (self.pressed) {
+                    let ratio = Math.min(1.0, Math.max(0.0, self.mouse-y / Math.max(1px, self.height)));
+                    flick.content-y = -ratio * (flick.content-height - flick.height);
+                }
+            }
         }
     }
     accessible-role: text-input;
@@ -733,18 +805,20 @@ export component MonoEditor inherits Rectangle {
 // on TextInput/Text so screens 01-18 match pixel-for-pixel.
 // ---------------------------------------------------------------------------
 
-// QMenu item with explicit height/font-size: the Queue Tools and Cache
-// Tools menus (parented to buttons with a 9pt stylesheet) render at 18px
-// with 38px items, while the queue context menu (app font) is 12px/30px.
+// QMenu item with explicit height/font-size.  Real menus (Queue Tools,
+// Cache Tools, queue context) use the 12px app font with 30px items; the
+// --screen parity overlays keep the 18px/38px values measured on the old
+// captures.
 export component SizedMenuItem inherits Rectangle {
     in property <string> text;
     in property <bool> is-enabled: true;
+    in property <bool> selected: false;
     in property <length> item-height: 26px;
     in property <length> font-size: Theme.font-size-base;
     callback clicked();
     height: root.item-height;
     border-radius: 5px;
-    background: ta.has-hover && root.is-enabled ? Theme.menu-selected-bg : #00000000;
+    background: root.selected ? Theme.combo-popup-selection-bg : (ta.has-hover && root.is-enabled ? Theme.menu-selected-bg : #00000000);
     Text {
         // QMenu padding (6px) + item padding-left (10px) + border (1px)
         // put the glyphs 1px further right than a bare 10px inset.
@@ -778,7 +852,7 @@ export component GdlLineEdit inherits Rectangle {
     in property <bool> is-enabled: true;
     in property <InputType> input-type: InputType.text;
     callback edited(string);
-    min-height: 34px;
+    min-height: Theme.control-height;
     background: Theme.input-bg;
     border-color: ti.has-focus ? Theme.focus-border : Theme.input-border;
     border-width: 1px;
@@ -830,9 +904,28 @@ export component GdlComboBox inherits Rectangle {
     /// Same selection as `selected`, but by model index - callers that keep
     /// an index (ComboField) need not map the text back by hand.
     callback selected-index(int);
-    min-height: 30px;
+    // Popup geometry (audit A1-T02/A2-06/A3-04): the list is capped at
+    // 320px, scrolls, and opens above the field when there is no room
+    // below.  Slint 1.19 does not expose the window size to child
+    // components, so the flip decision uses the documented minimum window
+    // height (1000x640, main.slint): a popup that fits below within 640px
+    // always fits in the real window, and one that does not is flipped
+    // above the field instead of running off-screen (the runtime also
+    // clamps child popups into the window).
+    property <length> popup-item-height: 26px;
+    property <length> popup-list-height: root.model.length * root.popup-item-height + 12px;
+    property <length> window-height-hint: 640px;
+    property <length> popup-space-below: Math.max(0px, root.window-height-hint - root.absolute-position.y - root.height - 2px);
+    property <length> popup-space-above: Math.max(0px, root.absolute-position.y - 2px);
+    property <bool> popup-upward: root.popup-list-height + 2px > root.popup-space-below && root.popup-space-above > root.popup-space-below;
+    property <length> popup-space: root.popup-upward ? root.popup-space-above : root.popup-space-below;
+    property <length> popup-height: Math.min(320px, root.popup-list-height + 2px, Math.max(60px, root.popup-space));
+    min-height: Theme.control-height;
     background: Theme.input-bg;
-    border-color: combo-ta.has-hover && root.is-enabled ? Theme.focus-border : Theme.input-border;
+    // QSS turns the border teal only on :focus; an open popup is the
+    // available focus proxy here, so mere hover keeps the input border
+    // (audit A1-T14).
+    border-color: combo-popup.is-open ? Theme.focus-border : Theme.input-border;
     border-width: 1px;
     border-radius: Theme.radius-input;
     Text {
@@ -874,9 +967,9 @@ export component GdlComboBox inherits Rectangle {
     }
     combo-popup := PopupWindow {
         x: 0px;
-        y: parent.height + 2px;
+        y: root.popup-upward ? -(root.popup-height + 2px) : root.height + 2px;
         width: root.width;
-        height: root.model.length * 26px + 12px;
+        height: root.popup-height;
         close-policy: PopupClosePolicy.close-on-click-outside;
         Rectangle {
             width: parent.width;
@@ -884,19 +977,49 @@ export component GdlComboBox inherits Rectangle {
             background: Theme.combo-popup-bg;
             border-color: Theme.combo-popup-border;
             border-width: 1px;
-            VerticalBox {
-                padding: 6px;
-                spacing: 0px;
-                for item[idx] in root.model : SizedMenuItem {
-                    text: item;
-                    item-height: 26px;
-                    background: item == root.current-value ? Theme.combo-popup-selection-bg : #00000000;
-                    clicked => {
-                        root.current-value = item;
-                        combo-popup.close();
-                        root.selected(item);
-                        root.selected-index(idx);
+            // Long models (account sites can be hundreds of entries) must
+            // stay reachable: the list scrolls (wheel or drag) inside the
+            // capped popup instead of growing past the screen.
+            popup-flick := Flickable {
+                x: 1px;
+                y: 1px;
+                width: parent.width - 2px;
+                height: parent.height - 2px;
+                content-width: self.width;
+                content-height: Math.max(self.height, root.popup-list-height);
+                VerticalLayout {
+                    width: popup-flick.width;
+                    height: Math.max(popup-flick.height, root.popup-list-height);
+                    alignment: start;
+                    padding: 6px;
+                    spacing: 0px;
+                    for item[idx] in root.model : SizedMenuItem {
+                        text: item;
+                        selected: item == root.current-value;
+                        item-height: root.popup-item-height;
+                        clicked => {
+                            root.current-value = item;
+                            combo-popup.close();
+                            root.selected(item);
+                            root.selected-index(idx);
+                        }
                     }
+                }
+            }
+            if popup-flick.content-height > popup-flick.height : Rectangle {
+                x: parent.width - 9px;
+                y: 5px;
+                width: 5px;
+                height: parent.height - 10px;
+                border-radius: 2.5px;
+                background: Theme.scrollbar-track-bg;
+                opacity: 0.6;
+                Rectangle {
+                    width: parent.width;
+                    height: Math.max(18px, parent.height * popup-flick.height / popup-flick.content-height);
+                    y: -popup-flick.content-y / (popup-flick.content-height - popup-flick.height) * (parent.height - self.height);
+                    border-radius: 2.5px;
+                    background: Theme.scrollbar-handle-bg;
                 }
             }
         }
@@ -916,7 +1039,7 @@ export component GdlTextArea inherits Rectangle {
     in property <bool> read-only: false;
     callback edited(string);
     background: Theme.base-bg;
-    border-color: Theme.combo-popup-border;
+    border-color: ti.has-focus ? Theme.focus-border : Theme.editor-border;
     border-width: 1px;
     border-radius: Theme.radius-input;
     clip: true;
@@ -943,6 +1066,15 @@ export component GdlTextArea inherits Rectangle {
             font-size: Theme.font-size-base;
             read-only: root.read-only;
             edited => { root.edited(root.text); }
+            cursor-position-changed(pos) => {
+                let top = -flick.content-y;
+                if (pos.y < top) {
+                    flick.content-y = -pos.y;
+                } else if (pos.y + 14px > top + flick.height) {
+                    flick.content-y = -(pos.y + 14px - flick.height);
+                }
+                flick.content-y = Math.min(0px, Math.max(flick.content-y, -(flick.content-height - flick.height)));
+            }
         }
     }
     if root.placeholder-text != "" && root.text == "" : Text {
@@ -954,6 +1086,7 @@ export component GdlTextArea inherits Rectangle {
         font-family: Theme.font-mono-family;
         font-size: Theme.font-size-base;
         wrap: word-wrap;
+        vertical-alignment: top;
     }
     if flick.content-height > flick.height : Rectangle {
         x: parent.width - 12px;
@@ -968,7 +1101,22 @@ export component GdlTextArea inherits Rectangle {
             height: Math.max(18px, parent.height * flick.height / flick.content-height);
             y: -flick.content-y / (flick.content-height - flick.height) * (parent.height - self.height);
             border-radius: 2.5px;
-            background: Theme.scrollbar-handle-bg;
+            // Hover only recolours the handle; scrolling needs a press.
+            background: scrollbar-ta.has-hover ? Theme.scrollbar-handle-hover-bg : Theme.scrollbar-handle-bg;
+        }
+        scrollbar-ta := TouchArea {
+            width: parent.width;
+            height: parent.height;
+            clicked => {
+                let ratio = Math.min(1.0, Math.max(0.0, self.mouse-y / Math.max(1px, self.height)));
+                flick.content-y = -ratio * (flick.content-height - flick.height);
+            }
+            moved => {
+                if (self.pressed) {
+                    let ratio = Math.min(1.0, Math.max(0.0, self.mouse-y / Math.max(1px, self.height)));
+                    flick.content-y = -ratio * (flick.content-height - flick.height);
+                }
+            }
         }
     }
     accessible-role: text-input;

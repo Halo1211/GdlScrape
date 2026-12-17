@@ -106,6 +106,8 @@ component Caption inherits Text {
 }
 
 export component PostprocessorEditor inherits VerticalLayout {
+    // Rows keep their preferred height; leftover tab space stays at the end.
+    alignment: start;
     spacing: 6px;
 
     EditorNote {
@@ -116,6 +118,7 @@ export component PostprocessorEditor inherits VerticalLayout {
 
     Caption { text: PostprocessorProps.indonesian ? "Terapkan tindakan untuk" : "Apply these actions to"; }
     ComboBox {
+        height: Theme.control-height;
         model: PostprocessorProps.site-model;
         current-index <=> PostprocessorProps.site-index;
         selected(_) => { PostprocessorProps.site-selected(self.current-index); }
@@ -136,6 +139,7 @@ export component PostprocessorEditor inherits VerticalLayout {
     HorizontalLayout {
         spacing: 6px;
         ComboBox {
+            height: Theme.control-height;
             horizontal-stretch: 1;
             model: PostprocessorProps.task-model;
             current-index <=> PostprocessorProps.task-index;
@@ -164,12 +168,14 @@ export component PostprocessorEditor inherits VerticalLayout {
                     TouchArea { clicked => { PostprocessorProps.action-selected(idx); } }
                     Text {
                         x: 6px;
+                        y: 0px;
                         width: parent.width - 12px;
+                        height: parent.height;
                         text: row;
                         color: Theme.label-fg;
                         overflow: elide;
                         vertical-alignment: center;
-                        font-size: Theme.font-size-eyebrow;
+                        font-size: Theme.font-size-base;
                     }
                 }
             }
@@ -209,6 +215,7 @@ export component PostprocessorEditor inherits VerticalLayout {
             toggled(value) => { PostprocessorProps.zip-keep-toggled(value); }
         }
         ComboBox {
+            height: Theme.control-height;
             model: PostprocessorProps.compression-model;
             current-index <=> PostprocessorProps.compression-index;
             selected(_) => { PostprocessorProps.compression-selected(self.current-index); }
@@ -242,12 +249,14 @@ export component PostprocessorEditor inherits VerticalLayout {
     if PostprocessorProps.metadata-visible : VerticalLayout {
         spacing: 5px;
         ComboBox {
+            height: Theme.control-height;
             model: PostprocessorProps.event-model;
             current-index <=> PostprocessorProps.event-index;
             selected(_) => { PostprocessorProps.event-selected(self.current-index); }
         }
         Caption { text: PostprocessorProps.indonesian ? "Nama file informasi (opsional)" : "Information file name (optional)"; }
         LineEdit {
+            height: Theme.control-height;
             text <=> PostprocessorProps.filename-text;
             placeholder-text: PostprocessorProps.filename-placeholder;
             edited(_) => { PostprocessorProps.filename-edited(PostprocessorProps.filename-text); }
@@ -266,6 +275,7 @@ export component PostprocessorEditor inherits VerticalLayout {
         HorizontalLayout {
             spacing: 6px;
             ComboBox {
+                height: Theme.control-height;
                 horizontal-stretch: 1;
                 model: PostprocessorProps.location-model;
                 current-index <=> PostprocessorProps.location-index;
@@ -329,6 +339,7 @@ export component PostprocessorEditor inherits VerticalLayout {
                 spacing: 6px;
                 Caption { text: PostprocessorProps.indonesian ? "Indentasi JSON" : "JSON indentation"; vertical-alignment: center; }
                 ComboBox {
+                    height: Theme.control-height;
                     width: 150px;
                     model: PostprocessorProps.indent-style-model;
                     current-index <=> PostprocessorProps.indent-style-index;
@@ -356,6 +367,7 @@ export component PostprocessorEditor inherits VerticalLayout {
         spacing: 5px;
         Caption { text: PostprocessorProps.indonesian ? "Hasil animasi" : "Animation output"; }
         ComboBox {
+            height: Theme.control-height;
             model: PostprocessorProps.animation-format-model;
             current-index <=> PostprocessorProps.animation-format-index;
             selected(_) => { PostprocessorProps.animation-format-selected(self.current-index); }
@@ -377,6 +389,7 @@ export component PostprocessorEditor inherits VerticalLayout {
         spacing: 5px;
         Caption { text: PostprocessorProps.indonesian ? "Gunakan tanggal dari metadata situs" : "Use a date from website metadata"; }
         LineEdit {
+            height: Theme.control-height;
             text <=> PostprocessorProps.date-value;
             placeholder-text: "{date}";
             edited(_) => { PostprocessorProps.date-edited(PostprocessorProps.date-value); }

@@ -59,9 +59,12 @@ export global ConfigValueProps {
 }
 
 export component ConfigValueEditor inherits VerticalLayout {
+    // Rows keep their preferred height; leftover tab space stays at the end.
+    alignment: start;
     spacing: 6px;
 
     if ConfigValueProps.kind-visible : ComboBox {
+        height: Theme.control-height;
         model: ConfigValueProps.kind-model;
         current-index <=> ConfigValueProps.kind-index;
         selected(_) => { ConfigValueProps.kind-selected(self.current-index); }
@@ -72,11 +75,13 @@ export component ConfigValueEditor inherits VerticalLayout {
         color: Theme.subtle-fg;
     }
     if ConfigValueProps.scalar-visible : LineEdit {
+        height: Theme.control-height;
         text <=> ConfigValueProps.scalar-text;
         placeholder-text: ConfigValueProps.scalar-placeholder;
         edited(_) => { ConfigValueProps.scalar-edited(ConfigValueProps.scalar-text); }
     }
     if ConfigValueProps.boolean-visible : ComboBox {
+        height: Theme.control-height;
         model: ConfigValueProps.boolean-model;
         current-index <=> ConfigValueProps.boolean-index;
         selected(_) => { ConfigValueProps.boolean-selected(self.current-index); }
@@ -125,7 +130,7 @@ export component ConfigValueEditor inherits VerticalLayout {
                 VerticalLayout {
                     spacing: 1px;
                     for row[idx] in ConfigValueProps.rows : Rectangle {
-                        height: 32px;
+                        height: Theme.control-height;
                         background: idx == ConfigValueProps.selected-row ? Theme.table-selection-bg : (Math.mod(idx, 2) == 0 ? Theme.table-bg : Theme.table-alt-bg);
                         TouchArea {
                             clicked => { ConfigValueProps.row-selected(idx); }
@@ -135,6 +140,7 @@ export component ConfigValueEditor inherits VerticalLayout {
                             padding-right: 4px;
                             spacing: 2px;
                             if ConfigValueProps.name-column-visible : LineEdit {
+                                height: Theme.control-height;
                                 horizontal-stretch: 3;
                                 text: row.name;
                                 placeholder-text: ConfigValueProps.name-placeholder;
@@ -144,6 +150,7 @@ export component ConfigValueEditor inherits VerticalLayout {
                                 }
                             }
                             if ConfigValueProps.kind-column-visible : ComboBox {
+                                height: Theme.control-height;
                                 horizontal-stretch: 2;
                                 model: ConfigValueProps.row-kind-model;
                                 current-index: row.kind-index;
@@ -153,6 +160,7 @@ export component ConfigValueEditor inherits VerticalLayout {
                                 }
                             }
                             if row.choices.length > 0 : ComboBox {
+                                height: Theme.control-height;
                                 horizontal-stretch: 4;
                                 model: row.choices;
                                 current-value: row.value;
@@ -162,6 +170,7 @@ export component ConfigValueEditor inherits VerticalLayout {
                                 }
                             }
                             if row.choices.length == 0 : LineEdit {
+                                height: Theme.control-height;
                                 horizontal-stretch: 4;
                                 text: row.value;
                                 placeholder-text: ConfigValueProps.value-placeholder;
@@ -201,6 +210,6 @@ export component ConfigValueEditor inherits VerticalLayout {
     if ConfigValueProps.table-visible || ConfigValueProps.result-error : Text {
         text: ConfigValueProps.result-text;
         wrap: word-wrap;
-        color: ConfigValueProps.result-error ? #e99874 : Theme.subtle-fg;
+        color: ConfigValueProps.result-error ? Theme.bad : Theme.subtle-fg;
     }
 }
