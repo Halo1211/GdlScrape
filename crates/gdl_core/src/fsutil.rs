@@ -113,14 +113,16 @@ pub fn unique_path(path: impl AsRef<Path>) -> PathBuf {
     if !path.exists() {
         return path.to_path_buf();
     }
+    // Keep the original file name as an OsStr: valid paths can be non-UTF-8
+    // (Unix bytes, Windows unpaired surrogates) and must not collapse to "".
+    let Some(file_name) = path.file_name() else {
+        return path.to_path_buf();
+    };
     let mut n = 2_u64;
     loop {
-        let name = format!(
-            "{}.{}",
-            path.file_name().and_then(|s| s.to_str()).unwrap_or(""),
-            n
-        );
-        let candidate = path.with_file_name(name);
+        let mut name = file_name.to_os_string();
+        name.push(format!(".{n}"));
+        let candidate = path.with_file_name(&name);
         if !candidate.exists() {
             return candidate;
         }
@@ -363,14 +365,21 @@ fn windows_process_is_running(pid: u32) -> bool {
 
 #[cfg(unix)]
 fn unix_process_is_running(pid: u32) -> bool {
-    use std::process::Command;
-    if Path::new("/proc").is_dir() {
-        return Path::new(&format!("/proc/{pid}")).exists();
+    // Mirror `os.kill(pid, 0)` (old/gallery_dl_app/core.py): ESRCH means the
+    // process is gone; EPERM and every other error mean it still exists.
+    // A /proc lookup would report a live process as dead under hidepid.
+    let Ok(pid) = i32::try_from(pid) else {
+        return false;
+    };
+    // SAFETY: signal 0 only performs error checking; it sends nothing.
+    let result = unsafe { libc::kill(pid, 0) };
+    if result == 0 {
+        return true;
     }
-    Command::new("ps")
-        .args(["-p", &pid.to_string()])
-        .status()
-        .map_or(true, |status| status.success())
+    !matches!(
+        std::io::Error::last_os_error().raw_os_error(),
+        Some(libc::ESRCH)
+    )
 }
 
 fn ensure_app_data_dirs(app_dir: &Path) -> io::Result<()> {

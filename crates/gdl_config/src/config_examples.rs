@@ -35,7 +35,7 @@ impl ConfigExample {
 
 /// Official gallery-dl example configuration shared by several starters.
 pub const OFFICIAL_EXAMPLE: &str =
-    "https://github.com/mikf/gallery-dl/blob/v1.32.14/docs/gallery-dl-example.conf";
+    "https://github.com/mikf/gallery-dl/blob/v1.32.23/docs/gallery-dl-example.conf";
 
 /// All starter examples, in display order.
 pub const EXAMPLES: &[ConfigExample] = &[
@@ -234,6 +234,81 @@ pub const EXAMPLES: &[ConfigExample] = &[
         source: "https://github.com/mikf/gallery-dl/discussions/5628",
         json: include_str!("../assets/config-examples/social-post-text.json"),
     },
+    ConfigExample {
+        key: "path-restrict-unicode",
+        title: (
+            "Windows: keep forbidden path characters as Unicode",
+            "Windows: karakter path terlarang diganti Unicode",
+        ),
+        description: (
+            "Replaces characters Windows forbids in paths with look-alike Unicode glyphs instead of dropping them. Applies to every website. Review the map before downloading: some tools cannot handle these glyphs.",
+            "Mengganti karakter yang dilarang Windows di path dengan glyph Unicode yang mirip, bukan membuangnya. Berlaku untuk semua situs. Periksa peta sebelum mengunduh: sebagian program tidak mendukung glyph ini.",
+        ),
+        source: OFFICIAL_EXAMPLE,
+        json: include_str!("../assets/config-examples/path-restrict-unicode.json"),
+    },
+    ConfigExample {
+        key: "global-archive-wal",
+        title: (
+            "One download archive for all websites (WAL)",
+            "Satu arsip unduhan untuk semua situs (WAL)",
+        ),
+        description: (
+            "Keeps one SQLite archive for every site, with WAL and NORMAL pragmas for concurrent reads, plus two custom keywords for folder/filename templates. Change the archive path first; existing history is not migrated.",
+            "Menyimpan satu arsip SQLite untuk semua situs, dengan pragma WAL dan NORMAL untuk pembacaan bersamaan, plus dua keyword kustom untuk template folder/nama file. Ganti path arsip dulu; riwayat lama tidak dimigrasikan.",
+        ),
+        source: OFFICIAL_EXAMPLE,
+        json: include_str!("../assets/config-examples/global-archive-wal.json"),
+    },
+    ConfigExample {
+        key: "ytdl-yt-dlp",
+        title: (
+            "Unsupported links through yt-dlp",
+            "Tautan tak didukung lewat yt-dlp",
+        ),
+        description: (
+            "Enables the ytdl extractor for URLs gallery-dl does not support and uses yt-dlp for extraction and download. Requires yt-dlp on PATH; supported gallery-dl sites are unaffected.",
+            "Mengaktifkan extractor ytdl untuk URL yang tidak didukung gallery-dl dan memakai yt-dlp untuk ekstraksi dan unduhan. Memerlukan yt-dlp di PATH; situs yang didukung gallery-dl tidak terpengaruh.",
+        ),
+        source: OFFICIAL_EXAMPLE,
+        json: include_str!("../assets/config-examples/ytdl-yt-dlp.json"),
+    },
+    ConfigExample {
+        key: "polite-retries",
+        title: (
+            "Polite retries and rate-limit pauses",
+            "Retry sopan dan jeda saat dibatasi",
+        ),
+        description: (
+            "Uses exponential backoff between retries, a longer pause on HTTP 429, and stops a site after five consecutive skips. Also sets request pauses and a download timeout. Tune the values for the sites you use; pause instead of hammering a rate-limited site.",
+            "Memakai backoff eksponensial antar retry, jeda lebih lama saat HTTP 429, dan menghentikan situs setelah lima skip berturut-turut. Juga mengatur jeda permintaan dan timeout unduhan. Sesuaikan nilai dengan situs yang dipakai; berhenti dulu daripada terus menekan situs yang membatasi.",
+        ),
+        source: "https://gdl-org.github.io/docs/configuration.html",
+        json: include_str!("../assets/config-examples/polite-retries.json"),
+    },
+    ConfigExample {
+        key: "follow-post-links",
+        title: (
+            "Follow links inside posts",
+            "Ikuti tautan di dalam postingan",
+        ),
+        description: (
+            "Follows URLs found in post text and hands them to child extractors, so links inside a post are downloaded too. Several metadata fields are tried; unsupported links are ignored.",
+            "Mengikuti URL yang ada di teks postingan dan meneruskannya ke extractor anak, jadi tautan di dalam postingan ikut diunduh. Beberapa field metadata dicoba; tautan tak didukung diabaikan.",
+        ),
+        source: "https://gdl-org.github.io/docs/configuration.html",
+        json: include_str!("../assets/config-examples/follow-post-links.json"),
+    },
+    ConfigExample {
+        key: "clean-filenames",
+        title: ("Clean Windows-safe file names", "Nama file aman Windows"),
+        description: (
+            "Trims trailing dots/spaces from path segments, substitutes reserved Windows names, and normalizes common extensions. Review the substitutions before downloading: a key replaces a whole generated segment name.",
+            "Memangkas titik/spasi di akhir segmen path, mengganti nama khusus Windows, dan menormalkan ekstensi umum. Periksa substitusi sebelum mengunduh: sebuah key menggantikan seluruh nama segmen yang dihasilkan.",
+        ),
+        source: "https://gdl-org.github.io/docs/configuration.html",
+        json: include_str!("../assets/config-examples/clean-filenames.json"),
+    },
 ];
 
 #[cfg(test)]
@@ -269,20 +344,26 @@ mod tests {
             keys,
             [
                 "booru-tags",
+                "clean-filenames",
+                "follow-post-links",
+                "global-archive-wal",
                 "imgur-folders",
                 "instagram-selected-media",
                 "manga-cbz",
                 "manga-cbz-information",
                 "metadata-per-site",
+                "path-restrict-unicode",
                 "pixiv-animation",
                 "pixiv-animation-archive",
                 "pixiv-consistent-history",
+                "polite-retries",
                 "reddit-connected-media",
                 "separate-information",
                 "social-images",
                 "social-post-text",
                 "tumblr-original-posts",
                 "windows-short-paths",
+                "ytdl-yt-dlp",
             ]
         );
     }
@@ -302,7 +383,7 @@ mod tests {
     fn official_example_source_is_shared_by_the_adapted_starters() {
         assert_eq!(
             OFFICIAL_EXAMPLE,
-            "https://github.com/mikf/gallery-dl/blob/v1.32.14/docs/gallery-dl-example.conf"
+            "https://github.com/mikf/gallery-dl/blob/v1.32.23/docs/gallery-dl-example.conf"
         );
         let official: Vec<&str> = EXAMPLES
             .iter()
@@ -316,6 +397,9 @@ mod tests {
                 "metadata-per-site",
                 "booru-tags",
                 "manga-cbz",
+                "path-restrict-unicode",
+                "global-archive-wal",
+                "ytdl-yt-dlp",
             ]
         );
     }

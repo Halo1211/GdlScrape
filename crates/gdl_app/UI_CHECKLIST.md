@@ -1,201 +1,199 @@
-# Checklist UI Python -> Slint (GdlScrape)
+# UI Checklist Python -> Slint (GdlScrape)
 
-Sumber Python: `old/gallery_dl_app/window.py`, `ui_shell.py`, `dashboard_ui.py`,
-`themes.py` (dashboard menimpa `UiShellMixin._build_ui` saat runtime, jadi
-jendela utama mengikuti `dashboard_ui.py`; halaman Run/Tools/System dari
-`ui_shell.py` ditambahkan sebagai tab RUN/TOOLS/SYSTEM persis seperti
-`side_tabs`).
+Python sources: `old/gallery_dl_app/window.py`, `ui_shell.py`, `dashboard_ui.py`,
+`themes.py` (the dashboard overrides `UiShellMixin._build_ui` at runtime, so the
+main window follows `dashboard_ui.py`; Run/Tools/System pages from `ui_shell.py`
+are added as RUN/TOOLS/SYSTEM tabs exactly like `side_tabs`).
 
-Semua baris terisi: tidak ada item kosong. Kolom "Status" menerangkan
-pemetaan/implementasi atau batasan Slint 1.19 yang diketahui.
+Every row is filled: there are no empty items. The "Status" column explains the
+mapping/implementation or a known Slint 1.19 limitation.
 
-## Tema (themes.py -> global `Theme` di ui/theme.slint; layout terpecah per berkas di ui/, akar `AppWindow` hanya di ui/main.slint)
+## Theme (themes.py -> global `Theme` in ui/theme.slint; layout split per file under ui/, `AppWindow` root only in ui/main.slint)
 
-Tabel perbandingan nilai lengkap ada di komentar header `ui/theme.slint`
-(setiap selector QSS, dark & light, base & dashboard overlay).
-Ringkasan cakupan:
+The full value comparison table is in the header comment of `ui/theme.slint`
+(each QSS selector, dark & light, base & dashboard overlay). Coverage summary:
 
-| Area themes.py | Slint | Status |
+| themes.py area | Slint | Status |
 | --- | --- | --- |
-| Font Segoe UI/Inter 12px, mono Cascadia 11px | `font-body-family`, `font-mono-family`, `default-font-family/size` | terhubung |
-| Warna palette lengkap (Window/Base/Button/Link/Highlight/Disabled/Tooltip/Placeholder) | properti `window-bg`, `base-bg`, `link`, `highlight`, `disabled-fg`, `tooltip-*`, `placeholder-fg`, dst. | terhubung |
-| Dashboard: app bg `#05080e/#f3f7fb`, topBar, accent gradient stops | `app-bg`, `topbar-*`, `accent-stop-1/2/3` (3 segmen rectangle) | terhubung |
-| Brand GDL/SCRAPE, tagline, eyebrow, metric, pipeline, pill READY, count badge | properti `brand-*`, `eyebrow-fg`, `metric-*-fg`, `pill-*`, `count-badge-fg` | terhubung |
-| Panel/card/groupbox bg+border+radius 12/10/14, padding 14/12 | `panel-*`, `card-base-*`, `groupbox-*`, `radius-card`, `pad-card` | terhubung |
-| Input/editor/log bg+border+radius+focus+selection | `input-*`, `editor-*`, `focus-border`, `*-selection-*` (bg editor dari wrapper Rectangle; TextEdit std Slint tidak mengekspos foreground/background) | terhubung |
-| Button normal/primary/danger/warn/ghost/nav/mini/icon + hover/pressed/disabled/focus | komponen kustom `GdlButton` (TouchArea hover/pressed) + token `button-*`, `primary-*`, `danger-*`, `warn-*`, `ghost-*`, `disabled-*` | terhubung |
-| Checkbox 15px r4, unchecked/checked (`#4a9cff` glyph QSS) | `CheckControl` kustom + `control-check.png` | terhubung |
-| SpinBox tombol 18px, hover, panah PNG 11px; ComboBox min-width 108, drop-down 22px | `SpinControl` kustom + `control-up/down-{dark,light}.png`; token `spin-*`, `combo-*` | terhubung |
-| Progress track/chunk/gradient h7 r4 (base h14 r6) | `ProgressTrack` kustom + token `progress-*` (chunk solid start-gradient; Slint Rectangle tanpa gradient dua-stop) | terhubung, gradasi chunk disederhanakan |
-| Tabel header/row/alternate/selection, row height 44 | `TableHeader` + baris kustom ScrollView, token `table-*`, array `service-colors`/`status-colors` | terhubung |
-| Tab transferTabs (garis bawah 2px, selected teal) + tab base/pane | tab bar kustom + token `tab-*`, `tab-pane-border` | terhubung |
-| Scrollbar track/handle/hover, splitter, statusbar, menu, tooltip, dialog | token `scrollbar-*`, `splitter-bg`, `statusbar-*`, `menu-*`, `tooltip-*`, `dialog-bg` | token terhubung; scrollbar/menu/tooltip dirender komponen std Slint (menu Queue tools digambar sebagai dropdown kustom) |
-| SERVICE_COLORS (9) & STATUS_COLORS (9) | `Theme.service-colors`/`status-colors` + `service_color()`/`status_color()` di Rust | terhubung |
-| DWM caption dark/light | token `dwm-caption-bg`, `dwm-title-fg` (Slint/winit menangani caption; tidak ada panggilan DWM) | token terdokumentasi |
-| `application_icon` + fallback gambar | logo header dark/light sesuai tema + `icon` jendela = `gdlscrape-logo-dark.png`; file fallback digambar ulang di Python tidak diperlukan karena PNG bundled selalu ada | terhubung |
+| Segoe UI/Inter 12px, Cascadia Mono 11px | `font-body-family`, `font-mono-family`, `default-font-family/size` | connected |
+| Full palette (Window/Base/Button/Link/Highlight/Disabled/Tooltip/Placeholder) | properties `window-bg`, `base-bg`, `link`, `highlight`, `disabled-fg`, `tooltip-*`, `placeholder-fg`, etc. | connected |
+| Dashboard: app bg `#05080e/#f3f7fb`, topBar, accent gradient stops | `app-bg`, `topbar-*`, `accent-stop-1/2/3` (3 rectangle segments) | connected |
+| GDL/SCRAPE brand, tagline, eyebrow, metric, pipeline, READY pill, count badge | properties `brand-*`, `eyebrow-fg`, `metric-*-fg`, `pill-*`, `count-badge-fg` | connected |
+| Panel/card/groupbox bg+border+radius 12/10/14, padding 14/12 | `panel-*`, `card-base-*`, `groupbox-*`, `radius-card`, `pad-card` | connected |
+| Input/editor/log bg+border+radius+focus+selection | `input-*`, `editor-*`, `focus-border`, `*-selection-*` (editor bg from a wrapper Rectangle; std Slint TextEdit does not expose foreground/background) | connected |
+| Button normal/primary/danger/warn/ghost/nav/mini/icon + hover/pressed/disabled/focus | custom `GdlButton` component (TouchArea hover/pressed) + tokens `button-*`, `primary-*`, `danger-*`, `warn-*`, `ghost-*`, `disabled-*` | connected |
+| Checkbox 15px r4, unchecked/checked (`#4a9cff` QSS glyph) | custom `CheckControl` + `control-check.png` | connected |
+| SpinBox buttons 18px, hover, 11px PNG arrows; ComboBox min-width 108, drop-down 22px | custom `SpinControl` + `control-up/down-{dark,light}.png`; tokens `spin-*`, `combo-*` | connected |
+| Progress track/chunk/gradient h7 r4 (base h14 r6) | custom `ProgressTrack` + tokens `progress-*` (chunk uses the gradient start colour; Slint Rectangle has no two-stop gradient) | connected, chunk gradient simplified |
+| Table header/row/alternate/selection, row height 44 | `TableHeader` + custom ScrollView rows, tokens `table-*`, arrays `service-colors`/`status-colors` | connected |
+| transferTabs tab (2px underline, selected teal) + tab base/pane | custom tab bar + tokens `tab-*`, `tab-pane-border` | connected |
+| Scrollbar track/handle/hover, splitter, statusbar, menu, tooltip, dialog | tokens `scrollbar-*`, `splitter-bg`, `statusbar-*`, `menu-*`, `tooltip-*`, `dialog-bg` | tokens connected; scrollbar/menu/tooltip rendered by std Slint components (Queue tools menu drawn as a custom dropdown) |
+| SERVICE_COLORS (9) & STATUS_COLORS (9) | `Theme.service-colors`/`status-colors` + `service_color()`/`status_color()` in Rust | connected |
+| DWM caption dark/light | tokens `dwm-caption-bg`, `dwm-title-fg` (Slint/winit handles the caption; there are no DWM calls) | documented token |
+| `application_icon` + image fallback | header logo dark/light per theme + window `icon` = `gdlscrape-logo-dark.png`; the Python fallback drawing is unnecessary because the bundled PNGs always exist | connected |
 
-## Aset (gallery_dl_app/assets -> crates/gdl_app/assets)
+## Assets (gallery_dl_app/assets -> crates/gdl_app/assets)
 
-| Aset | Penggunaan Slint | Status |
+| Asset | Slint usage | Status |
 | --- | --- | --- |
-| `gdlscrape-logo-dark.png` | logo header saat tema gelap + ikon jendela | terhubung |
-| `gdlscrape-logo-light.png` | logo header saat tema terang | terhubung |
-| `control-up-dark.png` / `control-up-light.png` | panah atas SpinControl sesuai tema | terhubung |
-| `control-down-dark.png` / `control-down-light.png` | panah bawah SpinControl + tombol folder output | terhubung |
-| `control-check.png` | tanda centang CheckControl saat checked | terhubung |
-| `config-options.json`, `config-examples/` | tersedia di `crates/gdl_config/assets/`; katalog config dipakai crate gdl_config (config template di Rust dibangun dari nilai window.py) | terhubung |
+| `gdlscrape-logo-dark.png` | header logo in the dark theme + window icon | connected |
+| `gdlscrape-logo-light.png` | header logo in the light theme | connected |
+| `control-up-dark.png` / `control-up-light.png` | SpinControl up arrow per theme | connected |
+| `control-down-dark.png` / `control-down-light.png` | SpinControl down arrow + output folder button | connected |
+| `control-check.png` | CheckControl check mark when checked | connected |
+| `config-options.json`, `config-examples/` | available in `crates/gdl_config/assets/`; the config catalog is used by the gdl_config crate (the Rust config template is built from window.py values) | connected |
 
-Catatan: ikon aksi vektor Python (`action_icon`: open/paste/trash/download/
-pause/cancel/retry/stop/info/warning/error) tidak punya file PNG di
-`assets/` (di Python digambar prosedural), jadi tombol Slint memakai teks
-persis Python tanpa ikon; panah/check kontrol memakai PNG bundled di atas
-sesuai tugas (2).
+Note: Python's vector action icons (`action_icon`: open/paste/trash/download/
+pause/cancel/retry/stop/info/warning/error) have no PNG files in
+`assets/` (they are drawn procedurally in Python), so Slint buttons use
+exactly Python's text without icons; arrow/check controls use the bundled PNGs
+above per task (2).
 
-## Jendela utama (window.py + dashboard_ui.py)
+## Main window (window.py + dashboard_ui.py)
 
-| Elemen Python | Slint | Status |
+| Python element | Slint | Status |
 | --- | --- | --- |
-| Judul `GdlScrape v{APP_VERSION}`, ukuran 1220x760, min 1000x640 | `title: "GdlScrape " + version-text`, `preferred/min-width/height` | terhubung |
-| Header 78px: logo 38px, `GDL` soft + `SCRAPE` strong, tagline `GALLERY-DL • BATCH PIPELINE` | header Rectangle 78px + logo kondisional tema + teks brand/tagline (ID: `ALUR BATCH`) | terhubung |
-| `LANG` + combo English/Indonesia (108px), `THEME` + combo Dark/Light (84px) | ComboBox header; bahasa mengganti label utama + teks bantuan | terhubung |
-| Pill `READY`/`RUNNING`/`GALLERY-DL MISSING` (statusPill/good/bad) | pill kustom dari `refresh_env()`/`running_ready_label()` crate | terhubung |
-| Versi `v{version} • DESKTOP` | teks header dari `CARGO_PKG_VERSION` workspace Cargo | terhubung |
-| Accent line 2px gradient | 3 segmen `accent-stop-1/2/3` | terhubung |
-| Mode compact menyembunyikan tagline+versi saat sempit | properti `compact-mode` (toggle dari Feature Hub) menyembunyikan tagline/versi + rail | terhubung |
-| Splitter kiri 330 / kanan stretch | HorizontalBox: rail 340px tetap + dashboard stretch | terhubung (splitter drag tidak ada di Slint) |
-| Status bar bawah 24px teks status | Rectangle statusbar + `status-text` dari `QueueCounts` | terhubung |
+| Title `GdlScrape v{APP_VERSION}`, size 1220x760, min 1000x640 | `title: "GdlScrape " + version-text`, `preferred/min-width/height` | connected |
+| 78px header: 38px logo, soft `GDL` + strong `SCRAPE`, tagline `GALLERY-DL • BATCH PIPELINE` | header Rectangle 78px + theme-conditional logo + brand/tagline text (ID: `ALUR BATCH`) | connected |
+| `LANG` + English/Indonesia combo (108px), `THEME` + Dark/Light combo (84px) | header ComboBoxes; language swaps the main labels + help text | connected |
+| `READY`/`RUNNING`/`GALLERY-DL MISSING` pill (statusPill/good/bad) | custom pill from the `refresh_env()`/`running_ready_label()` crate | connected |
+| Version `v{version} • DESKTOP` | header text from the workspace Cargo `CARGO_PKG_VERSION` | connected |
+| 2px accent gradient line | 3 segments `accent-stop-1/2/3` | connected |
+| Compact mode hides tagline+version when narrow | `compact-mode` property (toggled from Feature Hub) hides tagline/version + rail | connected |
+| Splitter left 330 / right stretch | HorizontalBox: fixed 340px rail + stretching dashboard | connected (splitter drag is not available in Slint) |
+| Bottom status bar 24px status text | statusbar Rectangle + `status-text` from `QueueCounts` | connected |
 
-## Rail kiri (dashboard_ui)
+## Left rail (dashboard_ui)
 
-| Elemen Python | Slint | Status |
+| Python element | Slint | Status |
 | --- | --- | --- |
-| Kartu LINKS / COMMANDS + badge `N LINKS` | Panel + Eyebrow + `entry-count-text` | terhubung |
-| Editor `txt_commands` placeholder `Paste URL or full gallery-dl command / One entry per line…`, min-height 190 | TextEdit mono di wrapper editor, `commands-text`, debounce 120ms -> `rebuild_from_text` | terhubung |
-| Tombol Import (open), Paste (paste), Clear (trash) grid 2 kolom | GdlButton Import/Paste/Clear (grid: Import, Paste sebaris; Clear 1 baris penuh) | terhubung |
-| Label `No file loaded` / nama file | `loaded-file-text` dari `loaded_file_label()` | terhubung |
-| Kartu DESTINATION: edit `./downloads` + tombol folder 38px, hint override, `Open output folder` ghost | LineEdit + tombol ikon folder + hint EN/ID + GdlButton ghost | terhubung |
-| Kartu COMMON SETTINGS: Workers spin 1..32 (=3), Cookies combo, Retries spin 0..20, Delay spin 0..1440 ` min`, Compress + combo zip/7z/tar, PNG → WebP | SpinControl kustom, ComboBox `cookies-items`/`archive-items`, CheckControl | terhubung |
-| Panel kontrol: `DOWNLOAD` primary, `Pause`, `Retry`, `Cancel Row`, `STOP` danger (awal disabled) | GdlButton primary/normal/danger, enabled dari `running`/`retry-enabled-prop` | terhubung |
+| LINKS / COMMANDS card + `N LINKS` badge | Panel + Eyebrow + `entry-count-text` | connected |
+| `txt_commands` editor, placeholder `Paste URL or full gallery-dl command / One entry per line…`, min-height 190 | mono TextEdit in an editor wrapper, `commands-text`, 120ms debounce -> `rebuild_from_text` | connected |
+| Import (open), Paste (paste), Clear (trash) buttons, 2-column grid | GdlButton Import/Paste/Clear (grid: Import and Paste on one row; Clear on its own full row) | connected |
+| `No file loaded` label / file name | `loaded-file-text` from `loaded_file_label()` | connected |
+| DESTINATION card: edit `./downloads` + 38px folder button, override hint, `Open output folder` ghost | LineEdit + folder icon button + EN/ID hint + GdlButton ghost | connected |
+| COMMON SETTINGS card: Workers spin 1..32 (=3), Cookies combo, Retries spin 0..20, Delay spin 0..1440 ` min`, Compress + zip/7z/tar combo, PNG → WebP | custom SpinControl, ComboBox `cookies-items`/`archive-items`, CheckControl | connected |
+| Control panel: primary `DOWNLOAD`, `Pause`, `Retry`, `Cancel Row`, danger `STOP` (initially disabled) | GdlButton primary/normal/danger, enabled from `running`/`retry-enabled-prop` | connected |
 
-## Dashboard kanan (dashboard_ui)
+## Right dashboard (dashboard_ui)
 
-| Elemen Python | Slint | Status |
+| Python element | Slint | Status |
 | --- | --- | --- |
-| Metrik THROUGHPUT `0.0 jobs/min`, COMPLETED `0 / 0`, FILES `0` (purple), ETA `—` | MetricBlock x4 dari controller (rate dihitung seperti `_update_counts`) | terhubung |
-| ActivityGraph 48 sampel, tinggi 46..58 | `ActivityGraph` batang dari `activity-level` (formula dashboard); tanpa data (`total==0 && active==0`) level `0.0` sehingga grafik kosong — tidak ada sampel palsu | terhubung (batang, bukan polyline) |
-| PIPELINE + ringkasan `0/0 · Done 0 · Failed 0 · Stopped 0`, COMPLETION progress + `ETA: —`, ACTIVE WORKERS progress + `0 / 3` | Panel pipeline + ProgressTrack x2 + teks dari `QueueCounts`/controller lokal | terhubung |
-| Action bar: ADD DOWNLOADS, CONFIG, QUEUE TOOLS, MANAGE, HELP (Preview/Dedupe hidden) | GdlButton sebaris; QUEUE TOOLS membuka dropdown menu 3 item (Preview queued commands / Remove exact duplicate jobs / Edit queue options and filters…) | terhubung |
-| Tab TRANSFERS/LOG/WORKERS/HISTORY | tab bar kustom + 4 halaman di bawah | terhubung |
+| THROUGHPUT `0.0 jobs/min`, COMPLETED `0 / 0`, FILES `0` (purple), ETA `—` metrics | MetricBlock x4 from the controller (rate computed like `_update_counts`) | connected |
+| ActivityGraph 48 samples, height 46..58 | `ActivityGraph` bars from `activity-level` (dashboard formula); with no data (`total==0 && active==0`) the level is `0.0`, so the graph is empty — no fake samples | connected (bars, not a polyline) |
+| PIPELINE + summary `0/0 · Done 0 · Failed 0 · Stopped 0`, COMPLETION progress + `ETA: —`, ACTIVE WORKERS progress + `0 / 3` | pipeline Panel + ProgressTrack x2 + text from `QueueCounts`/local controller | connected |
+| Action bar: ADD DOWNLOADS, CONFIG, QUEUE TOOLS, MANAGE, HELP (Preview/Dedupe hidden) | one row of GdlButtons; QUEUE TOOLS opens a 3-item dropdown menu (Preview queued commands / Remove exact duplicate jobs / Edit queue options and filters…) | connected |
+| TRANSFERS/LOG/WORKERS/HISTORY tabs | custom tab bar + 4 pages below | connected |
 
-## Halaman TRANSFERS (dashboard queue_page)
+## TRANSFERS page (dashboard queue_page)
 
-| Elemen Python | Slint | Status |
+| Python element | Slint | Status |
 | --- | --- | --- |
-| Label `TRANSFERS`, search `Filter transfers` (max 260), combo All/Queued/Running/Done/Failed/Stopped/Cancelled | SectionLabel + LineEdit 260px + ComboBox filter EN/ID | terhubung |
-| Tabel 7 kolom `# Service ID Destination Tag Status Files`, lebar 38/100/125/250/95/92/105, row 44, pilih baris | header + ScrollView rows dari `populate_queue_table` display model (filter `apply_queue_filter`), warna status/service dari themes.py, klik, Ctrl+klik, dan Shift+klik memetakan baris tampil ke `selection` controller | terhubung |
-| Context menu antrean (`QUEUE_CONTEXT_MENU_ACTIONS`) | klik baris memilih; aksi menu konteks diekspos lewat QUEUE TOOLS + tombol kontrol (Cancel/Retry) | terhubung sebagian (tanpa menu klik-kanan) |
+| `TRANSFERS` label, search `Filter transfers` (max 260), All/Queued/Running/Done/Failed/Stopped/Cancelled combo | SectionLabel + 260px LineEdit + EN/ID filter ComboBox | connected |
+| 7-column table `# Service ID Destination Tag Status Files`, widths 38/100/125/250/95/92/105, row 44, row selection | header + ScrollView rows from the `populate_queue_table` display model (`apply_queue_filter`), status/service colours from themes.py; click, Ctrl+click, and Shift+click map visible rows to the controller `selection` | connected |
+| Queue context menu (`QUEUE_CONTEXT_MENU_ACTIONS`) | clicking a row selects it; context-menu actions are exposed through QUEUE TOOLS + control buttons (Cancel/Retry) | partially connected (no right-click menu) |
 
-## Halaman LOG (dashboard log_page)
+## LOG page (dashboard log_page)
 
-| Elemen Python | Slint | Status |
+| Python element | Slint | Status |
 | --- | --- | --- |
-| Label `LIVE LOG`, combo filter All/Error/Warning/Done/Current worker lines + `Worker N` dinamis, hitungan `Done 0   Failed 0` | SectionLabel + ComboBox (+item Worker 1..N dari spin workers) + `log-counts-text` | terhubung |
-| `log_all` read-only mono, placeholder `Combined logs will appear here.` | TextEdit read-only di wrapper editor + placeholder | terhubung |
+| `LIVE LOG` label, All/Error/Warning/Done/Current worker lines filter combo + dynamic `Worker N`, counts `Done 0   Failed 0` | SectionLabel + ComboBox (+ Worker 1..N items from the workers spin) + `log-counts-text` | connected |
+| `log_all` read-only mono, placeholder `Combined logs will appear here.` | read-only TextEdit in an editor wrapper + placeholder | connected |
 
-## Halaman WORKERS (dashboard worker_page)
+## WORKERS page (dashboard worker_page)
 
-| Elemen Python | Slint | Status |
+| Python element | Slint | Status |
 | --- | --- | --- |
-| Tabel `Worker / Status / Current Link`, kolom link stretch | header + rows dari `controller.worker_rows` | terhubung |
+| `Worker / Status / Current Link` table, link column stretches | header + rows from `controller.worker_rows` | connected |
 
-## Halaman HISTORY (dashboard history_page)
+## HISTORY page (dashboard history_page)
 
-| Elemen Python | Slint | Status |
+| Python element | Slint | Status |
 | --- | --- | --- |
-| Label `HISTORY`, tombol Refresh + Clear | SectionLabel + GdlButton mini | terhubung |
-| Tabel `Time / Status / Service / ID / URL` (URL stretch) | header + rows dari `FeatureStore::list_history` | terhubung |
+| `HISTORY` label, Refresh + Clear buttons | SectionLabel + mini GdlButton | connected |
+| `Time / Status / Service / ID / URL` table (URL stretches) | header + rows from `FeatureStore::list_history` | connected |
 
-## Halaman RUN (ui_shell side_tab_run)
+## RUN page (ui_shell side_tab_run)
 
-| Elemen Python | Slint | Status |
+| Python element | Slint | Status |
 | --- | --- | --- |
-| Kartu Run Config: Workers, Cookies, Output dir (+`…`), Retries, Delay | Panel + kontrol yang sama (binding properti yang sama dengan rail kiri) | terhubung |
-| Kartu Progress: progress bar, ringkasan, `ETA: -` | Panel + ProgressTrack + teks pipeline | terhubung |
-| Kartu Controls: Start primary, Pause, Cancel Row, Stop danger, Retry Failed warn | Panel + GdlButton primary/danger/warn | terhubung |
-| Kartu Quick Tools 10 tombol: Help, Composer, Templates, Import Preview, Preview, Dedupe, Save Session, Load Session, Health Check, Feature Hub + hint | grid 2 kolom 10 tombol + hint EN/ID | terhubung |
+| Run Config card: Workers, Cookies, Output dir (+`…`), Retries, Delay | Panel + the same controls (same property bindings as the left rail) | connected |
+| Progress card: progress bar, summary, `ETA: -` | Panel + ProgressTrack + pipeline text | connected |
+| Controls card: primary Start, Pause, Cancel Row, danger Stop, warn Retry Failed | Panel + GdlButton primary/danger/warn | connected |
+| Quick Tools card with 10 buttons: Help, Composer, Templates, Import Preview, Preview, Dedupe, Save Session, Load Session, Health Check, Feature Hub + hint | 2-column grid of 10 buttons + EN/ID hint | connected |
 
-## Halaman TOOLS (ui_shell _build_main_tools_page)
+## TOOLS page (ui_shell _build_main_tools_page)
 
-| Elemen Python | Slint | Status |
+| Python element | Slint | Status |
 | --- | --- | --- |
-| Judul `Main Tools` + note Queue/Reports | SectionLabel + SubtleText | terhubung |
-| Kartu Queue 6 aksi (Resume Unfinished, Group/Sort, Dry-run, Retry Strategy, Rate Policy, Output by Tag) + hint per aksi | ToolRow (tombol+hint) x6 | terhubung |
-| Kartu Reports 6 aksi (Export Failed, Export Logs, Analyze Logs, Error CSV, Error HTML, Audit HTML) + hint | ToolRow x6 | terhubung |
+| `Main Tools` title + Queue/Reports note | SectionLabel + SubtleText | connected |
+| Queue card, 6 actions (Resume Unfinished, Group/Sort, Dry-run, Retry Strategy, Rate Policy, Output by Tag) + per-action hint | ToolRow (button+hint) x6 | connected |
+| Reports card, 6 actions (Export Failed, Export Logs, Analyze Logs, Error CSV, Error HTML, Audit HTML) + hint | ToolRow x6 | connected |
 
-## Halaman SYSTEM (ui_shell side_tab_system)
+## SYSTEM page (ui_shell side_tab_system)
 
-| Elemen Python | Slint | Status |
+| Python element | Slint | Status |
 | --- | --- | --- |
-| Kartu System: `gallery-dl` (read-only + Set), `Config` (read-only + Choose) | Panel + LineEdit read-only + tombol Set/Choose (dialog berkas rfd di thread) | terhubung |
-| Kartu Quick Checks 6 tombol: Health Check, Check gallery-dl version, Validate Config, Open/Create Config, Download Composer, Open Default Output | Panel + 6 GdlButton | terhubung |
+| System card: `gallery-dl` (read-only + Set), `Config` (read-only + Choose) | Panel + read-only LineEdit + Set/Choose buttons (rfd file dialog on a thread) | connected |
+| Quick Checks card, 6 buttons: Health Check, Check gallery-dl version, Validate Config, Open/Create Config, Download Composer, Open Default Output | Panel + 6 GdlButtons | connected |
 
-## Dialog Feature Hub (ui_shell _build_feature_hub_dialog 740x480)
+## Feature Hub dialog (ui_shell _build_feature_hub_dialog 740x480)
 
-| Elemen Python | Slint | Status |
+| Python element | Slint | Status |
 | --- | --- | --- |
-| Judul `Feature Hub - Tools`, nav kiri 142px: Profiles/Archive/Compress/System/Interface + note | overlay kustom 740x480 + nav GdlButton + note | terhubung |
-| Profiles & Data: Export Current TXT, Save Project Profile, Load Project Profile, Open App Data Folder | ToolRow x4 | terhubung |
-| Archive & Backups: gallery-dl Archive (Archive Help, Archive Path Assistant, Export Archive Config) + Backups (Backup Config, Backup App Data, Scan Output Folder) | 2 Panel + ToolRow x6 | terhubung |
-| Compression: Compress after successful download, Archive format, Max per part (none/2 GB/4 GB/8 GB, disabled), Convert PNG to WebP, tip ZIP/7z/Pillow | Panel + CheckControl/ComboBox (part disabled) + tip | terhubung |
-| System Advanced: Open/Create Config, Config Template, Dependency Helper | ToolRow x3 | terhubung |
-| Interface Helpers: teks GUI scaling/portable/tray + Toggle Theme, Toggle Compact Mode, Audit Mode, Settings Snapshot | info Panel + grid 4 tombol | terhubung |
+| `Feature Hub - Tools` title, 142px left nav: Profiles/Archive/Compress/System/Interface + note | custom 740x480 overlay + GdlButton nav + note | connected |
+| Profiles & Data: Export Current TXT, Save Project Profile, Load Project Profile, Open App Data Folder | ToolRow x4 | connected |
+| Archive & Backups: gallery-dl Archive (Archive Help, Archive Path Assistant, Export Archive Config) + Backups (Backup Config, Backup App Data, Scan Output Folder) | 2 Panels + ToolRow x6 | connected |
+| Compression: Compress after successful download, Archive format, Max per part (none/2 GB/4 GB/8 GB, disabled), Convert PNG to WebP, ZIP/7z/Pillow tip | Panel + CheckControl/ComboBox (part disabled) + tip | connected |
+| System Advanced: Open/Create Config, Config Template, Dependency Helper | ToolRow x3 | connected |
+| Interface Helpers: GUI scaling/portable/tray text + Toggle Theme, Toggle Compact Mode, Audit Mode, Settings Snapshot | info Panel + 4-button grid | connected |
 
-## Dialog Help Center (ui_shell open_help_center 760x560)
+## Help Center dialog (ui_shell open_help_center 760x560)
 
-| Elemen Python | Slint | Status |
+| Python element | Slint | Status |
 | --- | --- | --- |
-| Judul, subtitle, teks bantuan `database_help_text` | overlay + TextEdit read-only dari `gdl_reports::database_help_text` EN/ID | terhubung |
-| Copy Guide, Export TXT, Export CSV, Export XLSX, Export Pack, Close | 6 GdlButton; export menulis berkas template ke app-data dir | terhubung (Copy Guide: clipboard tidak tersedia di Slint 1.19 — diarahkan ke Export TXT) |
+| Title, subtitle, `database_help_text` help text | overlay + read-only TextEdit from `gdl_reports::database_help_text` EN/ID | connected |
+| Copy Guide, Export TXT, Export CSV, Export XLSX, Export Pack, Close | 6 GdlButtons; export writes template files to the app-data dir | connected (Copy Guide: clipboard is not available in Slint 1.19 — routed to Export TXT) |
 
-## Dialog pesan (reports.show_scroll_message/show_compact_message)
+## Message dialog (reports.show_scroll_message/show_compact_message)
 
-| Elemen Python | Slint | Status |
+| Python element | Slint | Status |
 | --- | --- | --- |
-| Dialog info/warning/error dengan teks panjang + Close | overlay pesan generik (judul+TextEdit+Close) untuk preview, health, version, validate, analyze, group/sort, dry-run, archive help, manage, composer, dll. | terhubung |
-| `QMessageBox.question` (Clear/Dedupe/Target warning/Delayed start) | modal `PopupWindow` (`no-auto-close`) di `ui/dialogs.slint`: `QueueServices::confirm` tidak lagi auto-yes — ia mencatat permintaan dan menjawab "no" sehingga aksi batal bersih; tombol Confirm mengaktifkan token persetujuan satu kali lalu aksi asal dijalankan ulang, tombol Cancel membuang permintaan tanpa aksi apa pun | terhubung |
-| Tooltip/status-tip per kontrol (`_describe`) | Slint 1.19 tidak menyediakan tooltip kustom; deskripsi yang sama ditampilkan sebagai teks hint tetap di halaman Tools/Feature Hub dan di dialog pesan | terhubung sebagai hint |
+| info/warning/error dialog with long text + Close | generic message overlay (title+TextEdit+Close) for preview, health, version, validate, analyze, group/sort, dry-run, archive help, manage, composer, etc. | connected |
+| `QMessageBox.question` (Clear/Dedupe/Target warning/Delayed start) | modal `PopupWindow` (`no-auto-close`) in `ui/dialogs.slint`: `QueueServices::confirm` no longer auto-yes — it records the request and answers "no" so the action cancels cleanly; the Confirm button arms a one-shot approval token and re-runs the original action, while Cancel discards the request without any action | connected |
+| Tooltip/status tip per control (`_describe`) | Slint 1.19 has no custom tooltip; the same description is shown as fixed hint text on the Tools/Feature Hub pages and in the message dialog | connected as hints |
 
-## window.py — state & shortcut
+## window.py — state & shortcuts
 
-| Elemen Python | Slint/Rust | Status |
+| Python element | Slint/Rust | Status |
 | --- | --- | --- |
-| `resize(1220,760)`, `setMinimumSize(1000,640)`, `setWindowTitle` | properti Window + `version-text` | terhubung |
-| Engine flag `--gallery-dl` diteruskan sebagai argumen (tanpa shell) | `engine_mode()` di main.rs (test dipertahankan) | terhubung |
-| Shortcut Ctrl+O/S/Ctrl+Return/Ctrl+Shift+P/Ctrl+L/F5 | `FocusScope` di `ui/main.slint` meneruskan tombol ke tindakan aplikasi | terhubung saat scope menerima fokus |
-| Bahasa EN/ID (`apply_language_to_ui` + translation pairs) | label utama EN/ID di Slint + teks bantuan/ekspor EN/ID dari gdl_reports; terjemahan dialog lanjutan mengikuti teks crate | terhubung untuk label utama |
-| Tray icon & notifikasi selesai | `notify_finished()` mencatat pesan services (`Finished`); tidak ada tray Slint | sebagian (log/dialog) |
+| `resize(1220,760)`, `setMinimumSize(1000,640)`, `setWindowTitle` | Window properties + `version-text` | connected |
+| Engine flag `--gallery-dl` forwarded as arguments (no shell) | `engine_mode()` in main.rs (test kept) | connected |
+| Shortcuts Ctrl+O/S/Ctrl+Return/Ctrl+Shift+P/Ctrl+L/F5 | `FocusScope` in `ui/main.slint` forwards keys to application actions | connected (the scope wraps the whole window content) |
+| Language EN/ID (`apply_language_to_ui` + translation pairs) | main EN/ID labels in Slint + help/export text EN/ID from gdl_reports; deeper dialog translations follow the crate text | connected for the main labels |
+| Tray icon & finish notification | `notify_finished()` records a services message (`Finished`); there is no Slint tray | partial (log/dialog) |
 
-## Penghubungan crate (sejauh memungkinkan)
+## Crate wiring (as far as possible)
 
-| Crate | Terhubung lewat | Status |
+| Crate | Wired through | Status |
 | --- | --- | --- |
-| gdl_core | `find_gallery_dl`, `detect_config_path`, `dependency_status`, `app_data_dir`, `redact_sensitive_text`, `open_path`, `atomic_write_text`, `read_text_safely`, `safe_expand_path`, model Job | terhubung |
-| gdl_queue | `QueueController::with_parts`, rebuild/debounce/delayed-start polling, start/pause/stop/retry/cancel, drain worker events, dedupe, filter/search, autosave restore, counts/ETA/log buffer, import reader | terhubung |
-| gdl_worker | `DownloadWorkerFactory` sebagai `WorkerFactory` controller (subprocess arg-list tanpa shell di thread worker) | terhubung |
-| gdl_reports | export failed/logs/txt/error CSV/error HTML/audit HTML, log analyzer, dependency helper, archive help/config example, backup config/app-data, scan output, template pack/CSV/XLSX, save-read file helpers, `toggle_audit_mode`, `database_help_text` | terhubung |
-| gdl_store | `FeatureStore` (FEATURE_DB): begin/mark/finish run, library result, history record/list/clear via `GuiServices` | terhubung |
-| gdl_config | `parse_config_json` + `inspect_config` untuk Validate Config; template JSON hasil builder mengikuti window.py | terhubung |
-| gdl_links | resep URL dan ekstraksi target digunakan oleh Link Builder dan Composer | terhubung |
-| gdl_manage | akun, library, jadwal, pemulihan, dan clipboard melalui callback Manage dan polling aplikasi | terhubung |
-## Manage dan Link Builder
+| gdl_core | `find_gallery_dl`, `detect_config_path`, `dependency_status`, `app_data_dir`, `redact_sensitive_text`, `open_path`, `atomic_write_text`, `read_text_safely`, `safe_expand_path`, Job model | connected |
+| gdl_queue | `QueueController::with_parts`, rebuild/debounce/delayed-start polling, start/pause/stop/retry/cancel, drain worker events, dedupe, filter/search, autosave restore, counts/ETA/log buffer, import reader | connected |
+| gdl_worker | `DownloadWorkerFactory` as the controller `WorkerFactory` (subprocess argument list without a shell on worker threads) | connected |
+| gdl_reports | export failed/logs/txt/error CSV/error HTML/audit HTML, log analyzer, dependency helper, archive help/config example, backup config/app-data, scan output, template pack/CSV/XLSX, save-read file helpers, `toggle_audit_mode`, `database_help_text` | connected |
+| gdl_store | `FeatureStore` (FEATURE_DB): begin/mark/finish run, library result, history record/list/clear via `GuiServices` | connected |
+| gdl_config | `parse_config_json` + `inspect_config` for Validate Config; the template JSON from the builder follows window.py | connected |
+| gdl_links | URL recipes and target extraction used by Link Builder and Composer | connected |
+| gdl_manage | accounts, library, schedules, recovery, and clipboard through Manage callbacks and application polling | connected |
+## Manage and Link Builder
 
-| Sumber Python | Implementasi Slint/Rust |
+| Python source | Slint/Rust implementation |
 | --- | --- |
-| `management.py` | `ui/manage.slint`, `pages/manage.rs`, dan callback di `app.rs` menangani profil akun, library, jadwal, cache, serta pengaturan clipboard |
-| `link_builder.py` | `ui/link_builder.slint`, `pages/link_builder.rs`, dan callback di `app.rs` menangani pilihan resep, input batch, preview, impor/ekspor, dan penambahan ke antrean |
-| Konfirmasi tindakan akun dan cache | Aksi Manage menggunakan alur konfirmasi modal aplikasi |
+| `management.py` | `ui/manage.slint`, `pages/manage.rs`, and callbacks in `app.rs` handle account profiles, library, schedules, cache, and clipboard settings |
+| `link_builder.py` | `ui/link_builder.slint`, `pages/link_builder.rs`, and callbacks in `app.rs` handle recipe choice, batch input, preview, import/export, and adding to the queue |
+| Account and cache action confirmations | Manage actions use the application's modal confirmation flow |
 
-## Structured editors, Reports, dan Composer Studio
+## Structured editors, Reports, and Composer Studio
 
 | Python UI source | Slint component | Status |
 | --- | --- | --- |
@@ -210,10 +208,10 @@ sesuai tugas (2).
 | `ui_shell.py` Tools queue actions | `ui/tools.slint` rows + `pages/tools.rs` | Connected: Sort by Service / Sort by Tag rows added and routed; queue sort stops while downloads run |
 | `window.py` close behaviour | `pages/reports.rs::should_confirm_close` + `app.rs` close-request hook | Connected: confirmation modal via existing `ConfirmDialog`, autosave on close |
 
-Catatan deviasi sadar (tahap 2 studio): editor Python tertanam inline
-per-opsi pada form situs; di Slint mereka menjadi tab studio tersendiri
-yang beroperasi pada situs terpilih (`file-filter`, `filename`/
-`directory`, kunci terstruktur terpilih, daftar postprocessor situs),
-dengan hasil yang sama di draft config. Clippy `gdl_app` bersih tanpa
-`allow(dead_code)` di modul editor; API paritas khusus test
-(`set_snapshot`/`row_tuples`/`value_pairs`) ditandai `#[cfg(test)]`.
+Deliberate deviation notes (stage-2 studio): Python editors were embedded
+inline per option in the site form; in Slint they become separate studio tabs
+that operate on the selected site (`file-filter`, `filename`/
+`directory`, selected structured key, site postprocessor list), with the same
+result in the config draft. Clippy for `gdl_app` is clean without
+`allow(dead_code)` in the editor modules; test-only parity APIs
+(`set_snapshot`/`row_tuples`/`value_pairs`) are marked `#[cfg(test)]`.

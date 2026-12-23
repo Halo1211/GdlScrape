@@ -34367,6 +34367,19 @@ true
 "adultphotosetstag",
 "object"
 ],
+"aethy": [
+"",
+"base",
+"mastodon",
+"mastodonbookmark",
+"mastodonfavorite",
+"mastodonfollowing",
+"mastodonhashtag",
+"mastodonlist",
+"mastodonstatus",
+"mastodonuser",
+"object"
+],
 "agnph": [
 "",
 "agnph",
@@ -34374,15 +34387,6 @@ true
 "agnphtag",
 "base",
 "booru",
-"object"
-],
-"ahottie": [
-"",
-"ahottie",
-"ahottiegallery",
-"ahottiesearch",
-"ahottietag",
-"gallery",
 "object"
 ],
 "aibooru": [
@@ -34529,6 +34533,16 @@ true
 "aryionsearch",
 "aryiontag",
 "aryionwatch",
+"object"
+],
+"asurascans": [
+"",
+"asurascansbase",
+"asurascanschapter",
+"asurascansmanga",
+"chapter",
+"gallery",
+"manga",
 "object"
 ],
 "atfbooru": [
@@ -34686,6 +34700,26 @@ true
 "xenforopost",
 "xenforoprofile",
 "xenforothread"
+],
+"blep": [
+"",
+"base",
+"danbooru",
+"danbooruartist",
+"danbooruartistsearch",
+"danboorupool",
+"danboorupopular",
+"danboorupost",
+"danboorutag",
+"e621",
+"e621artist",
+"e621artistsearch",
+"e621favorite",
+"e621pool",
+"e621popular",
+"e621post",
+"e621tag",
+"object"
 ],
 "blogger": [
 "",
@@ -34851,6 +34885,14 @@ true
 "lolisafealbum",
 "object"
 ],
+"candybooru": [
+"",
+"base",
+"object",
+"shimmie2",
+"shimmie2post",
+"shimmie2tag"
+],
 "cara": [
 "",
 "cara",
@@ -34865,14 +34907,6 @@ true
 "gallery",
 "object"
 ],
-"cavemanon": [
-"",
-"base",
-"object",
-"shimmie2",
-"shimmie2post",
-"shimmie2tag"
-],
 "celebforum": [
 "",
 "base",
@@ -34886,6 +34920,12 @@ true
 "xenforopost",
 "xenforoprofile",
 "xenforothread"
+],
+"cgcosplay": [
+"",
+"cgcosplay",
+"cgcosplaypost",
+"object"
 ],
 "chelseacrew": [
 "",
@@ -35047,6 +35087,20 @@ true
 "manga",
 "object"
 ],
+"darkwanderer": [
+"",
+"base",
+"object",
+"xenforo",
+"xenforoforum",
+"xenforomediaalbum",
+"xenforomediacategory",
+"xenforomediaitem",
+"xenforomediauser",
+"xenforopost",
+"xenforoprofile",
+"xenforothread"
+],
 "dcinside": [
 "",
 "dcinsidegallery",
@@ -35163,26 +35217,6 @@ true
 "e621tag",
 "object"
 ],
-"e6ai": [
-"",
-"base",
-"danbooru",
-"danbooruartist",
-"danbooruartistsearch",
-"danboorupool",
-"danboorupopular",
-"danboorupost",
-"danboorutag",
-"e621",
-"e621artist",
-"e621artistsearch",
-"e621favorite",
-"e621pool",
-"e621popular",
-"e621post",
-"e621tag",
-"object"
-],
 "e926": [
 "",
 "base",
@@ -35223,6 +35257,15 @@ true
 "eromealbum",
 "eromesearch",
 "eromeuser",
+"object"
+],
+"eshuushuu": [
+"",
+"eshuushuu",
+"eshuushuupopular",
+"eshuushuupost",
+"eshuushuurecommended",
+"eshuushuusearch",
 "object"
 ],
 "everia": [
@@ -35303,6 +35346,7 @@ true
 ],
 "fapello": [
 "",
+"fapello",
 "fapellomodel",
 "fapellopath",
 "fapellopost",
@@ -35321,6 +35365,19 @@ true
 "shopify",
 "shopifycollection",
 "shopifyproduct"
+],
+"fastpic": [
+"",
+"fastpicimage",
+"imagehostimage",
+"object"
+],
+"febri": [
+"",
+"febri",
+"febriarticle",
+"febritopics",
+"object"
 ],
 "fikfap": [
 "",
@@ -35368,6 +35425,26 @@ true
 "flickrimage",
 "flickrsearch",
 "flickruser",
+"object"
+],
+"floofgens": [
+"",
+"base",
+"danbooru",
+"danbooruartist",
+"danbooruartistsearch",
+"danboorupool",
+"danboorupopular",
+"danboorupost",
+"danboorutag",
+"e621",
+"e621artist",
+"e621artistsearch",
+"e621favorite",
+"e621pool",
+"e621popular",
+"e621post",
+"e621tag",
 "object"
 ],
 "foolfuuka": [
@@ -35519,6 +35596,7 @@ true
 "goonbox",
 "goonboxalbum",
 "goonboximage",
+"goonboxuser",
 "object"
 ],
 "gurochan": [
@@ -35582,6 +35660,15 @@ true
 "gallery",
 "hentaicosplays",
 "hentaicosplaysgallery",
+"object"
+],
+"hentaidad": [
+"",
+"gallery",
+"hentaidad",
+"hentaidadgallery",
+"hentaidadsearch",
+"hentaidadtag",
 "object"
 ],
 "hentaienvy": [
@@ -35703,6 +35790,26 @@ true
 "hitomitag",
 "object"
 ],
+"hmofa": [
+"",
+"base",
+"danbooru",
+"danbooruartist",
+"danbooruartistsearch",
+"danboorupool",
+"danboorupopular",
+"danboorupost",
+"danboorutag",
+"e621",
+"e621artist",
+"e621artistsearch",
+"e621favorite",
+"e621pool",
+"e621popular",
+"e621post",
+"e621tag",
+"object"
+],
 "horne": [
 "",
 "base",
@@ -35798,6 +35905,7 @@ true
 "",
 "acidimgimage",
 "fappicimage",
+"fastpicimage",
 "imagehostimage",
 "imagetwistgallery",
 "imagetwistimage",
@@ -35984,12 +36092,15 @@ true
 "instagramfollowers",
 "instagramfollowing",
 "instagramhighlights",
+"instagramhighlightscovers",
 "instagraminfo",
 "instagramphotos",
 "instagrampost",
 "instagramposts",
 "instagramreels",
+"instagramreposts",
 "instagramsaved",
+"instagramshare",
 "instagramstories",
 "instagramstoriestray",
 "instagramtag",
@@ -36455,6 +36566,19 @@ true
 "mastodonuser",
 "object"
 ],
+"mastodon.art": [
+"",
+"base",
+"mastodon",
+"mastodonbookmark",
+"mastodonfavorite",
+"mastodonfollowing",
+"mastodonhashtag",
+"mastodonlist",
+"mastodonstatus",
+"mastodonuser",
+"object"
+],
 "mastodon.social": [
 "",
 "base",
@@ -36843,11 +36967,15 @@ true
 ],
 "onlyhaven": [
 "",
+"dispatch",
 "object",
 "onlyhaven",
+"onlyhavendm",
 "onlyhavenpost",
 "onlyhavenposts",
-"onlyhavenuser"
+"onlyhavenuser",
+"onlyhavenuserdms",
+"onlyhavenuserposts"
 ],
 "paheal": [
 "",
@@ -37089,11 +37217,22 @@ true
 "poringasearch",
 "poringauser"
 ],
+"porngifpic": [
+"",
+"object",
+"porngifpic",
+"porngifpicboard",
+"porngifpiccategory",
+"porngifpicpin",
+"porngifpicsearch",
+"porngifpicuser"
+],
 "pornhub": [
 "",
 "dispatch",
 "object",
 "pornhub",
+"pornhubasset",
 "pornhubgallery",
 "pornhubgif",
 "pornhubgifs",
@@ -37636,7 +37775,10 @@ true
 "steamcommunity": [
 "",
 "object",
-"steamcommunitysharedfile"
+"steamcommunity",
+"steamcommunitygame",
+"steamcommunitysharedfile",
+"steamcommunityuser"
 ],
 "steamgriddb": [
 "",
@@ -37813,6 +37955,13 @@ true
 "xenforoprofile",
 "xenforothread"
 ],
+"thehentai": [
+"",
+"gallery",
+"object",
+"thehentaigallery",
+"thehentaitag"
+],
 "thehentaiworld": [
 "",
 "object",
@@ -37850,6 +37999,14 @@ true
 "tiktokuser",
 "tiktokvmpost"
 ],
+"tistory": [
+"",
+"object",
+"tistory",
+"tistoryarticle",
+"tistoryblog",
+"tistorydirectlink"
+],
 "titsintops": [
 "",
 "base",
@@ -37870,11 +38027,19 @@ true
 "object",
 "tmohentaigallery"
 ],
+"topfaps": [
+"",
+"object",
+"topfaps",
+"topfapsmodel",
+"topfapspost"
+],
 "toyhouse": [
 "",
 "object",
 "toyhouse",
 "toyhouseart",
+"toyhousecharactergallery",
 "toyhouseimage"
 ],
 "tumblr": [
@@ -37923,6 +38088,14 @@ true
 "turboimagehostgallery",
 "turboimagehostimage"
 ],
+"tw6": [
+"",
+"object",
+"tw6",
+"tw6post",
+"tw6search",
+"tw6user"
+],
 "twibooru": [
 "",
 "base",
@@ -37938,6 +38111,7 @@ true
 "dispatch",
 "object",
 "twitter",
+"twitterarticles",
 "twitteravatar",
 "twitterbackground",
 "twitterbookmark",
@@ -37957,6 +38131,7 @@ true
 "twittermedia",
 "twitternotifications",
 "twitterquotes",
+"twitterreposts",
 "twittersearch",
 "twittertimeline",
 "twittertweet",
@@ -38233,6 +38408,20 @@ true
 "shopifycollection",
 "shopifyproduct"
 ],
+"xamvn": [
+"",
+"base",
+"object",
+"xenforo",
+"xenforoforum",
+"xenforomediaalbum",
+"xenforomediacategory",
+"xenforomediaitem",
+"xenforomediauser",
+"xenforopost",
+"xenforoprofile",
+"xenforothread"
+],
 "xasiat": [
 "",
 "object",
@@ -38468,17 +38657,21 @@ true
 ]
 ],
 [
-"agnph",
+"aethy",
 [
-"post",
-"tag"
+"bookmark",
+"favorite",
+"following",
+"hashtag",
+"list",
+"status",
+"user"
 ]
 ],
 [
-"ahottie",
+"agnph",
 [
-"gallery",
-"search",
+"post",
 "tag"
 ]
 ],
@@ -38610,6 +38803,13 @@ true
 "search",
 "tag",
 "watch"
+]
+],
+[
+"asurascans",
+[
+"chapter",
+"manga"
 ]
 ],
 [
@@ -38755,6 +38955,18 @@ true
 ]
 ],
 [
+"blep",
+[
+"artist",
+"artist-search",
+"favorite",
+"pool",
+"popular",
+"post",
+"tag"
+]
+],
+[
 "blogger",
 [
 "blog",
@@ -38858,6 +39070,13 @@ true
 ]
 ],
 [
+"candybooru",
+[
+"post",
+"tag"
+]
+],
+[
 "cara",
 [
 "post",
@@ -38872,13 +39091,6 @@ true
 ]
 ],
 [
-"cavemanon",
-[
-"post",
-"tag"
-]
-],
-[
 "celebforum",
 [
 "forum",
@@ -38889,6 +39101,12 @@ true
 "post",
 "profile",
 "thread"
+]
+],
+[
+"cgcosplay",
+[
+"post"
 ]
 ],
 [
@@ -39036,6 +39254,19 @@ true
 ]
 ],
 [
+"darkwanderer",
+[
+"forum",
+"media-album",
+"media-category",
+"media-item",
+"media-user",
+"post",
+"profile",
+"thread"
+]
+],
+[
 "dcinside",
 [
 "gallery",
@@ -39130,18 +39361,6 @@ true
 ]
 ],
 [
-"e6ai",
-[
-"artist",
-"artist-search",
-"favorite",
-"pool",
-"popular",
-"post",
-"tag"
-]
-],
-[
 "e926",
 [
 "artist",
@@ -39172,6 +39391,15 @@ true
 "album",
 "search",
 "user"
+]
+],
+[
+"eshuushuu",
+[
+"popular",
+"post",
+"recommended",
+"search"
 ]
 ],
 [
@@ -39271,6 +39499,19 @@ true
 ]
 ],
 [
+"fastpic",
+[
+"image"
+]
+],
+[
+"febri",
+[
+"article",
+"topics"
+]
+],
+[
 "fikfap",
 [
 "hashtag",
@@ -39314,6 +39555,18 @@ true
 "image",
 "search",
 "user"
+]
+],
+[
+"floofgens",
+[
+"artist",
+"artist-search",
+"favorite",
+"pool",
+"popular",
+"post",
+"tag"
 ]
 ],
 [
@@ -39442,7 +39695,8 @@ true
 "goonbox",
 [
 "album",
-"image"
+"image",
+"user"
 ]
 ],
 [
@@ -39492,6 +39746,14 @@ true
 "hentaicosplays",
 [
 "gallery"
+]
+],
+[
+"hentaidad",
+[
+"gallery",
+"search",
+"tag"
 ]
 ],
 [
@@ -39590,6 +39852,18 @@ true
 "gallery",
 "index",
 "search",
+"tag"
+]
+],
+[
+"hmofa",
+[
+"artist",
+"artist-search",
+"favorite",
+"pool",
+"popular",
+"post",
 "tag"
 ]
 ],
@@ -39829,12 +40103,15 @@ true
 "followers",
 "following",
 "highlights",
+"highlights-covers",
 "info",
 "photos",
 "post",
 "posts",
 "reels",
+"reposts",
 "saved",
+"share",
 "stories",
 "stories-tray",
 "tag",
@@ -40233,6 +40510,18 @@ true
 ]
 ],
 [
+"mastodon.art",
+[
+"bookmark",
+"favorite",
+"following",
+"hashtag",
+"list",
+"status",
+"user"
+]
+],
+[
 "mastodon.social",
 [
 "bookmark",
@@ -40581,9 +40870,12 @@ true
 [
 "onlyhaven",
 [
+"dm",
 "post",
 "posts",
-"user"
+"user",
+"user-dms",
+"user-posts"
 ]
 ],
 [
@@ -40816,8 +41108,19 @@ true
 ]
 ],
 [
+"porngifpic",
+[
+"board",
+"category",
+"pin",
+"search",
+"user"
+]
+],
+[
 "pornhub",
 [
+"asset",
 "gallery",
 "gif",
 "gifs",
@@ -41284,7 +41587,9 @@ true
 [
 "steamcommunity",
 [
-"sharedfile"
+"game",
+"sharedfile",
+"user"
 ]
 ],
 [
@@ -41433,6 +41738,13 @@ true
 ]
 ],
 [
+"thehentai",
+[
+"gallery",
+"tag"
+]
+],
+[
 "thehentaiworld",
 [
 "post",
@@ -41468,6 +41780,14 @@ true
 ]
 ],
 [
+"tistory",
+[
+"article",
+"blog",
+"direct-link"
+]
+],
+[
 "titsintops",
 [
 "forum",
@@ -41487,9 +41807,17 @@ true
 ]
 ],
 [
+"topfaps",
+[
+"model",
+"post"
+]
+],
+[
 "toyhouse",
 [
 "art",
+"character-gallery",
 "image"
 ]
 ],
@@ -41537,6 +41865,14 @@ true
 ]
 ],
 [
+"tw6",
+[
+"post",
+"search",
+"user"
+]
+],
+[
 "twibooru",
 [
 "gallery",
@@ -41547,6 +41883,7 @@ true
 [
 "twitter",
 [
+"articles",
 "avatar",
 "background",
 "bookmark",
@@ -41566,6 +41903,7 @@ true
 "media",
 "notifications",
 "quotes",
+"reposts",
 "search",
 "timeline",
 "tweet",
@@ -41822,6 +42160,19 @@ true
 ]
 ],
 [
+"xamvn",
+[
+"forum",
+"media-album",
+"media-category",
+"media-item",
+"media-user",
+"post",
+"profile",
+"thread"
+]
+],
+[
 "xasiat",
 [
 "album",
@@ -41930,6 +42281,7 @@ true
 "archive",
 "art",
 "article",
+"articles",
 "artist",
 "artist-search",
 "artists",
@@ -41951,6 +42303,7 @@ true
 "challenge",
 "channel",
 "chapter",
+"character-gallery",
 "characters",
 "collection",
 "collections",
@@ -41969,10 +42322,12 @@ true
 "defenses",
 "deviantart",
 "deviation",
+"direct-link",
 "direct-message",
 "direct-messages",
 "discord",
 "discord-server",
+"dm",
 "document",
 "doujin",
 "element",
@@ -41996,6 +42351,7 @@ true
 "forum",
 "gallery",
 "gallery-search",
+"game",
 "games",
 "generated",
 "genre",
@@ -42006,6 +42362,7 @@ true
 "hashtag",
 "heroes",
 "highlights",
+"highlights-covers",
 "home",
 "icons",
 "illustration",
@@ -42076,6 +42433,7 @@ true
 "ranking",
 "raw",
 "recent",
+"recommended",
 "reddit",
 "redirect",
 "reels",
@@ -42095,6 +42453,7 @@ true
 "server-assets",
 "server-search",
 "set",
+"share",
 "shared",
 "sharedfile",
 "shop",
@@ -42124,6 +42483,7 @@ true
 "timeline",
 "title-images",
 "top",
+"topics",
 "trending",
 "tumblr",
 "tumblrblog",
@@ -42138,6 +42498,7 @@ true
 "user-bookmark",
 "user-collection",
 "user-collections",
+"user-dms",
 "user-images",
 "user-models",
 "user-pictures",
@@ -42373,10 +42734,10 @@ true
 }
 ],
 [
-"{\n  \"#\": \"Adapted from https://github.com/mikf/gallery-dl/blob/v1.32.14/docs/gallery-dl-example.conf and its Config File Outline wiki. Login is configured separately.\",\n  \"extractor\": {\n    \"pixiv\": {\"postprocessors\": [\"post-json\"]},\n    \"instagram\": {\"postprocessors\": [\"post-json\"]},\n    \"twitter\": {\"postprocessors\": [\"post-json\", \"post-text\"]}\n  },\n  \"postprocessor\": {\n    \"post-json\": {\"name\": \"metadata\", \"mode\": \"json\", \"event\": \"post\", \"filename\": \"{id}.json\", \"indent\": 2, \"ascii\": false},\n    \"post-text\": {\"name\": \"metadata\", \"mode\": \"custom\", \"event\": \"post\", \"filename\": \"{id}.txt\", \"format\": \"{content|description}\\n\"}\n  }\n}\n",
+"{\n  \"#\": \"Adapted from https://github.com/mikf/gallery-dl/blob/v1.32.23/docs/gallery-dl-example.conf and its Config File Outline wiki. Login is configured separately.\",\n  \"extractor\": {\n    \"pixiv\": {\"postprocessors\": [\"post-json\"]},\n    \"instagram\": {\"postprocessors\": [\"post-json\"]},\n    \"twitter\": {\"postprocessors\": [\"post-json\", \"post-text\"]}\n  },\n  \"postprocessor\": {\n    \"post-json\": {\"name\": \"metadata\", \"mode\": \"json\", \"event\": \"post\", \"filename\": \"{id}.json\", \"indent\": 2, \"ascii\": false},\n    \"post-text\": {\"name\": \"metadata\", \"mode\": \"custom\", \"event\": \"post\", \"filename\": \"{id}.txt\", \"format\": \"{content|description}\\n\"}\n  }\n}\n",
 {
 "ok": {
-"#": "Adapted from https://github.com/mikf/gallery-dl/blob/v1.32.14/docs/gallery-dl-example.conf and its Config File Outline wiki. Login is configured separately.",
+"#": "Adapted from https://github.com/mikf/gallery-dl/blob/v1.32.23/docs/gallery-dl-example.conf and its Config File Outline wiki. Login is configured separately.",
 "extractor": {
 "pixiv": {
 "postprocessors": [
@@ -42416,10 +42777,50 @@ true
 }
 ],
 [
-"{\n  \"#\": \"Adapted from https://github.com/mikf/gallery-dl/blob/v1.32.14/docs/gallery-dl-example.conf. Original chapter files are kept.\",\n  \"extractor\": {\n    \"mangadex\": {\"lang\": \"en\", \"postprocessors\": [\"chapter-cbz\"]}\n  },\n  \"postprocessor\": {\n    \"chapter-cbz\": {\"name\": \"zip\", \"extension\": \"cbz\", \"compression\": \"store\", \"keep-files\": true}\n  }\n}\n",
+"{\n  \"#\": \"Adapted from https://github.com/mikf/gallery-dl/blob/v1.32.23/docs/gallery-dl-example.conf. Lets the ytdl extractor handle URLs gallery-dl does not support and uses yt-dlp for both extraction and download. Requires yt-dlp on PATH.\",\n  \"extractor\": {\n    \"ytdl\": {\n      \"enabled\": true,\n      \"module\": \"yt_dlp\"\n    }\n  },\n  \"downloader\": {\n    \"ytdl\": {\n      \"module\": \"yt_dlp\"\n    }\n  }\n}\n",
 {
 "ok": {
-"#": "Adapted from https://github.com/mikf/gallery-dl/blob/v1.32.14/docs/gallery-dl-example.conf. Original chapter files are kept.",
+"#": "Adapted from https://github.com/mikf/gallery-dl/blob/v1.32.23/docs/gallery-dl-example.conf. Lets the ytdl extractor handle URLs gallery-dl does not support and uses yt-dlp for both extraction and download. Requires yt-dlp on PATH.",
+"extractor": {
+"ytdl": {
+"enabled": true,
+"module": "yt_dlp"
+}
+},
+"downloader": {
+"ytdl": {
+"module": "yt_dlp"
+}
+}
+}
+}
+],
+[
+"{\n  \"#\": \"Adapted from https://github.com/mikf/gallery-dl/blob/v1.32.23/docs/gallery-dl-example.conf. One shared download archive for every site, SQLite pragmas tuned for concurrent reads, and two custom keywords usable in directory/filename templates. Change the archive location before downloading.\",\n  \"extractor\": {\n    \"base-directory\": \"./downloads\",\n    \"archive\": \"./download-history/global.sqlite3\",\n    \"archive-pragma\": [\"journal_mode=WAL\", \"synchronous=NORMAL\"],\n    \"keywords\": {\"artist\": \"\", \"project\": \"\"},\n    \"keywords-default\": \"\"\n  }\n}\n",
+{
+"ok": {
+"#": "Adapted from https://github.com/mikf/gallery-dl/blob/v1.32.23/docs/gallery-dl-example.conf. One shared download archive for every site, SQLite pragmas tuned for concurrent reads, and two custom keywords usable in directory/filename templates. Change the archive location before downloading.",
+"extractor": {
+"base-directory": "./downloads",
+"archive": "./download-history/global.sqlite3",
+"archive-pragma": [
+"journal_mode=WAL",
+"synchronous=NORMAL"
+],
+"keywords": {
+"artist": "",
+"project": ""
+},
+"keywords-default": ""
+}
+}
+}
+],
+[
+"{\n  \"#\": \"Adapted from https://github.com/mikf/gallery-dl/blob/v1.32.23/docs/gallery-dl-example.conf. Original chapter files are kept.\",\n  \"extractor\": {\n    \"mangadex\": {\"lang\": \"en\", \"postprocessors\": [\"chapter-cbz\"]}\n  },\n  \"postprocessor\": {\n    \"chapter-cbz\": {\"name\": \"zip\", \"extension\": \"cbz\", \"compression\": \"store\", \"keep-files\": true}\n  }\n}\n",
+{
+"ok": {
+"#": "Adapted from https://github.com/mikf/gallery-dl/blob/v1.32.23/docs/gallery-dl-example.conf. Original chapter files are kept.",
 "extractor": {
 "mangadex": {
 "lang": "en",
@@ -42440,10 +42841,31 @@ true
 }
 ],
 [
-"{\n  \"#\": \"Adapted from https://github.com/mikf/gallery-dl/blob/v1.32.14/docs/gallery-dl-example.conf. Tags are written only for the listed websites.\",\n  \"extractor\": {\n    \"postprocessors\": [{\"name\": \"metadata\", \"mode\": \"tags\", \"whitelist\": [\"danbooru\", \"e621\", \"safebooru\", \"rule34\"]}]\n  }\n}\n",
+"{\n  \"#\": \"Adapted from https://github.com/mikf/gallery-dl/blob/v1.32.23/docs/gallery-dl-example.conf. Replaces characters Windows forbids in paths with similar Unicode glyphs instead of dropping them. Adjust the map to taste.\",\n  \"extractor\": {\n    \"path-restrict\": {\n      \"\\\\\": \"⧹\",\n      \"/\": \"⧸\",\n      \"|\": \"￨\",\n      \":\": \"꞉\",\n      \"*\": \"∗\",\n      \"?\": \"？\",\n      \"\\\"\": \"″\",\n      \"<\": \"﹤\",\n      \">\": \"﹥\"\n    }\n  }\n}\n",
 {
 "ok": {
-"#": "Adapted from https://github.com/mikf/gallery-dl/blob/v1.32.14/docs/gallery-dl-example.conf. Tags are written only for the listed websites.",
+"#": "Adapted from https://github.com/mikf/gallery-dl/blob/v1.32.23/docs/gallery-dl-example.conf. Replaces characters Windows forbids in paths with similar Unicode glyphs instead of dropping them. Adjust the map to taste.",
+"extractor": {
+"path-restrict": {
+"\\": "⧹",
+"/": "⧸",
+"|": "￨",
+":": "꞉",
+"*": "∗",
+"?": "？",
+"\"": "″",
+"<": "﹤",
+">": "﹥"
+}
+}
+}
+}
+],
+[
+"{\n  \"#\": \"Adapted from https://github.com/mikf/gallery-dl/blob/v1.32.23/docs/gallery-dl-example.conf. Tags are written only for the listed websites.\",\n  \"extractor\": {\n    \"postprocessors\": [{\"name\": \"metadata\", \"mode\": \"tags\", \"whitelist\": [\"danbooru\", \"e621\", \"safebooru\", \"rule34\"]}]\n  }\n}\n",
+{
+"ok": {
+"#": "Adapted from https://github.com/mikf/gallery-dl/blob/v1.32.23/docs/gallery-dl-example.conf. Tags are written only for the listed websites.",
 "extractor": {
 "postprocessors": [
 {
@@ -42470,6 +42892,65 @@ true
 "pixiv": {
 "archive": "./pixiv-history.sqlite3",
 "archive-format": "{id}{suffix}.{extension}"
+}
+}
+}
+}
+],
+[
+"{\n  \"#\": \"Adapted from the gallery-dl 1.32.23 manual (extractor.follow) and the official example. Follows URLs found in post text and hands them to child extractors, so links inside a post are downloaded too. A list tries several metadata fields; unsupported links are ignored.\",\n  \"extractor\": {\n    \"follow\": [\"{content}\", \"{description}\"]\n  }\n}\n",
+{
+"ok": {
+"#": "Adapted from the gallery-dl 1.32.23 manual (extractor.follow) and the official example. Follows URLs found in post text and hands them to child extractors, so links inside a post are downloaded too. A list tries several metadata fields; unsupported links are ignored.",
+"extractor": {
+"follow": [
+"{content}",
+"{description}"
+]
+}
+}
+}
+],
+[
+"{\n  \"#\": \"Adapted from the gallery-dl 1.32.23 manual (extractor.sleep-retries, sleep-429, skip) and the official example. Exponential backoff between retries, a longer pause on HTTP 429, and an abort policy after repeated skips. Tune the numbers for the sites you use; pause rather than hammer a site that is rate limiting you.\",\n  \"extractor\": {\n    \"sleep-request\": \"1.0-3.0\",\n    \"sleep-429\": 60,\n    \"sleep-retries\": \"exp:1.8=40\",\n    \"skip\": \"abort:5\"\n  },\n  \"downloader\": {\n    \"retries\": 3,\n    \"timeout\": 30\n  }\n}\n",
+{
+"ok": {
+"#": "Adapted from the gallery-dl 1.32.23 manual (extractor.sleep-retries, sleep-429, skip) and the official example. Exponential backoff between retries, a longer pause on HTTP 429, and an abort policy after repeated skips. Tune the numbers for the sites you use; pause rather than hammer a site that is rate limiting you.",
+"extractor": {
+"sleep-request": "1.0-3.0",
+"sleep-429": 60,
+"sleep-retries": "exp:1.8=40",
+"skip": "abort:5"
+},
+"downloader": {
+"retries": 3,
+"timeout": 30
+}
+}
+}
+],
+[
+"{\n  \"#\": \"Adapted from the gallery-dl 1.32.23 manual (path-strip, path-sub, extension-map). Trims trailing dots/spaces from path segments, substitutes reserved names, and normalizes common extensions. Review path-sub before downloading: a key replaces a whole generated segment name.\",\n  \"extractor\": {\n    \"path-strip\": \"auto\",\n    \"path-sub\": {\n      \".\": \"[dot]\",\n      \"..\": \"[dotdot]\",\n      \"CON\": \"_CON\",\n      \"PRN\": \"_PRN\",\n      \"AUX\": \"_AUX\",\n      \"NUL\": \"_NUL\"\n    },\n    \"extension-map\": {\n      \"jpeg\": \"jpg\",\n      \"jpe\": \"jpg\",\n      \"jfif\": \"jpg\",\n      \"jif\": \"jpg\",\n      \"jfi\": \"jpg\",\n      \"html\": \"htm\"\n    }\n  }\n}\n",
+{
+"ok": {
+"#": "Adapted from the gallery-dl 1.32.23 manual (path-strip, path-sub, extension-map). Trims trailing dots/spaces from path segments, substitutes reserved names, and normalizes common extensions. Review path-sub before downloading: a key replaces a whole generated segment name.",
+"extractor": {
+"path-strip": "auto",
+"path-sub": {
+".": "[dot]",
+"..": "[dotdot]",
+"CON": "_CON",
+"PRN": "_PRN",
+"AUX": "_AUX",
+"NUL": "_NUL"
+},
+"extension-map": {
+"jpeg": "jpg",
+"jpe": "jpg",
+"jfif": "jpg",
+"jif": "jpg",
+"jfi": "jpg",
+"html": "htm"
 }
 }
 }

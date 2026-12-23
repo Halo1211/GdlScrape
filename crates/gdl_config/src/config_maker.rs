@@ -601,8 +601,8 @@ pub fn contains_config_secrets(value: &Value) -> bool {
 
 /// Embedded snapshot of the `gallery_dl.extractor` registry
 /// (`sites` = name -> base classes, `page_types` = site -> subcategories)
-/// captured from gallery-dl v1.32.14.
-pub const INSTALLED_EXTRACTORS_ASSET: &str = include_str!("installed-extractors-v1.32.14.json");
+/// captured from gallery-dl v1.32.23.
+pub const INSTALLED_EXTRACTORS_ASSET: &str = include_str!("installed-extractors-v1.32.23.json");
 
 fn installed_extractors() -> Value {
     serde_json::from_str(INSTALLED_EXTRACTORS_ASSET).unwrap_or(Value::Null)

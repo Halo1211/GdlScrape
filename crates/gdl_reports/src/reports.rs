@@ -117,6 +117,38 @@ fn absolute_path(path: &Path) -> io::Result<PathBuf> {
     std::path::absolute(path)
 }
 
+/// Strip `base` from `path`. On Windows the filesystem is case-insensitive,
+/// so `C:\Users\X` and `c:\users\x` must compare equal like Python's
+/// `WindowsPath`; a plain `strip_prefix` would silently stop excluding the
+/// backup directory and nest previous archives into the new one.
+#[cfg(windows)]
+fn relative_under(path: &Path, base: &Path) -> Option<PathBuf> {
+    let path_components: Vec<_> = path.components().collect();
+    let base_components: Vec<_> = base.components().collect();
+    if base_components.len() > path_components.len() {
+        return None;
+    }
+    let matches = base_components.iter().zip(&path_components).all(|(a, b)| {
+        a.as_os_str()
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&b.as_os_str().to_string_lossy())
+    });
+    if !matches {
+        return None;
+    }
+    Some(path_components[base_components.len()..].iter().collect())
+}
+
+#[cfg(not(windows))]
+fn relative_under(path: &Path, base: &Path) -> Option<PathBuf> {
+    path.strip_prefix(base).ok().map(Path::to_path_buf)
+}
+
+fn path_eq_ci(a: &Path, b: &Path) -> bool {
+    relative_under(a, b).is_some_and(|rest| rest.as_os_str().is_empty())
+        && relative_under(b, a).is_some_and(|rest| rest.as_os_str().is_empty())
+}
+
 #[cfg(windows)]
 fn is_reparse_metadata(metadata: &fs::Metadata) -> bool {
     use std::os::windows::fs::MetadataExt;
@@ -204,14 +236,8 @@ pub fn _app_data_backup_entries(
     let app_input = absolute_path(&expand_user_home(app_dir))?;
     let backup_input = absolute_path(&expand_user_home(backup_dir))?;
     let target_input = absolute_path(&expand_user_home(target))?;
-    let backup_relative = backup_input
-        .strip_prefix(&app_input)
-        .ok()
-        .map(Path::to_path_buf);
-    let target_relative = target_input
-        .strip_prefix(&app_input)
-        .ok()
-        .map(Path::to_path_buf);
+    let backup_relative = relative_under(&backup_input, &app_input);
+    let target_relative = relative_under(&target_input, &app_input);
 
     let mut entries: Vec<(PathBuf, PathBuf)> = Vec::new();
     let mut pending: Vec<(PathBuf, PathBuf)> = vec![(app_input, PathBuf::new())];
@@ -222,11 +248,14 @@ pub fn _app_data_backup_entries(
             check_cancelled(stop_event, "backup cancelled")?;
             let child = child?;
             let relative = relative_directory.join(child.file_name());
-            if target_relative.as_deref() == Some(relative.as_path()) {
+            if target_relative
+                .as_deref()
+                .is_some_and(|target| path_eq_ci(relative.as_path(), target))
+            {
                 continue;
             }
             if let Some(backup_rel) = &backup_relative
-                && (relative == *backup_rel || relative.starts_with(backup_rel))
+                && relative_under(&relative, backup_rel).is_some()
             {
                 continue;
             }
@@ -263,6 +292,14 @@ pub fn app_data_backup_members(
         .collect())
 }
 
+fn zip_options(uncompressed_size: u64) -> zip::write::SimpleFileOptions {
+    zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        // ZIP64 only when the entry can actually exceed 4 GiB: forcing it
+        // on every entry produces archives older readers may reject.
+        .large_file(uncompressed_size >= u64::from(u32::MAX))
+}
+
 fn write_zip_entries(
     tmp_file: File,
     entries: &[(PathBuf, PathBuf)],
@@ -272,8 +309,6 @@ fn write_zip_entries(
     stop_event: Option<&AtomicBool>,
 ) -> io::Result<()> {
     let mut archive = zip::ZipWriter::new(tmp_file);
-    let options = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated);
     for (file, relative) in entries {
         check_cancelled(stop_event, "backup cancelled")?;
         if sqlite_sidecars.contains(relative) {
@@ -282,8 +317,11 @@ fn write_zip_entries(
         if sqlite_paths.contains(relative) {
             _write_sqlite_backup(&mut archive, file, relative, temporary_dir, stop_event)?;
         } else {
+            let size = fs::metadata(file)
+                .map(|metadata| metadata.len())
+                .unwrap_or(0);
             archive
-                .start_file(zip_entry_name(relative), options)
+                .start_file(zip_entry_name(relative), zip_options(size))
                 .map_err(io::Error::other)?;
             let mut source = File::open(file)?;
             io::copy(&mut source, &mut archive).map_err(io::Error::other)?;
@@ -311,8 +349,14 @@ pub fn write_app_data_backup(
         check_cancelled(stop_event, "backup cancelled")?;
         let mut source = File::open(file)?;
         let mut magic = [0_u8; 16];
-        if source.read(&mut magic)? == 16 && magic == *b"SQLite format 3\0" {
-            sqlite_paths.push(relative.clone());
+        match source.read_exact(&mut magic) {
+            Ok(()) => {
+                if magic == *b"SQLite format 3\0" {
+                    sqlite_paths.push(relative.clone());
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {}
+            Err(error) => return Err(error),
         }
     }
     let sqlite_sidecars: Vec<PathBuf> = sqlite_paths
@@ -388,8 +432,11 @@ pub fn _write_sqlite_backup<W: Write + io::Seek>(
                 .map_err(io::Error::other)?;
         }
         check_cancelled(stop_event, "backup cancelled")?;
-        let options = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated);
+        let options = zip_options(
+            fs::metadata(&snapshot)
+                .map(|metadata| metadata.len())
+                .unwrap_or(0),
+        );
         archive
             .start_file(zip_entry_name(relative), options)
             .map_err(io::Error::other)?;
@@ -785,12 +832,16 @@ pub fn ui_translate_text(
         return text.to_owned();
     }
     let raw = text;
-    let merged = merged_translation_pairs(translation_pairs);
-    if let Some(translated) = translate_pairs_lookup(&merged, raw) {
+    // Python checks the caller's pairs first, then the dialog pairs; the
+    // merged table is only for the longest-prefix loop.
+    if let Some(translated) = translate_pairs_lookup(translation_pairs, raw) {
+        return translated.to_owned();
+    }
+    if let Some(translated) = translate_pairs_lookup(DIALOG_TRANSLATION_PAIRS, raw) {
         return translated.to_owned();
     }
     // Translate common prefixes while keeping dynamic file paths/details.
-    let mut by_length: Vec<(&str, &str)> = merged;
+    let mut by_length: Vec<(&str, &str)> = merged_translation_pairs(translation_pairs);
     by_length.sort_by_key(|item| std::cmp::Reverse(item.0.chars().count()));
     for (source, target) in by_length {
         if raw.starts_with(&format!("{source}\n")) || raw.starts_with(&format!("{source}:")) {
@@ -1267,11 +1318,15 @@ fn unix_disk_usage(path: &Path) -> io::Result<DiskUsage> {
     if unsafe { libc::statvfs(c_path.as_ptr(), &raw mut stats) } != 0 {
         return Err(io::Error::last_os_error());
     }
-    let total = stats.f_blocks.saturating_mul(stats.f_frsize);
-    let free = stats.f_bfree.saturating_mul(stats.f_frsize);
+    // Widen each field before multiplying: on 32-bit Unix targets these are
+    // u32 and the product would saturate at ~4 GiB.
+    let total = u64::from(stats.f_blocks).saturating_mul(u64::from(stats.f_frsize));
+    // shutil.disk_usage().free is the space available to this caller.
+    let free = u64::from(stats.f_bavail).saturating_mul(u64::from(stats.f_frsize));
     Ok(DiskUsage {
         total,
-        used: total.saturating_sub(free),
+        used: total
+            .saturating_sub(u64::from(stats.f_bfree).saturating_mul(u64::from(stats.f_frsize))),
         free,
     })
 }
@@ -1283,7 +1338,18 @@ fn existing_ancestor(path: &Path) -> PathBuf {
             return probe;
         }
         match probe.parent() {
-            Some(parent) if parent != probe => probe = parent.to_path_buf(),
+            // Python stops at `Path(".")`, which exists; an empty parent for
+            // a relative path must probe the current directory, not "".
+            Some(parent) if parent != probe => {
+                if parent.as_os_str().is_empty() {
+                    if probe.as_path() == Path::new(".") {
+                        return probe;
+                    }
+                    probe = PathBuf::from(".");
+                } else {
+                    probe = parent.to_path_buf();
+                }
+            }
             _ => return probe,
         }
     }
@@ -2001,13 +2067,19 @@ pub fn open_app_data_dir(
 }
 
 fn copy_preserving(source: &Path, destination: &Path) -> io::Result<()> {
-    fs::copy(source, destination)?;
     let metadata = fs::metadata(source)?;
     let times = fs::FileTimes::new()
         .set_accessed(metadata.accessed()?)
         .set_modified(metadata.modified()?);
-    let copied = OpenOptions::new().write(true).open(destination)?;
-    copied.set_times(times)
+    // Copy through a writable handle, set the times, then apply the source
+    // permissions: `fs::copy` would make a read-only source read-only first
+    // and the timestamp update would fail with AccessDenied.
+    let mut source_file = File::open(source)?;
+    let mut destination_file = File::create(destination)?;
+    io::copy(&mut source_file, &mut destination_file)?;
+    destination_file.set_times(times)?;
+    drop(destination_file);
+    fs::set_permissions(destination, metadata.permissions())
 }
 
 /// Success message for [`backup_config_file`].
@@ -2400,6 +2472,22 @@ mod tests {
 
     fn collect_messages() -> (Vec<String>, Vec<ReportMessage>) {
         (Vec::new(), Vec::new())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn backup_relative_paths_compare_case_insensitively() {
+        let base = Path::new(r"C:\Users\X\AppData\Roaming\GdlScrape");
+        let child = Path::new(r"c:\users\x\appdata\roaming\gdlscrape\Backups\old.zip");
+        assert_eq!(
+            relative_under(child, base).expect("case-insensitive prefix"),
+            Path::new(r"Backups\old.zip")
+        );
+        assert!(path_eq_ci(
+            Path::new(r"Backups\Old.ZIP"),
+            Path::new(r"backups\old.zip")
+        ));
+        assert!(!path_eq_ci(Path::new("Backups"), Path::new("Backups2")));
     }
 
     #[test]

@@ -6,6 +6,11 @@ export component TransfersPage inherits VerticalBox {
     in property <bool> indonesian: false;
     in-out property <string> search-text: "";
     in property <string> queue-filter-value: "All";
+    // A GdlComboBox assigns its own current-value when the user picks an
+    // item, which would detach a one-way binding. Keep a local mirror bound
+    // two-way and refresh it whenever the owner changes the real value.
+    property <string> queue-filter-display: root.queue-filter-value;
+    changed queue-filter-value => { root.queue-filter-display = root.queue-filter-value; }
     in property <[QueueRow]> queue-model;
     in-out property <int> selected-row: -1;
     callback search-edited(string);
@@ -50,7 +55,7 @@ export component TransfersPage inherits VerticalBox {
             width: 149px;
             height: 34px;
             model: root.indonesian ? ["Semua", "Antre", "Berjalan", "Selesai", "Gagal", "Dihentikan", "Dibatalkan"] : Theme.queue-filter-items;
-            current-value: root.queue-filter-value;
+            current-value <=> root.queue-filter-display;
             selected(value) => { root.combo-selected("queue-filter", value); }
         }
     }

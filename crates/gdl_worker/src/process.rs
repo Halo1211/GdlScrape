@@ -655,6 +655,18 @@ pub fn which_command(name: &str) -> Option<PathBuf> {
 /// Shared child wrapper used by both worker kinds.
 pub type SharedChild = Arc<ChildHolder>;
 
+/// Reap a child that outlived its bounded termination window without
+/// blocking the caller. Dropping an unreaped `Child` leaves a zombie on
+/// POSIX and skips handle cleanup on Windows, so keep polling in the
+/// background until the process finally exits.
+pub fn reap_in_background(holder: SharedChild) {
+    thread::spawn(
+        move || {
+            while holder.wait_timeout(Duration::from_secs(30)).is_none() {}
+        },
+    );
+}
+
 /// Wrap a `BufReader` over a pipe for the bounded line reader.
 pub fn buffered_reader<R: Read>(reader: R) -> BufReader<R> {
     BufReader::new(reader)

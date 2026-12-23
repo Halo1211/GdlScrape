@@ -1,0 +1,13 @@
+{
+  "#": "Adapted from the gallery-dl 1.32.23 manual (extractor.sleep-retries, sleep-429, skip) and the official example. Exponential backoff between retries, a longer pause on HTTP 429, and an abort policy after repeated skips. Tune the numbers for the sites you use; pause rather than hammer a site that is rate limiting you.",
+  "extractor": {
+    "sleep-request": "1.0-3.0",
+    "sleep-429": 60,
+    "sleep-retries": "exp:1.8=40",
+    "skip": "abort:5"
+  },
+  "downloader": {
+    "retries": 3,
+    "timeout": 30
+  }
+}

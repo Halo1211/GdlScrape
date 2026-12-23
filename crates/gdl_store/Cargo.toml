@@ -8,7 +8,7 @@ license.workspace = true
 gdl_core = { path = "../gdl_core" }
 base64 = "0.22"
 serde_json = "1"
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 
 [target.'cfg(not(windows))'.dependencies]
 keyring = "3"

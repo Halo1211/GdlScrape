@@ -8,6 +8,14 @@ export component RunPage inherits ScrollView {
     in property <int> retries-value: 0;
     in property <int> delay-value: 0;
     in property <string> cookies-value: "none";
+    property <string> cookies-display: root.cookies-value;
+    changed cookies-value => { root.cookies-display = root.cookies-value; }
+    property <int> workers-display: root.workers-value;
+    property <int> retries-display: root.retries-value;
+    property <int> delay-display: root.delay-value;
+    changed workers-value => { root.workers-display = root.workers-value; }
+    changed retries-value => { root.retries-display = root.retries-value; }
+    changed delay-value => { root.delay-display = root.delay-value; }
     in-out property <string> output-dir-text: "./downloads";
     in property <float> completion-fraction: 0.0;
     in property <string> pipeline-summary-text: "";
@@ -29,8 +37,8 @@ export component RunPage inherits ScrollView {
                                     spacing: 8px;
                                     Row { FieldLabel { text: root.indonesian ? "Worker" : "Workers"; } FieldLabel { text: "Cookies"; } }
                                     Row {
-                                        SpinControl { value: root.workers-value; minimum: 1; maximum: 32; is-enabled: !root.running; changed(v) => { root.spin-changed("workers", v); } }
-                                        GdlComboBox { model: Theme.cookies-items; current-value: root.cookies-value; selected(value) => { root.combo-selected("cookies", value); } }
+                                        SpinControl { value <=> root.workers-display; minimum: 1; maximum: 32; is-enabled: !root.running; changed(v) => { root.spin-changed("workers", v); } }
+                                        GdlComboBox { model: Theme.cookies-items; current-value <=> root.cookies-display; selected(value) => { root.combo-selected("cookies", value); } }
                                     }
                                     Row {
                                         FieldLabel { text: root.indonesian ? "Folder output" : "Output dir"; }
@@ -47,8 +55,8 @@ export component RunPage inherits ScrollView {
                                     }
                                     Row { FieldLabel { text: root.indonesian ? "Coba ulang" : "Retries"; } FieldLabel { text: root.indonesian ? "Tunda" : "Delay"; } }
                                     Row {
-                                        SpinControl { value: root.retries-value; minimum: 0; maximum: 20; is-enabled: !root.running; changed(v) => { root.spin-changed("retries", v); } }
-                                        SpinControl { value: root.delay-value; minimum: 0; maximum: 1440; suffix: " min"; is-enabled: !root.running; changed(v) => { root.spin-changed("delay", v); } }
+                                        SpinControl { value <=> root.retries-display; minimum: 0; maximum: 20; is-enabled: !root.running; changed(v) => { root.spin-changed("retries", v); } }
+                                        SpinControl { value <=> root.delay-display; minimum: 0; maximum: 1440; suffix: " min"; is-enabled: !root.running; changed(v) => { root.spin-changed("delay", v); } }
                                     }
                                 }
                             }

@@ -569,6 +569,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "mutates process environment; run with --ignored --test-threads=1"]
     fn home_relative_and_env_var_config_files_are_expanded() {
         // Ports of test_worker_uses_home_relative_config_file (test_core)
         // and test_worker_config_environment_path_is_loaded
@@ -584,8 +585,9 @@ mod tests {
         let saved_home = std::env::var_os("HOME");
         let saved_profile = std::env::var_os("USERPROFILE");
         let saved_root = std::env::var_os("GDL_WORKER_TEST_ROOT");
-        // SAFETY: nextest runs each test in its own process; values are
-        // restored before the test ends.
+        // SAFETY: this test is #[ignore]d; when run explicitly with
+        // --test-threads=1 no other thread can read the environment, and the
+        // saved values are restored before the test ends.
         unsafe {
             std::env::set_var("HOME", &dir);
             std::env::set_var("USERPROFILE", &dir);

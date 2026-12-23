@@ -1,5 +1,5 @@
 {
-  "#": "Adapted from https://github.com/mikf/gallery-dl/blob/v1.32.14/docs/gallery-dl-example.conf and its Config File Outline wiki. Login is configured separately.",
+  "#": "Adapted from https://github.com/mikf/gallery-dl/blob/v1.32.23/docs/gallery-dl-example.conf and its Config File Outline wiki. Login is configured separately.",
   "extractor": {
     "pixiv": {"postprocessors": ["post-json"]},
     "instagram": {"postprocessors": ["post-json"]},

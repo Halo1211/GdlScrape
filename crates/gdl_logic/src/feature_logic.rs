@@ -620,6 +620,7 @@ fn parse_python_literal(raw: &str) -> Option<PyValue> {
     let mut parser = LiteralParser {
         chars: raw.chars().collect(),
         pos: 0,
+        depth: 0,
     };
     let value = parser.parse_value()?;
     parser.skip_whitespace();
@@ -633,6 +634,7 @@ fn parse_python_literal(raw: &str) -> Option<PyValue> {
 struct LiteralParser {
     chars: Vec<char>,
     pos: usize,
+    depth: usize,
 }
 
 impl LiteralParser {
@@ -672,6 +674,19 @@ impl LiteralParser {
     }
 
     fn parse_value(&mut self) -> Option<PyValue> {
+        // CPython's literal parser has a nesting limit; without one a value
+        // like "[[[[..." overflows the stack instead of being rejected.
+        const MAX_LITERAL_DEPTH: usize = 100;
+        if self.depth >= MAX_LITERAL_DEPTH {
+            return None;
+        }
+        self.depth += 1;
+        let value = self.parse_value_inner();
+        self.depth -= 1;
+        value
+    }
+
+    fn parse_value_inner(&mut self) -> Option<PyValue> {
         self.skip_whitespace();
         let current = self.peek()?;
         let mut value = match current {
@@ -2032,6 +2047,14 @@ mod tests {
         assert!(!option_requires_value("[CATEGORIES]"));
         assert!(!option_requires_value(""));
         assert!(!option_requires_value("  [A]  "));
+    }
+
+    #[test]
+    fn deeply_nested_literal_is_rejected_instead_of_overflowing() {
+        let nested = "[".repeat(100_000);
+        assert!(parse_python_literal(&nested).is_none());
+        // A shallow literal still parses.
+        assert!(parse_python_literal("[[1], 2]").is_some());
     }
 
     #[test]

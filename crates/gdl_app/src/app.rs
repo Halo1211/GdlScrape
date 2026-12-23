@@ -107,6 +107,9 @@ fn migrate_legacy_history(store: &FeatureStore, legacy_path: &Path) -> Result<us
 
 const SCHEDULE_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
 const SESSION_AUTOSAVE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
+/// The clipboard is read synchronously from the GUI thread; polling the OS
+/// clipboard every 120ms tick is wasteful, once a second is plenty.
+const CLIPBOARD_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
 
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
@@ -449,8 +452,15 @@ pub(crate) struct App {
     /// Stage-2 composer state (generated-form/reference pendings, path
     /// overrides, OAuth process; see `pages::composer::Stage2State`).
     pub composer_stage2: pages::composer::Stage2State,
+    /// Last OAuth-site index mirrored into the auth-site combo, so a change
+    /// originating from the auth combo is not overridden on the next refresh.
+    pub composer_last_oauth_index: Option<i32>,
+    /// Cached cookies.txt validation keyed by path plus file stamp, so typing
+    /// in the composer does not re-read the file on every keystroke.
+    pub composer_cookies_check: Option<((String, String), Option<String>)>,
     pub pending_schedule_advances: BTreeMap<i64, (f64, f64)>,
     pub last_schedule_poll: Instant,
+    pub last_clipboard_poll: Instant,
     last_session_autosave: Instant,
     account_context: Arc<Mutex<AccountConfigContext>>,
     /// Warning to show once the window exists (e.g. a recovered corrupt
@@ -569,8 +579,11 @@ impl App {
             editor_path_snapshots: std::collections::BTreeMap::new(),
             editor_postprocessor: None,
             composer_stage2: pages::composer::Stage2State::default(),
+            composer_last_oauth_index: None,
+            composer_cookies_check: None,
             pending_schedule_advances: BTreeMap::new(),
             last_schedule_poll: Instant::now(),
+            last_clipboard_poll: Instant::now(),
             last_session_autosave: Instant::now(),
             account_context,
             startup_notice,
@@ -634,7 +647,12 @@ pub(crate) fn refresh(window: &AppWindow, app: &mut App, rebuild_models: bool) {
 
     let total = controller.jobs.len();
     window.set_entry_count_text(
-        format!("{total} {}", if total == 1 { "LINK" } else { "LINKS" }).into(),
+        if indonesian {
+            format!("{total} TAUTAN")
+        } else {
+            format!("{total} {}", if total == 1 { "LINK" } else { "LINKS" })
+        }
+        .into(),
     );
     window.set_loaded_file_text(controller.loaded_file_label().into());
     window.set_log_counts_text(counts.done_failed_text.clone().into());
@@ -730,6 +748,8 @@ pub(crate) fn poll(window: &AppWindow, app_arc: &Arc<Mutex<App>>) {
         };
         let debounced = app.controller.poll_debounce();
         lock(&app.confirm_state).context = Some(DELAYED_START_RESUME_ACTION.to_owned());
+        // The delayed start can fire long after the last manual action.
+        app.sync_account_context();
         let delayed = app.controller.poll_delayed_start();
         lock(&app.confirm_state).context = None;
         let drained = app.controller.drain_worker_events();
@@ -756,29 +776,39 @@ pub(crate) fn poll(window: &AppWindow, app_arc: &Arc<Mutex<App>>) {
         if window.get_show_manage()
             && app.controller.active_workers == 0
             && app.clipboard_inbox.enabled
-            && let Ok(text) = pages::composer::read_clipboard_text()
+            && app.last_clipboard_poll.elapsed() >= CLIPBOARD_POLL_INTERVAL
         {
-            match app.clipboard_inbox.poll(&text, &window.get_commands_text()) {
-                gdl_manage::ClipboardInboxOutcome::Added { combined, count } => {
-                    app.controller.editor_text = combined.clone();
-                    window.set_commands_text(combined.into());
-                    app.controller
-                        .append_log(&gdl_manage::ClipboardInbox::added_log(count));
-                    app.models_dirty = true;
+            app.last_clipboard_poll = Instant::now();
+            if let Ok(text) = pages::composer::read_clipboard_text() {
+                match app.clipboard_inbox.poll(&text, &window.get_commands_text()) {
+                    gdl_manage::ClipboardInboxOutcome::Added { combined, count } => {
+                        app.controller.editor_text = combined.clone();
+                        window.set_commands_text(combined.into());
+                        // Parse the added rows now: the inbox already validated
+                        // them, and the queue table must not stay stale.
+                        let _ = app.controller.rebuild_from_text();
+                        app.controller
+                            .append_log(&gdl_manage::ClipboardInbox::added_log(count));
+                        app.models_dirty = true;
+                    }
+                    gdl_manage::ClipboardInboxOutcome::QueueUnparsable(error) => app
+                        .controller
+                        .append_log(&gdl_manage::ClipboardInbox::unparsable_queue_log(&error)),
+                    gdl_manage::ClipboardInboxOutcome::AdditionsRejected(error) => app
+                        .controller
+                        .append_log(&gdl_manage::ClipboardInbox::rejected_additions_log(&error)),
+                    gdl_manage::ClipboardInboxOutcome::Ignored => {}
                 }
-                gdl_manage::ClipboardInboxOutcome::QueueUnparsable(error) => app
-                    .controller
-                    .append_log(&gdl_manage::ClipboardInbox::unparsable_queue_log(&error)),
-                gdl_manage::ClipboardInboxOutcome::AdditionsRejected(error) => app
-                    .controller
-                    .append_log(&gdl_manage::ClipboardInbox::rejected_additions_log(&error)),
-                gdl_manage::ClipboardInboxOutcome::Ignored => {}
             }
         }
         if drained > 0 {
             app.models_dirty = true;
         }
         refresh(window, &mut app, rebuild);
+        // Worker events and delayed/scheduled starts queue service messages
+        // during the poll itself; surface them now instead of leaving them
+        // stale until the next click.
+        show_first_message(window, &mut app);
     }
     if autosave_due {
         pages::run::autosave_full_session(window, app_arc);
@@ -795,6 +825,28 @@ pub(crate) fn show_first_message(window: &AppWindow, app: &mut App) {
         window.set_message_text(detail.into());
         window.set_show_message(true);
     }
+}
+
+/// Apply a UI-language change everywhere the language is mirrored: the
+/// window flag, help text, controller setting, and filter labels. Shared by
+/// the live language combo and session restore.
+pub(crate) fn apply_language(window: &AppWindow, app: &mut App, indonesian: bool) {
+    window.set_indonesian(indonesian);
+    window.set_help_text(
+        gdl_reports::database_help_text(Some(if indonesian { "Indonesia" } else { "English" }))
+            .into(),
+    );
+    app.controller.help_language = if indonesian {
+        "Indonesia".to_owned()
+    } else {
+        "English".to_owned()
+    };
+    let queue_filter = window.get_queue_filter_value().to_string();
+    window.set_queue_filter_value(
+        pages::transfers::localized_queue_filter(&queue_filter, indonesian).into(),
+    );
+    pages::log::sync_log_filter_items(window, app);
+    let _ = app.controller.update_counts();
 }
 
 /// If a controller `confirm()` queued a request during the action that
@@ -1500,7 +1552,7 @@ fn handle_manage_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &
         "manage-schedule-new" => pages::manage::new_schedule(&mut app.manage),
         "manage-schedule-save" => {
             if let Some(store) = store.as_ref() {
-                pages::manage::save_schedule(&mut app.manage, store);
+                pages::manage::save_schedule(&mut app.manage, store, &mut confirm);
             }
         }
         "manage-schedule-toggle" => {
@@ -1549,13 +1601,15 @@ fn handle_manage_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &
             }
         }
         "manage-library-queue" => {
-            let added = {
+            let (added, account) = {
                 let App {
                     manage, controller, ..
                 } = &mut *app;
                 pages::manage::queue_selected_library(manage, controller)
             };
             if added > 0 {
+                app.active_account_profile_id = account;
+                app.controller.active_account_profile_id = account;
                 window.set_commands_text(app.controller.editor_text.clone().into());
                 window.set_show_manage(false);
                 app.models_dirty = true;
@@ -1618,12 +1672,19 @@ fn handle_manage_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &
             } else {
                 "xdg-open"
             };
-            if let Err(error) = std::process::Command::new(opener)
+            match std::process::Command::new(opener)
                 .arg("https://github.com/Halo1211/GdlScrape/releases")
                 .spawn()
             {
-                app.controller
-                    .append_log(&format!("[ui] Could not open the release page: {error}"));
+                Ok(mut child) => {
+                    // Never drop an unreaped child (zombie on Unix).
+                    std::thread::spawn(move || {
+                        let _ = child.wait();
+                    });
+                }
+                Err(error) => app
+                    .controller
+                    .append_log(&format!("[ui] Could not open the release page: {error}")),
             }
         }
         "manage-cache-status"
@@ -1700,13 +1761,30 @@ fn handle_link_builder_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
         }
         "link-paste" => match pages::composer::read_clipboard_text() {
             Ok(text) => {
-                if text.lines().count() > 1 {
-                    app.link_builder.batch = true;
-                    app.link_builder.batch_text = text;
+                let text = text.trim().to_owned();
+                if text.is_empty() {
+                    app.link_builder.note = if indonesian {
+                        "Salin tautan situs lengkap terlebih dahulu, lalu tempel di sini."
+                            .to_owned()
+                    } else {
+                        "Copy a complete website URL first, then paste here.".to_owned()
+                    };
                 } else {
-                    app.link_builder.fields[0] = text.trim().to_owned();
+                    // Like Python's paste_links: reset to auto-detect + URL
+                    // mode, then store the pasted content as this recipe's
+                    // draft so sync_state cannot overwrite it with an old one.
+                    app.link_builder.site_key.clear();
+                    app.link_builder.mode_key = "url".to_owned();
+                    if text.lines().count() > 1 {
+                        app.link_builder.batch = true;
+                        app.link_builder.batch_text = text;
+                    } else {
+                        app.link_builder.batch = false;
+                        app.link_builder.fields[0] = text;
+                    }
+                    pages::link_builder::store_draft(&mut app.link_builder);
+                    pages::link_builder::sync_state(&mut app.link_builder, indonesian);
                 }
-                pages::link_builder::sync_state(&mut app.link_builder, indonesian);
             }
             Err(error) => {
                 app.link_builder.note = error;
@@ -1728,7 +1806,13 @@ fn handle_link_builder_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
             }
         }
         "link-add" => {
-            if !app.link_builder.preview.trim().is_empty() {
+            if app.controller.active_workers > 0 {
+                app.link_builder.note = if indonesian {
+                    "Hentikan unduhan yang berjalan sebelum menambah tautan.".to_owned()
+                } else {
+                    "Stop the current download before adding links.".to_owned()
+                };
+            } else if !app.link_builder.preview.trim().is_empty() {
                 let mut added = 0usize;
                 let mut lines: Vec<String> = app
                     .controller
@@ -1963,8 +2047,11 @@ fn handle_action_inner(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &s
     }
     if action == "open-config" {
         let Ok(app) = app_arc.lock() else { return };
-        if let Some(path) = app.controller.config_path.as_deref()
-            && !gdl_core::safe_expand_path(path).exists()
+        // The System page field is the value the user just typed; the
+        // controller copy is only synced on other actions.
+        let path = window.get_config_path_text().to_string();
+        if !path.is_empty()
+            && !gdl_core::safe_expand_path(&path).exists()
             && !lock(&app.confirm_state).request(
                 if app.controller.ui_is_indonesian() {
                     "Buat config?"
@@ -1983,6 +2070,8 @@ fn handle_action_inner(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &s
     }
     if action == "exit-app" {
         let closed = if let Ok(mut app) = app_arc.lock() {
+            // An OAuth helper waiting for input must not outlive the window.
+            pages::composer::stop_oauth_process(&mut app);
             let closed = app.controller.shutdown_active_run();
             app.controller.autosave_session();
             closed
@@ -2099,7 +2188,7 @@ fn handle_action_inner(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &s
                 window.set_show_message(true);
                 return;
             }
-            window.set_queue_option_name("--filter".into());
+            window.set_queue_option_name("".into());
             window.set_queue_option_value("".into());
             window.set_queue_filter_expression("".into());
         }
@@ -2188,8 +2277,9 @@ fn handle_action_inner(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &s
             ActionSnapshot {
                 editor_text: window.get_commands_text().to_string(),
                 output_dir: window.get_output_dir_text().to_string(),
-                gdl_cmd: app.controller.gdl_cmd.clone(),
-                config_path: app.controller.config_path.clone(),
+                gdl_cmd: window.get_gdl_cmd_text().to_string(),
+                config_path: Some(window.get_config_path_text().to_string())
+                    .filter(|value| !value.is_empty()),
                 cookies: window.get_cookies_value().to_string(),
                 retries: i64::from(window.get_retries_value()),
                 jobs: app.controller.jobs.clone(),
@@ -2607,6 +2697,9 @@ impl gdl_manage::SchedulerHost for GuiSchedulerHost<'_> {
         account_profile_id: Option<i64>,
         use_account_override: bool,
     ) -> Result<bool, String> {
+        // A scheduled or delayed start must use the current config path and
+        // account, not the context captured at the last manual action.
+        self.app.sync_account_context();
         let started = self.app.controller.start_download_now_with(
             source,
             account_profile_id,
@@ -2647,7 +2740,7 @@ fn run_gui(screen: Option<&str>, screenshot: Option<&Path>) -> Result<(), slint:
         );
         window.set_app_dir_text(app.app_dir.display().to_string().into());
         window.set_help_text(gdl_reports::database_help_text(Some("English")).into());
-        pages::log::sync_log_filter_items(&window, app.controller.worker_count_setting);
+        pages::log::sync_log_filter_items(&window, &mut app);
         // Screen-parity captures start from a fresh profile whose log is
         // empty (the placeholder shows); the shortcuts hint still reaches
         // the status bar text.  Normal launches keep the log line.
@@ -2820,26 +2913,8 @@ fn run_gui(screen: Option<&str>, screenshot: Option<&Path>) -> Result<(), slint:
                 }
                 "language" => {
                     let indonesian = value.as_str().eq_ignore_ascii_case("Indonesia");
-                    window.set_indonesian(indonesian);
-                    window.set_help_text(
-                        gdl_reports::database_help_text(Some(if indonesian {
-                            "Indonesia"
-                        } else {
-                            "English"
-                        }))
-                        .into(),
-                    );
                     if let Ok(mut app) = app_cb.lock() {
-                        app.controller.help_language = if indonesian {
-                            "Indonesia".to_owned()
-                        } else {
-                            "English".to_owned()
-                        };
-                        pages::log::sync_log_filter_items(
-                            &window,
-                            app.controller.worker_count_setting,
-                        );
-                        let _ = app.controller.update_counts();
+                        apply_language(&window, &mut app, indonesian);
                         refresh(&window, &mut app, true);
                     }
                 }
@@ -2884,10 +2959,9 @@ fn run_gui(screen: Option<&str>, screenshot: Option<&Path>) -> Result<(), slint:
                     "workers" => {
                         app.controller.worker_count_setting = value.clamp(1, 32) as usize;
                         if let Some(window) = weak.upgrade() {
-                            pages::log::sync_log_filter_items(
-                                &window,
-                                app.controller.worker_count_setting,
-                            );
+                            // Also resets a "Worker N" log filter above the
+                            // new count, which would hide every line.
+                            pages::log::sync_log_filter_items(&window, &mut app);
                         }
                     }
                     "retries" => app.controller.retries_setting = i64::from(value),
@@ -3078,13 +3152,25 @@ fn run_gui(screen: Option<&str>, screenshot: Option<&Path>) -> Result<(), slint:
                     return slint::CloseRequestResponse::KeepWindowShown;
                 }
                 if pages::reports::should_confirm_close(app.controller.active_workers) {
-                    let (title, prompt) =
-                        pages::reports::close_confirm_prompt(app.controller.ui_is_indonesian());
-                    app.pending_resume = Some("exit-app".to_owned());
-                    window.set_confirm_title(title.into());
-                    window.set_confirm_prompt(prompt.into());
-                    window.set_show_confirm(true);
-                    should_close = false;
+                    if window.get_show_confirm() {
+                        // A confirmation (dedupe, clear, delayed start) is
+                        // already active: never replace its prompt or resume
+                        // action with the exit request.
+                        should_close = false;
+                    } else {
+                        let (title, prompt) =
+                            pages::reports::close_confirm_prompt(app.controller.ui_is_indonesian());
+                        app.pending_resume = Some("exit-app".to_owned());
+                        window.set_confirm_title(title.into());
+                        window.set_confirm_prompt(prompt.into());
+                        window.set_show_confirm(true);
+                        should_close = false;
+                    }
+                }
+                if should_close {
+                    // The event loop ends after this close; an OAuth helper
+                    // waiting for input must not outlive the window.
+                    pages::composer::stop_oauth_process(&mut app);
                 }
             }
             pages::run::autosave_full_session_sync(&window, &close_app);

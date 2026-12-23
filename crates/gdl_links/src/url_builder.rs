@@ -37,7 +37,6 @@ pub const URL_RECIPE_MODES: &[(&str, &[&str])] = &[
     ("danbooru", &["tag", "post", "pool"]),
     ("e621", &["tag", "post"]),
     ("e926", &["tag", "post"]),
-    ("e6ai", &["tag", "post"]),
     ("pixiv", &["user", "artwork", "tag"]),
     ("deviantart", &["user", "gallery", "tag"]),
     ("reddit", &["subreddit", "user", "submission"]),
@@ -675,7 +674,7 @@ fn build_url_local(site: &str, mode: &str, target: &str) -> Result<String, UrlBu
             let page = if mode == "pool" { "pools" } else { "posts" };
             format!("https://danbooru.donmai.us/{page}/{target}")
         }
-    } else if matches!(site, "e621" | "e926" | "e6ai") {
+    } else if matches!(site, "e621" | "e926") {
         if mode == "tag" {
             format!("https://{site}.net/posts?tags={tag}")
         } else {
@@ -1244,7 +1243,6 @@ mod tests {
                 "danbooru.donmai.us" => "danbooru",
                 "e621.net" => "e621",
                 "e926.net" => "e926",
-                "e6ai.net" => "e6ai",
                 "www.pixiv.net" => "pixiv",
                 "www.deviantart.com" => "deviantart",
                 "www.reddit.com" => "reddit",

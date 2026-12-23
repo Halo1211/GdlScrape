@@ -1,5 +1,46 @@
 # Changelog
 
+## 1.0.8 - 2026-12-23
+
+Bug-fix and gallery-dl compatibility release.
+
+### Changed
+
+- Bundled gallery-dl reference data updated to 1.32.23: 434 extractor sites,
+  645 documented config options, and refreshed parity fixtures.
+- Six new starter configs from the official example and configuration manual:
+  Unicode-safe Windows paths, a global WAL archive, yt-dlp delegation, polite
+  retries, following links inside posts, and Windows-safe file names.
+
+### Fixed
+
+- Queue startup rollback no longer finalizes the failed run a second time when
+  retained workers report late terminal events.
+- Worker processes that survive a bounded termination are reaped in the
+  background instead of being dropped as zombies; probe and legacy command
+  paths no longer wait forever.
+- WebP conversion uses the checked encoder and rejects images above libwebp's
+  dimension limit instead of panicking the worker.
+- ZIP post-processing and backups support entries above 4 GiB; the 7z archive
+  path is normalized beside the source folder.
+- Python expression and literal parsers enforce a recursion limit instead of
+  overflowing the stack on crafted input.
+- `unique_path` keeps non-UTF-8 file names; Unix process probes and disk-space
+  accounting match Python on 32-bit and `hidepid` systems.
+- Backups exclude prior archives case-insensitively on Windows; history and
+  profile timestamps use local time.
+- Slint combo boxes, spin controls, shortcuts, queue selection, clipboard
+  inbox, log filters, and Composer site/mode pickers keep their displayed value
+  in sync after programmatic updates.
+- Scheduled and delayed starts refresh the account context; OAuth helpers are
+  stopped on exit and while closing; temporary run configs are cleaned up.
+- Library "Queue Selected" restores the saved command, folder, tag and account;
+  schedule saves with inline credentials ask before saving disabled.
+- Import previews read and parse files on a worker thread; cookies.txt
+  validation is cached per file version.
+- Dependency security: calamine 0.40 and rusqlite 0.44
+  (`libsqlite3-sys` 0.41) address RUSTSEC-2026-0628 and RUSTSEC-2026-0459.
+
 ## 1.0.7 - 2026-12-17
 
 GUI layout audit across every Slint screen, with the shared widgets and theme

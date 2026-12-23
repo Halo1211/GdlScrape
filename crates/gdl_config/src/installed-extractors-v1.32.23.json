@@ -1,5 +1,5 @@
 {
-  "gallery_dl_version": "v1.32.14",
+  "gallery_dl_version": "v1.32.23",
   "sites": {
     "2ch": [
       "",
@@ -115,6 +115,19 @@
       "adultphotosetstag",
       "object"
     ],
+    "aethy": [
+      "",
+      "base",
+      "mastodon",
+      "mastodonbookmark",
+      "mastodonfavorite",
+      "mastodonfollowing",
+      "mastodonhashtag",
+      "mastodonlist",
+      "mastodonstatus",
+      "mastodonuser",
+      "object"
+    ],
     "agnph": [
       "",
       "agnph",
@@ -122,15 +135,6 @@
       "agnphtag",
       "base",
       "booru",
-      "object"
-    ],
-    "ahottie": [
-      "",
-      "ahottie",
-      "ahottiegallery",
-      "ahottiesearch",
-      "ahottietag",
-      "gallery",
       "object"
     ],
     "aibooru": [
@@ -277,6 +281,16 @@
       "aryionsearch",
       "aryiontag",
       "aryionwatch",
+      "object"
+    ],
+    "asurascans": [
+      "",
+      "asurascansbase",
+      "asurascanschapter",
+      "asurascansmanga",
+      "chapter",
+      "gallery",
+      "manga",
       "object"
     ],
     "atfbooru": [
@@ -434,6 +448,26 @@
       "xenforopost",
       "xenforoprofile",
       "xenforothread"
+    ],
+    "blep": [
+      "",
+      "base",
+      "danbooru",
+      "danbooruartist",
+      "danbooruartistsearch",
+      "danboorupool",
+      "danboorupopular",
+      "danboorupost",
+      "danboorutag",
+      "e621",
+      "e621artist",
+      "e621artistsearch",
+      "e621favorite",
+      "e621pool",
+      "e621popular",
+      "e621post",
+      "e621tag",
+      "object"
     ],
     "blogger": [
       "",
@@ -599,6 +633,14 @@
       "lolisafealbum",
       "object"
     ],
+    "candybooru": [
+      "",
+      "base",
+      "object",
+      "shimmie2",
+      "shimmie2post",
+      "shimmie2tag"
+    ],
     "cara": [
       "",
       "cara",
@@ -613,14 +655,6 @@
       "gallery",
       "object"
     ],
-    "cavemanon": [
-      "",
-      "base",
-      "object",
-      "shimmie2",
-      "shimmie2post",
-      "shimmie2tag"
-    ],
     "celebforum": [
       "",
       "base",
@@ -634,6 +668,12 @@
       "xenforopost",
       "xenforoprofile",
       "xenforothread"
+    ],
+    "cgcosplay": [
+      "",
+      "cgcosplay",
+      "cgcosplaypost",
+      "object"
     ],
     "chelseacrew": [
       "",
@@ -795,6 +835,20 @@
       "manga",
       "object"
     ],
+    "darkwanderer": [
+      "",
+      "base",
+      "object",
+      "xenforo",
+      "xenforoforum",
+      "xenforomediaalbum",
+      "xenforomediacategory",
+      "xenforomediaitem",
+      "xenforomediauser",
+      "xenforopost",
+      "xenforoprofile",
+      "xenforothread"
+    ],
     "dcinside": [
       "",
       "dcinsidegallery",
@@ -911,26 +965,6 @@
       "e621tag",
       "object"
     ],
-    "e6ai": [
-      "",
-      "base",
-      "danbooru",
-      "danbooruartist",
-      "danbooruartistsearch",
-      "danboorupool",
-      "danboorupopular",
-      "danboorupost",
-      "danboorutag",
-      "e621",
-      "e621artist",
-      "e621artistsearch",
-      "e621favorite",
-      "e621pool",
-      "e621popular",
-      "e621post",
-      "e621tag",
-      "object"
-    ],
     "e926": [
       "",
       "base",
@@ -971,6 +1005,15 @@
       "eromealbum",
       "eromesearch",
       "eromeuser",
+      "object"
+    ],
+    "eshuushuu": [
+      "",
+      "eshuushuu",
+      "eshuushuupopular",
+      "eshuushuupost",
+      "eshuushuurecommended",
+      "eshuushuusearch",
       "object"
     ],
     "everia": [
@@ -1051,6 +1094,7 @@
     ],
     "fapello": [
       "",
+      "fapello",
       "fapellomodel",
       "fapellopath",
       "fapellopost",
@@ -1069,6 +1113,19 @@
       "shopify",
       "shopifycollection",
       "shopifyproduct"
+    ],
+    "fastpic": [
+      "",
+      "fastpicimage",
+      "imagehostimage",
+      "object"
+    ],
+    "febri": [
+      "",
+      "febri",
+      "febriarticle",
+      "febritopics",
+      "object"
     ],
     "fikfap": [
       "",
@@ -1116,6 +1173,26 @@
       "flickrimage",
       "flickrsearch",
       "flickruser",
+      "object"
+    ],
+    "floofgens": [
+      "",
+      "base",
+      "danbooru",
+      "danbooruartist",
+      "danbooruartistsearch",
+      "danboorupool",
+      "danboorupopular",
+      "danboorupost",
+      "danboorutag",
+      "e621",
+      "e621artist",
+      "e621artistsearch",
+      "e621favorite",
+      "e621pool",
+      "e621popular",
+      "e621post",
+      "e621tag",
       "object"
     ],
     "foolfuuka": [
@@ -1267,6 +1344,7 @@
       "goonbox",
       "goonboxalbum",
       "goonboximage",
+      "goonboxuser",
       "object"
     ],
     "gurochan": [
@@ -1330,6 +1408,15 @@
       "gallery",
       "hentaicosplays",
       "hentaicosplaysgallery",
+      "object"
+    ],
+    "hentaidad": [
+      "",
+      "gallery",
+      "hentaidad",
+      "hentaidadgallery",
+      "hentaidadsearch",
+      "hentaidadtag",
       "object"
     ],
     "hentaienvy": [
@@ -1451,6 +1538,26 @@
       "hitomitag",
       "object"
     ],
+    "hmofa": [
+      "",
+      "base",
+      "danbooru",
+      "danbooruartist",
+      "danbooruartistsearch",
+      "danboorupool",
+      "danboorupopular",
+      "danboorupost",
+      "danboorutag",
+      "e621",
+      "e621artist",
+      "e621artistsearch",
+      "e621favorite",
+      "e621pool",
+      "e621popular",
+      "e621post",
+      "e621tag",
+      "object"
+    ],
     "horne": [
       "",
       "base",
@@ -1546,6 +1653,7 @@
       "",
       "acidimgimage",
       "fappicimage",
+      "fastpicimage",
       "imagehostimage",
       "imagetwistgallery",
       "imagetwistimage",
@@ -1732,12 +1840,15 @@
       "instagramfollowers",
       "instagramfollowing",
       "instagramhighlights",
+      "instagramhighlightscovers",
       "instagraminfo",
       "instagramphotos",
       "instagrampost",
       "instagramposts",
       "instagramreels",
+      "instagramreposts",
       "instagramsaved",
+      "instagramshare",
       "instagramstories",
       "instagramstoriestray",
       "instagramtag",
@@ -2203,6 +2314,19 @@
       "mastodonuser",
       "object"
     ],
+    "mastodon.art": [
+      "",
+      "base",
+      "mastodon",
+      "mastodonbookmark",
+      "mastodonfavorite",
+      "mastodonfollowing",
+      "mastodonhashtag",
+      "mastodonlist",
+      "mastodonstatus",
+      "mastodonuser",
+      "object"
+    ],
     "mastodon.social": [
       "",
       "base",
@@ -2591,11 +2715,15 @@
     ],
     "onlyhaven": [
       "",
+      "dispatch",
       "object",
       "onlyhaven",
+      "onlyhavendm",
       "onlyhavenpost",
       "onlyhavenposts",
-      "onlyhavenuser"
+      "onlyhavenuser",
+      "onlyhavenuserdms",
+      "onlyhavenuserposts"
     ],
     "paheal": [
       "",
@@ -2837,11 +2965,22 @@
       "poringasearch",
       "poringauser"
     ],
+    "porngifpic": [
+      "",
+      "object",
+      "porngifpic",
+      "porngifpicboard",
+      "porngifpiccategory",
+      "porngifpicpin",
+      "porngifpicsearch",
+      "porngifpicuser"
+    ],
     "pornhub": [
       "",
       "dispatch",
       "object",
       "pornhub",
+      "pornhubasset",
       "pornhubgallery",
       "pornhubgif",
       "pornhubgifs",
@@ -3384,7 +3523,10 @@
     "steamcommunity": [
       "",
       "object",
-      "steamcommunitysharedfile"
+      "steamcommunity",
+      "steamcommunitygame",
+      "steamcommunitysharedfile",
+      "steamcommunityuser"
     ],
     "steamgriddb": [
       "",
@@ -3561,6 +3703,13 @@
       "xenforoprofile",
       "xenforothread"
     ],
+    "thehentai": [
+      "",
+      "gallery",
+      "object",
+      "thehentaigallery",
+      "thehentaitag"
+    ],
     "thehentaiworld": [
       "",
       "object",
@@ -3598,6 +3747,14 @@
       "tiktokuser",
       "tiktokvmpost"
     ],
+    "tistory": [
+      "",
+      "object",
+      "tistory",
+      "tistoryarticle",
+      "tistoryblog",
+      "tistorydirectlink"
+    ],
     "titsintops": [
       "",
       "base",
@@ -3618,11 +3775,19 @@
       "object",
       "tmohentaigallery"
     ],
+    "topfaps": [
+      "",
+      "object",
+      "topfaps",
+      "topfapsmodel",
+      "topfapspost"
+    ],
     "toyhouse": [
       "",
       "object",
       "toyhouse",
       "toyhouseart",
+      "toyhousecharactergallery",
       "toyhouseimage"
     ],
     "tumblr": [
@@ -3671,6 +3836,14 @@
       "turboimagehostgallery",
       "turboimagehostimage"
     ],
+    "tw6": [
+      "",
+      "object",
+      "tw6",
+      "tw6post",
+      "tw6search",
+      "tw6user"
+    ],
     "twibooru": [
       "",
       "base",
@@ -3686,6 +3859,7 @@
       "dispatch",
       "object",
       "twitter",
+      "twitterarticles",
       "twitteravatar",
       "twitterbackground",
       "twitterbookmark",
@@ -3705,6 +3879,7 @@
       "twittermedia",
       "twitternotifications",
       "twitterquotes",
+      "twitterreposts",
       "twittersearch",
       "twittertimeline",
       "twittertweet",
@@ -3981,6 +4156,20 @@
       "shopifycollection",
       "shopifyproduct"
     ],
+    "xamvn": [
+      "",
+      "base",
+      "object",
+      "xenforo",
+      "xenforoforum",
+      "xenforomediaalbum",
+      "xenforomediacategory",
+      "xenforomediaitem",
+      "xenforomediauser",
+      "xenforopost",
+      "xenforoprofile",
+      "xenforothread"
+    ],
     "xasiat": [
       "",
       "object",
@@ -4107,6 +4296,7 @@
       "archive",
       "art",
       "article",
+      "articles",
       "artist",
       "artist-search",
       "artists",
@@ -4128,6 +4318,7 @@
       "challenge",
       "channel",
       "chapter",
+      "character-gallery",
       "characters",
       "collection",
       "collections",
@@ -4146,10 +4337,12 @@
       "defenses",
       "deviantart",
       "deviation",
+      "direct-link",
       "direct-message",
       "direct-messages",
       "discord",
       "discord-server",
+      "dm",
       "document",
       "doujin",
       "element",
@@ -4173,6 +4366,7 @@
       "forum",
       "gallery",
       "gallery-search",
+      "game",
       "games",
       "generated",
       "genre",
@@ -4183,6 +4377,7 @@
       "hashtag",
       "heroes",
       "highlights",
+      "highlights-covers",
       "home",
       "icons",
       "illustration",
@@ -4253,6 +4448,7 @@
       "ranking",
       "raw",
       "recent",
+      "recommended",
       "reddit",
       "redirect",
       "reels",
@@ -4272,6 +4468,7 @@
       "server-assets",
       "server-search",
       "set",
+      "share",
       "shared",
       "sharedfile",
       "shop",
@@ -4301,6 +4498,7 @@
       "timeline",
       "title-images",
       "top",
+      "topics",
       "trending",
       "tumblr",
       "tumblrblog",
@@ -4315,6 +4513,7 @@
       "user-bookmark",
       "user-collection",
       "user-collections",
+      "user-dms",
       "user-images",
       "user-models",
       "user-pictures",
@@ -4403,13 +4602,17 @@
       "home",
       "tag"
     ],
+    "aethy": [
+      "bookmark",
+      "favorite",
+      "following",
+      "hashtag",
+      "list",
+      "status",
+      "user"
+    ],
     "agnph": [
       "post",
-      "tag"
-    ],
-    "ahottie": [
-      "gallery",
-      "search",
       "tag"
     ],
     "aibooru": [
@@ -4502,6 +4705,10 @@
       "search",
       "tag",
       "watch"
+    ],
+    "asurascans": [
+      "chapter",
+      "manga"
     ],
     "atfbooru": [
       "artist",
@@ -4597,6 +4804,15 @@
       "profile",
       "thread"
     ],
+    "blep": [
+      "artist",
+      "artist-search",
+      "favorite",
+      "pool",
+      "popular",
+      "post",
+      "tag"
+    ],
     "blogger": [
       "blog",
       "label",
@@ -4673,6 +4889,10 @@
       "direct-link",
       "media"
     ],
+    "candybooru": [
+      "post",
+      "tag"
+    ],
     "cara": [
       "post",
       "user"
@@ -4680,10 +4900,6 @@
     "catbox": [
       "album",
       "file"
-    ],
-    "cavemanon": [
-      "post",
-      "tag"
     ],
     "celebforum": [
       "forum",
@@ -4694,6 +4910,9 @@
       "post",
       "profile",
       "thread"
+    ],
+    "cgcosplay": [
+      "post"
     ],
     "chelseacrew": [
       "collection",
@@ -4791,6 +5010,16 @@
       "chapter",
       "manga"
     ],
+    "darkwanderer": [
+      "forum",
+      "media-album",
+      "media-category",
+      "media-item",
+      "media-user",
+      "post",
+      "profile",
+      "thread"
+    ],
     "dcinside": [
       "gallery",
       "user"
@@ -4826,6 +5055,7 @@
       "watch",
       "watch-posts"
     ],
+    "directlink": [],
     "discord": [
       "channel",
       "direct-message",
@@ -4857,15 +5087,6 @@
       "post",
       "tag"
     ],
-    "e6ai": [
-      "artist",
-      "artist-search",
-      "favorite",
-      "pool",
-      "popular",
-      "post",
-      "tag"
-    ],
     "e926": [
       "artist",
       "artist-search",
@@ -4886,6 +5107,12 @@
       "album",
       "search",
       "user"
+    ],
+    "eshuushuu": [
+      "popular",
+      "post",
+      "recommended",
+      "search"
     ],
     "everia": [
       "category",
@@ -4950,6 +5177,13 @@
       "collection",
       "product"
     ],
+    "fastpic": [
+      "image"
+    ],
+    "febri": [
+      "article",
+      "topics"
+    ],
     "fikfap": [
       "hashtag",
       "post",
@@ -4980,6 +5214,15 @@
       "image",
       "search",
       "user"
+    ],
+    "floofgens": [
+      "artist",
+      "artist-search",
+      "favorite",
+      "pool",
+      "popular",
+      "post",
+      "tag"
     ],
     "foolfuuka": [
       "board",
@@ -5045,6 +5288,7 @@
       "post",
       "tag"
     ],
+    "generic": [],
     "girlsreleased": [
       "model",
       "set",
@@ -5059,7 +5303,8 @@
     ],
     "goonbox": [
       "album",
-      "image"
+      "image",
+      "user"
     ],
     "gurochan": [
       "board",
@@ -5088,6 +5333,11 @@
     ],
     "hentaicosplays": [
       "gallery"
+    ],
+    "hentaidad": [
+      "gallery",
+      "search",
+      "tag"
     ],
     "hentaienvy": [
       "gallery",
@@ -5150,6 +5400,15 @@
       "gallery",
       "index",
       "search",
+      "tag"
+    ],
+    "hmofa": [
+      "artist",
+      "artist-search",
+      "favorite",
+      "pool",
+      "popular",
+      "post",
       "tag"
     ],
     "horne": [
@@ -5299,12 +5558,15 @@
       "followers",
       "following",
       "highlights",
+      "highlights-covers",
       "info",
       "photos",
       "post",
       "posts",
       "reels",
+      "reposts",
       "saved",
+      "share",
       "stories",
       "stories-tray",
       "tag",
@@ -5554,6 +5816,15 @@
       "status",
       "user"
     ],
+    "mastodon.art": [
+      "bookmark",
+      "favorite",
+      "following",
+      "hashtag",
+      "list",
+      "status",
+      "user"
+    ],
     "mastodon.social": [
       "bookmark",
       "favorite",
@@ -5737,6 +6008,7 @@
       "tweet",
       "tweets"
     ],
+    "noop": [],
     "nozomi": [
       "index",
       "post",
@@ -5786,9 +6058,12 @@
       "product"
     ],
     "onlyhaven": [
+      "dm",
       "post",
       "posts",
-      "user"
+      "user",
+      "user-dms",
+      "user-posts"
     ],
     "paheal": [
       "post",
@@ -5938,7 +6213,15 @@
       "search",
       "user"
     ],
+    "porngifpic": [
+      "board",
+      "category",
+      "pin",
+      "search",
+      "user"
+    ],
     "pornhub": [
+      "asset",
       "gallery",
       "gif",
       "gifs",
@@ -6026,6 +6309,7 @@
       "post",
       "tag"
     ],
+    "recursive": [],
     "reddit": [
       "home",
       "image",
@@ -6236,7 +6520,9 @@
       "presentation"
     ],
     "steamcommunity": [
-      "sharedfile"
+      "game",
+      "sharedfile",
+      "user"
     ],
     "steamgriddb": [
       "asset",
@@ -6314,6 +6600,7 @@
       "post",
       "tag"
     ],
+    "thecollections": [],
     "thefap": [
       "model",
       "post"
@@ -6327,6 +6614,10 @@
       "post",
       "profile",
       "thread"
+    ],
+    "thehentai": [
+      "gallery",
+      "tag"
     ],
     "thehentaiworld": [
       "post",
@@ -6354,6 +6645,11 @@
       "user",
       "vmpost"
     ],
+    "tistory": [
+      "article",
+      "blog",
+      "direct-link"
+    ],
     "titsintops": [
       "forum",
       "media-album",
@@ -6367,8 +6663,13 @@
     "tmohentai": [
       "gallery"
     ],
+    "topfaps": [
+      "model",
+      "post"
+    ],
     "toyhouse": [
       "art",
+      "character-gallery",
       "image"
     ],
     "tumblr": [
@@ -6399,12 +6700,18 @@
       "gallery",
       "image"
     ],
+    "tw6": [
+      "post",
+      "search",
+      "user"
+    ],
     "twibooru": [
       "gallery",
       "post",
       "search"
     ],
     "twitter": [
+      "articles",
       "avatar",
       "background",
       "bookmark",
@@ -6424,6 +6731,7 @@
       "media",
       "notifications",
       "quotes",
+      "reposts",
       "search",
       "timeline",
       "tweet",
@@ -6582,6 +6890,16 @@
       "collection",
       "product"
     ],
+    "xamvn": [
+      "forum",
+      "media-album",
+      "media-category",
+      "media-item",
+      "media-user",
+      "post",
+      "profile",
+      "thread"
+    ],
     "xasiat": [
       "album",
       "category",
@@ -6640,6 +6958,7 @@
     "yourlesbians": [
       "album"
     ],
+    "ytdl": [],
     "zerochan": [
       "image",
       "tag"

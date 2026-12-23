@@ -614,6 +614,50 @@ export component ManageDialog inherits Rectangle {
                                             }
                                         }
                                     }
+                                    GroupBox {
+                                        width: 881px;
+                                        title: root.indonesian ? "Riwayat pekerjaan" : "Job history";
+                                        VerticalBox {
+                                            padding: 0px;
+                                            spacing: 9px;
+                                            Rectangle {
+                                                height: 150px;
+                                                background: Theme.table-bg;
+                                                border-color: Theme.table-border;
+                                                border-width: 1px;
+                                                border-radius: Theme.radius-table;
+                                                clip: true;
+                                                ScrollView {
+                                                    width: parent.width;
+                                                    height: parent.height;
+                                                    VerticalLayout {
+                                                        alignment: start;
+                                                        padding: 6px;
+                                                        spacing: 2px;
+                                                        for row in root.history-rows : Text {
+                                                            text: row;
+                                                            color: Theme.label-fg;
+                                                            font-family: Theme.font-mono-family;
+                                                            font-size: Theme.font-size-base;
+                                                            overflow: elide;
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            Text {
+                                                text: root.history-status;
+                                                color: Theme.subtle-fg;
+                                                font-size: Theme.font-size-base;
+                                                wrap: word-wrap;
+                                            }
+                                            HorizontalBox {
+                                                padding: 0px;
+                                                spacing: 9px;
+                                                GdlButton { text: root.indonesian ? "Segarkan riwayat" : "Refresh history"; height: 36px; width: (parent.width - 8px) / 2; clicked => { root.ui-action("manage-history-refresh"); } }
+                                                GdlButton { text: root.indonesian ? "Hapus riwayat" : "Clear history"; height: 36px; width: (parent.width - 8px) / 2; clicked => { root.ui-action("manage-history-clear"); } }
+                                            }
+                                        }
+                                    }
                                     Rectangle { horizontal-stretch: 1; }
                                 }
                                 Text {

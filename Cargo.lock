@@ -634,12 +634,13 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "calamine"
-version = "0.38.0"
+version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f431b67cba6122a1f7d26b7adafc71bbdf07026095fe811f5efc025d8748e1d8"
+checksum = "553a225397137420dc7aac65d854e91063d61a311e642b5ab1ab65e4219418cb"
 dependencies = [
  "atoi_simd",
  "byteorder",
+ "cfb",
  "codepage",
  "encoding_rs",
  "fast-float2",
@@ -718,6 +719,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6fac387a98bb7c37292057cffc56d62ecb629900026402633ae9160df93a8766"
 dependencies = [
  "nom",
+]
+
+[[package]]
+name = "cfb"
+version = "0.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e248fafff4fe4ec504973c4f6789f29f1b5d5131f2999949abba8e661275d197"
+dependencies = [
+ "fnv",
+ "uuid",
+ "web-time",
 ]
 
 [[package]]
@@ -1595,7 +1607,7 @@ dependencies = [
 
 [[package]]
 name = "gdl_app"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "arboard",
  "chrono",
@@ -1620,7 +1632,7 @@ dependencies = [
 
 [[package]]
 name = "gdl_composer"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "gdl_config",
  "gdl_core",
@@ -1631,7 +1643,7 @@ dependencies = [
 
 [[package]]
 name = "gdl_config"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "gdl_core",
  "serde",
@@ -1640,22 +1652,23 @@ dependencies = [
 
 [[package]]
 name = "gdl_core"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "chrono",
  "csv",
  "fancy-regex",
+ "libc",
  "serde_json",
  "windows-sys 0.101.0",
 ]
 
 [[package]]
 name = "gdl_links"
-version = "1.0.7"
+version = "1.0.8"
 
 [[package]]
 name = "gdl_logic"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "chrono",
  "gdl_core",
@@ -1664,7 +1677,7 @@ dependencies = [
 
 [[package]]
 name = "gdl_manage"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "chrono",
  "gdl_core",
@@ -1675,7 +1688,7 @@ dependencies = [
 
 [[package]]
 name = "gdl_queue"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "calamine",
  "csv",
@@ -1688,7 +1701,7 @@ dependencies = [
 
 [[package]]
 name = "gdl_reports"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "chrono",
  "csv",
@@ -1703,7 +1716,7 @@ dependencies = [
 
 [[package]]
 name = "gdl_store"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "base64 0.22.1",
  "gdl_core",
@@ -1715,7 +1728,7 @@ dependencies = [
 
 [[package]]
 name = "gdl_tools"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "gdl_core",
  "serde_json",
@@ -1723,7 +1736,7 @@ dependencies = [
 
 [[package]]
 name = "gdl_worker"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "gdl_core",
  "gdl_queue",
@@ -1905,9 +1918,6 @@ name = "hashbrown"
 version = "0.14.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e5274423e17b7c9fc20b6e7e208532f9b19825d82dfd615708b70edd83df41f1"
-dependencies = [
- "ahash",
-]
 
 [[package]]
 name = "hashbrown"
@@ -1931,11 +1941,11 @@ dependencies = [
 
 [[package]]
 name = "hashlink"
-version = "0.9.1"
+version = "0.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ba4ff7128dee98c7dc9794b6a411377e1404dba1c97deb8d1a55297bd25d8af"
+checksum = "8fe4badf6aa94b0c8888a01da97c6c5b5757556ca683880f3bc77ff3ca3d2aae"
 dependencies = [
- "hashbrown 0.14.5",
+ "hashbrown 0.17.2",
 ]
 
 [[package]]
@@ -2781,12 +2791,13 @@ dependencies = [
 
 [[package]]
 name = "libsqlite3-sys"
-version = "0.30.1"
+version = "0.41.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2e99fb7a497b1e3339bc746195567ed8d3e24945ecd636e3619d20b9de9e9149"
+checksum = "7afda52a0fe64b054cb7027592478e1121f85e3a81cb767e9920eeb4578572aa"
 dependencies = [
  "cc",
  "pkg-config",
+ "sqlite-wasm-rs",
  "vcpkg",
 ]
 
@@ -4095,10 +4106,19 @@ dependencies = [
 ]
 
 [[package]]
-name = "rusqlite"
-version = "0.32.1"
+name = "rsqlite-vfs"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7753b721174eb8ff87a9a0e799e2d7bc3749323e773db92e0984debb00019d6e"
+checksum = "353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rusqlite"
+version = "0.44.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "18c59678a9392184cbb205d0b162dd5a96950101ed44679c7afbe676dd6e2cb9"
 dependencies = [
  "bitflags 2.13.2",
  "fallible-iterator",
@@ -4593,6 +4613,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d9571ea910ebd84c86af4b3ed27f9dbdc6ad06f17c5f96146b2b671e2976744f"
 dependencies = [
  "bitflags 2.13.2",
+]
+
+[[package]]
+name = "sqlite-wasm-rs"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "96a699020b511fe064f00451f05c8730f19da4d06a1c979e601737569e8ab468"
+dependencies = [
+ "cc",
+ "rsqlite-vfs",
 ]
 
 [[package]]

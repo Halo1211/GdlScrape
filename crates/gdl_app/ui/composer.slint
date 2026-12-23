@@ -68,6 +68,7 @@ export global ComposerProps {
     in-out property <[string]> auth-site-model;
     in-out property <int> oauth-site-index: 0;
     in-out property <int> extra-secret-index: 0;
+    in-out property <string> extra-secret-key-text: "";
     in-out property <string> secret-key-text: "password";
     in-out property <string> urls-text: "";
     in-out property <string> destination-text: "./downloads";
@@ -139,6 +140,7 @@ export global ComposerProps {
     in-out property <bool> studio-detail-bool: false;
     in-out property <[string]> studio-detail-choice-model: [];
     in-out property <int> studio-detail-choice-index: 0;
+    in-out property <string> studio-detail-choice-text: "";
     in-out property <[string]> studio-detail-checklist-model: [];
     in-out property <[bool]> studio-detail-checklist-checked: [];
     in-out property <int> studio-checklist-toggle-index: 0;
@@ -209,6 +211,18 @@ export global ComposerProps {
     in-out property <int> lb-site-index: 0;
     in-out property <[string]> lb-mode-model: [];
     in-out property <int> lb-mode-index: 0;
+    // GdlComboBox detaches its current-value binding on pick; mirror the
+    // model/index two-way and refresh the mirror on every Rust push.
+    property <[string]> lb-site-model-watch: ComposerProps.lb-site-model;
+    property <int> lb-site-index-watch: ComposerProps.lb-site-index;
+    in-out property <string> lb-site-display: ComposerProps.lb-site-model.length > 0 ? ComposerProps.lb-site-model[ComposerProps.lb-site-index] : "";
+    property <[string]> lb-mode-model-watch: ComposerProps.lb-mode-model;
+    property <int> lb-mode-index-watch: ComposerProps.lb-mode-index;
+    in-out property <string> lb-mode-display: ComposerProps.lb-mode-model.length > 0 ? ComposerProps.lb-mode-model[ComposerProps.lb-mode-index] : "";
+    changed lb-site-model-watch => { lb-site-display = ComposerProps.lb-site-model.length > 0 ? ComposerProps.lb-site-model[ComposerProps.lb-site-index] : ""; }
+    changed lb-site-index-watch => { lb-site-display = ComposerProps.lb-site-model.length > 0 ? ComposerProps.lb-site-model[ComposerProps.lb-site-index] : ""; }
+    changed lb-mode-model-watch => { lb-mode-display = ComposerProps.lb-mode-model.length > 0 ? ComposerProps.lb-mode-model[ComposerProps.lb-mode-index] : ""; }
+    changed lb-mode-index-watch => { lb-mode-display = ComposerProps.lb-mode-model.length > 0 ? ComposerProps.lb-mode-model[ComposerProps.lb-mode-index] : ""; }
     in-out property <string> lb-field1-label: "";
     in-out property <string> lb-field1-placeholder: "";
     in-out property <string> lb-field1-text: "";
@@ -357,11 +371,11 @@ component LineField inherits HorizontalLayout {
         // 35px ad-hoc override made this field 1px taller than the combo
         // and spin beside it (A1-T19 / V2a).
         height: 34px;
-        text: root.text;
+        text <=> root.text;
         placeholder-text: root.placeholder;
         is-enabled: root.field-enabled;
         input-type: root.password && !ComposerProps.show-secrets ? InputType.password : InputType.text;
-        edited(new-text) => { root.text = new-text; root.changed(); }
+        edited(_) => { root.changed(); }
     }
 }
 
@@ -373,8 +387,8 @@ component CheckField inherits HorizontalLayout {
     CheckControl {
         text: root.text;
         horizontal-stretch: 1;
-        checked: root.checked;
-        toggled(value) => { root.checked = value; root.changed(); }
+        checked <=> root.checked;
+        toggled(_) => { root.changed(); }
     }
 }
 
@@ -389,6 +403,11 @@ component ComboField inherits HorizontalLayout {
     // combo height = 34px), so a row mixing both stays aligned.
     in property <length> field-height: 34px;
     callback changed();
+    // GdlComboBox assigns its own current-value on pick, detaching a one-way
+    // binding. Mirror two-way and refresh from the model/index on every push.
+    property <string> display-value: root.model.length > 0 ? root.model[root.current-index] : "";
+    changed current-index => { root.display-value = root.model.length > 0 ? root.model[root.current-index] : ""; }
+    changed model => { root.display-value = root.model.length > 0 ? root.model[root.current-index] : ""; }
     spacing: 10px;
     FieldLabel { text: root.label; width: root.label-width; vertical-alignment: center; }
     GdlComboBox {
@@ -396,7 +415,7 @@ component ComboField inherits HorizontalLayout {
         horizontal-stretch: 1;
         height: root.field-height;
         model: root.model;
-        current-value: root.model.length > 0 ? root.model[root.current-index] : "";
+        current-value <=> root.display-value;
         is-enabled: root.field-enabled;
         selected-index(index) => {
             root.current-index = index;
@@ -573,6 +592,11 @@ component StudioSettingsDetail inherits Panel {
                     model: ComposerProps.studio-detail-choice-model;
                     current-index <=> ComposerProps.studio-detail-choice-index;
                     selected(_) => { root.ui-action("composer-studio-detail-choice"); }
+                }
+                LineEdit {
+                    text <=> ComposerProps.studio-detail-choice-text;
+                    placeholder-text: root.indonesian ? "Nilai kustom" : "Custom value";
+                    edited(_) => { root.ui-action("composer-studio-detail-choice-custom"); }
                 }
             }
             if ComposerProps.studio-detail-control == 2 : VerticalBox {
@@ -890,7 +914,10 @@ export component SiteStudioDialog inherits Rectangle {
                             horizontal-stretch: 1;
                             model: ComposerProps.arch-site-model;
                             current-value: ComposerProps.arch-site-value;
-                            selected(_) => { root.ui-action("composer-arch-load"); }
+                            selected(value) => {
+                                ComposerProps.arch-site-value = value;
+                                root.ui-action("composer-arch-load");
+                            }
                         }
                     }
                     HorizontalBox {
@@ -963,6 +990,7 @@ export component SiteStudioDialog inherits Rectangle {
                             horizontal-stretch: 1;
                             model: ComposerProps.adv-site-model;
                             current-value: ComposerProps.adv-site-value;
+                            selected(value) => { ComposerProps.adv-site-value = value; }
                         }
                     }
                     HorizontalBox {
@@ -1284,6 +1312,12 @@ export component ComposerDialog inherits Rectangle {
                                         current-index <=> ComposerProps.recipe-index;
                                         selected(value) => { root.ui-action("composer-recipe"); }
                                     }
+                                    if !root.config-only : ComboBox {
+                                        width: 168px;
+                                        model: root.indonesian ? ["Override job", "Default tersimpan"] : ["Job override", "Saved defaults"];
+                                        current-index <=> ComposerProps.scope-index;
+                                        selected(_) => { root.field-changed(); }
+                                    }
                                 }
                                 Text {
                                     text: root.indonesian ? "Pembuat Tautan — pilih situs dan konten yang diunduh" : "Link Builder — choose a website and what to download";
@@ -1301,14 +1335,20 @@ export component ComposerDialog inherits Rectangle {
                                             GdlComboBox {
                                                 horizontal-stretch: 1; height: 34px;
                                                 model: ComposerProps.lb-site-model;
-                                                current-value: ComposerProps.lb-site-model[ComposerProps.lb-site-index];
-                                                selected(_) => { root.ui-action("composer-lb-site"); }
+                                                current-value <=> ComposerProps.lb-site-display;
+                                                selected-index(index) => {
+                                                    ComposerProps.lb-site-index = index;
+                                                    root.ui-action("composer-lb-site");
+                                                }
                                             }
                                             GdlComboBox {
                                                 horizontal-stretch: 1; height: 34px;
                                                 model: ComposerProps.lb-mode-model;
-                                                current-value: ComposerProps.lb-mode-model[ComposerProps.lb-mode-index];
-                                                selected(_) => { root.ui-action("composer-lb-mode"); }
+                                                current-value <=> ComposerProps.lb-mode-display;
+                                                selected-index(index) => {
+                                                    ComposerProps.lb-mode-index = index;
+                                                    root.ui-action("composer-lb-mode");
+                                                }
                                             }
                                         }
                                         HorizontalBox {
@@ -1698,11 +1738,11 @@ export component ComposerDialog inherits Rectangle {
                                 HorizontalBox {
                                     spacing: 8px;
                                     FieldLabel { text: root.indonesian ? "Opsi secret" : "Secret option"; width: 120px; vertical-alignment: center; }
-                                    ComboBox {
+                                    LineEdit {
                                         horizontal-stretch: 1;
-                                        model: ["password", "api-key", "api-secret", "refresh-token", "access-token", "client-id", "client-secret"];
-                                        current-value: ComposerProps.secret-key-text;
-                                        selected(value) => { ComposerProps.secret-key-text = value; root.field-changed(); }
+                                        text <=> ComposerProps.secret-key-text;
+                                        placeholder-text: root.indonesian ? "password, api-key, atau kunci kustom" : "password, api-key, or a custom key";
+                                        edited(_) => { root.field-changed(); }
                                     }
                                     FieldLabel { text: root.indonesian ? "Nilai secret" : "Secret value"; width: 90px; vertical-alignment: center; }
                                     LineEdit {
@@ -1716,11 +1756,11 @@ export component ComposerDialog inherits Rectangle {
                                 HorizontalBox {
                                     spacing: 8px;
                                     FieldLabel { text: root.indonesian ? "Opsi tambahan" : "Extra option"; width: 120px; vertical-alignment: center; }
-                                    ComboBox {
+                                    LineEdit {
                                         horizontal-stretch: 1;
-                                        model: root.indonesian ? ["Tidak ada", "api-secret", "client-secret", "access-token-secret"] : ["None", "api-secret", "client-secret", "access-token-secret"];
-                                        current-index <=> ComposerProps.extra-secret-index;
-                                        selected(value) => { root.field-changed(); }
+                                        text <=> ComposerProps.extra-secret-key-text;
+                                        placeholder-text: root.indonesian ? "Kunci opsi tambahan (opsional)" : "Extra option key (optional)";
+                                        edited(_) => { root.field-changed(); }
                                     }
                                     FieldLabel { text: root.indonesian ? "Nilai tambahan" : "Extra value"; width: 90px; vertical-alignment: center; }
                                     LineEdit {

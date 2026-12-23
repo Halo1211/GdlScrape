@@ -1,0 +1,14 @@
+{
+  "#": "Adapted from https://github.com/mikf/gallery-dl/blob/v1.32.23/docs/gallery-dl-example.conf. Lets the ytdl extractor handle URLs gallery-dl does not support and uses yt-dlp for both extraction and download. Requires yt-dlp on PATH.",
+  "extractor": {
+    "ytdl": {
+      "enabled": true,
+      "module": "yt_dlp"
+    }
+  },
+  "downloader": {
+    "ytdl": {
+      "module": "yt_dlp"
+    }
+  }
+}

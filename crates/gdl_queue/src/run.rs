@@ -241,6 +241,11 @@ impl QueueController {
         let (event_sender, event_receiver) = std::sync::mpsc::channel();
         self.event_sender = event_sender;
         self.event_receiver = event_receiver;
+        // The previous channel is discarded, so a worker retained by a
+        // failed rollback can no longer reach this run: its rollback
+        // suppression no longer applies.
+        self.rolling_back_worker_start = false;
+        self.rollback_pending_finishes = 0;
         self.workers.clear();
         self.active_workers = 0;
         let service_limits = self.service_worker_limits();
@@ -336,6 +341,9 @@ impl QueueController {
         }
         // Deliver terminal events from workers that did start (the Qt
         // processEvents equivalent) before finalizing the rest ourselves.
+        // Count them first so the drain itself cannot end the suppression:
+        // two workers may both have queued FinishedAll before this point.
+        self.rollback_pending_finishes = started.len();
         self.drain_worker_events();
         for &index in indices {
             if self.processed_in_run.contains(&index) {
@@ -383,7 +391,11 @@ impl QueueController {
         self.discard_pending_queue_items();
         self.services.cleanup_run_account_config();
         self.workers.retain(|worker| worker.is_running());
-        self.rolling_back_worker_start = false;
+        // A worker that refused to exit still owns the old event channel.
+        // Keep suppressing run finalization while any of its terminal
+        // events is still pending, otherwise a late FinishedAll would
+        // finalize the already-failed run a second time.
+        self.rolling_back_worker_start = self.rollback_pending_finishes > 0;
         self.set_running_ui(false);
         self.update_counts();
         self.append_log(&format!("[ERROR] {message}"));
@@ -605,6 +617,9 @@ impl QueueController {
         }
         self.flush_pending_history();
         let _ = self.services.finish_run(self.current_run_id, "stopped");
+        // The run's merged account config holds plaintext credentials; like
+        // Python's closeEvent, never leave it behind on exit.
+        self.services.cleanup_run_account_config();
         self.current_run_id = None;
         self.active_workers = 0;
         self.running_indices.clear();
@@ -939,6 +954,10 @@ impl QueueController {
         }
         self.update_counts();
         if self.rolling_back_worker_start {
+            self.rollback_pending_finishes = self.rollback_pending_finishes.saturating_sub(1);
+            if self.rollback_pending_finishes == 0 {
+                self.rolling_back_worker_start = false;
+            }
             return;
         }
         if self.active_workers == 0 {
@@ -1086,6 +1105,51 @@ mod tests {
                 .any(|line| line.contains("[ERROR] worker startup failed:"))
         );
         assert_eq!(c.task_queue.as_ref().expect("queue").unfinished_tasks(), 0);
+    }
+
+    #[test]
+    fn worker_finished_during_rollback_does_not_finalize_run() {
+        let mut c = controller();
+        load_jobs(&mut c, "https://example.com/a");
+        assert!(c.start_download_now());
+        let run_id = c.current_run_id;
+        // Two workers retained by a failed rollback report their terminal
+        // events later: neither may run the normal completion path again,
+        // even when both threads have already exited before the drain.
+        c.rolling_back_worker_start = true;
+        c.rollback_pending_finishes = 2;
+        c.on_worker_finished(0);
+        assert!(c.rolling_back_worker_start);
+        assert!(
+            !c.log
+                .all_lines
+                .contains(&"=== All workers finished ===".to_owned())
+        );
+        assert_eq!(c.current_run_id, run_id);
+        c.on_worker_finished(0);
+        assert!(!c.rolling_back_worker_start);
+        assert_eq!(c.current_run_id, run_id);
+    }
+
+    #[test]
+    fn rollback_with_multiple_started_workers_does_not_finalize_run() {
+        // Third worker fails to start after two already started; both
+        // FinishedAll events are drained during rollback and must not run
+        // the normal completion path.
+        let mut c = controller_with_factory(Some(2), None);
+        load_jobs(
+            &mut c,
+            "https://example.com/a\nhttps://example.com/b\nhttps://example.com/c",
+        );
+        c.worker_count_setting = 3;
+        assert!(!c.start_download_now());
+        assert!(
+            !c.log
+                .all_lines
+                .contains(&"=== All workers finished ===".to_owned())
+        );
+        assert_eq!(c.failed_indices.len(), 3);
+        assert_eq!(c.current_run_id, None);
     }
 
     #[test]

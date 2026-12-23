@@ -382,13 +382,28 @@ impl WorkerInner {
     /// shared stop flag is never set (that would stop the whole batch).
     pub fn cancel_job(&self, idx: usize) {
         self.add_cancelled(idx);
-        let is_current = {
+        // Capture the child while holding the job lock. The worker publishes
+        // the next job index before the next child handle, so a snapshot
+        // taken under this lock can never belong to the next job; the
+        // follow-up check closes the remaining advance window.
+        let holder = {
             let current = lock(&self.current_job);
-            *current == Some(idx)
+            if *current == Some(idx) {
+                self.current_child_snapshot()
+            } else {
+                None
+            }
         };
-        if is_current {
-            self.terminate_current_process_async();
+        let Some(holder) = holder else {
+            return;
+        };
+        if self.current_job_idx() != Some(idx) {
+            return;
         }
+        let name = format!("gallery-dl-kill-w{}", self.worker_id + 1);
+        let _ = thread::Builder::new()
+            .name(name)
+            .spawn(move || terminate_process(&holder));
     }
 
     /// `stop()`: set the shared stop event and terminate asynchronously.
@@ -743,7 +758,11 @@ impl WorkerInner {
                 && holder.is_running()
             {
                 terminate_process(&holder);
-                let _ = holder.wait_timeout(Duration::from_secs(2));
+                if holder.wait_timeout(Duration::from_secs(2)).is_none() {
+                    // Still alive after the force kill: never drop an
+                    // unreaped child; reap it once it finally exits.
+                    crate::process::reap_in_background(holder);
+                }
             }
             drop(service_guard.take());
             self.set_current_job(None);

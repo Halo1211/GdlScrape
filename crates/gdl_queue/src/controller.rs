@@ -437,6 +437,9 @@ pub struct QueueController {
     pub scheduled_queue_restore: Option<String>,
     pub scheduled_queue_state: Option<QueueSnapshot>,
     pub rolling_back_worker_start: bool,
+    /// Retained workers whose terminal event is still suppressed after a
+    /// failed start rollback.
+    pub rollback_pending_finishes: usize,
     pub persistence_failures_reported: BTreeSet<String>,
     pub display_status: Vec<String>,
     pub display_stats: Vec<String>,
@@ -517,6 +520,7 @@ impl QueueController {
             scheduled_queue_restore: None,
             scheduled_queue_state: None,
             rolling_back_worker_start: false,
+            rollback_pending_finishes: 0,
             persistence_failures_reported: BTreeSet::new(),
             display_status: Vec::new(),
             display_stats: Vec::new(),
@@ -1289,6 +1293,10 @@ impl QueueController {
         for index in indices.iter().rev() {
             self.jobs.remove(*index);
         }
+        // Removed rows shift every later index: a stale selection would act
+        // on a different job next time.
+        self.selection.clear();
+        self.duplicate_count_dirty = true;
         self.sync_editor_from_jobs();
         self.update_counts();
         true
@@ -1676,6 +1684,20 @@ impl QueueController {
 /// Windows drive prefix of a destination (`Path(dest).drive` on Windows:
 /// `C:` or a UNC `\\server\share`).
 fn windows_drive(dest: &str) -> String {
+    // Extended-length paths (`\\?\UNC\server\share`, `\\?\C:\dir`) are
+    // valid Windows destinations; normalize the prefix before parsing.
+    if let Some(rest) = dest.strip_prefix("\\\\?\\") {
+        if rest.len() >= 4 && rest[..4].eq_ignore_ascii_case("UNC\\") {
+            let mut parts = rest[4..].split('\\');
+            let server = parts.next().unwrap_or("");
+            let share = parts.next().unwrap_or("");
+            if server.is_empty() || share.is_empty() {
+                return String::new();
+            }
+            return format!("\\\\{server}\\{share}");
+        }
+        return windows_drive(rest);
+    }
     if let Some(rest) = dest.strip_prefix("\\\\") {
         let mut parts = rest.split('\\');
         let server = parts.next().unwrap_or("");
@@ -2218,6 +2240,19 @@ pub(crate) mod tests {
                     && detail.starts_with("Folder does not exist:")
                     && level == "warning")
         );
+    }
+
+    #[test]
+    fn windows_drive_normalizes_extended_paths() {
+        assert_eq!(
+            windows_drive(r"\\?\UNC\server\share\dir"),
+            r"\\server\share"
+        );
+        assert_eq!(windows_drive(r"\\?\unc\server\share"), r"\\server\share");
+        assert_eq!(windows_drive(r"\\?\C:\Media"), "C:");
+        assert_eq!(windows_drive(r"\\server\share\dir"), r"\\server\share");
+        assert_eq!(windows_drive("D:/Media"), "D:");
+        assert_eq!(windows_drive("relative/path"), "");
     }
 
     #[test]

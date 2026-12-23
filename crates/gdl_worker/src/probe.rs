@@ -125,7 +125,10 @@ impl ProbeInner {
         // Python `finally`: never leave the child or pipes behind.
         if holder.is_running() {
             holder.kill_direct();
-            let _ = holder.wait_timeout(Duration::from_secs(2));
+            if holder.wait_timeout(Duration::from_secs(2)).is_none() {
+                // Never drop an unreaped child: reap it once it exits.
+                crate::process::reap_in_background(Arc::clone(&holder));
+            }
         }
         {
             let mut slot = lock(&self.proc_holder);
@@ -174,6 +177,16 @@ impl ProbeInner {
             }
         }
 
+        // Both pipes may close while the process keeps running: keep the
+        // same deadline for process exit instead of waiting forever.
+        if !timed_out
+            && holder
+                .wait_timeout(deadline.saturating_duration_since(Instant::now()))
+                .is_none()
+        {
+            timed_out = true;
+        }
+
         if timed_out {
             let was_user_stopped = self.is_stopped();
             self.stop_inner();
@@ -200,7 +213,7 @@ impl ProbeInner {
             };
         }
 
-        let status = holder.wait_blocking();
+        let status = holder.try_wait();
         let rc = status.map_or(-1, |s| {
             normalize_process_return_code(i64::from(normalize_exit_status(s)), -1)
         });

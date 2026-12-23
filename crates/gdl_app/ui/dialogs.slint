@@ -134,6 +134,10 @@ export component FeatureHubDialog inherits Rectangle {
     in-out property <bool> webp-checked: false;
     in property <string> archive-value: "zip";
     in property <string> part-value: "none";
+    property <string> archive-display: root.archive-value;
+    property <string> part-display: root.part-value;
+    changed archive-value => { root.archive-display = root.archive-value; }
+    changed part-value => { root.part-display = root.part-value; }
     in property <bool> audit-on: false;
     callback ui-action(string);
     callback toggle-changed(string, bool);
@@ -279,13 +283,13 @@ export component FeatureHubDialog inherits Rectangle {
                                             spacing: 10px;
                                             padding: 0px;
                                             FieldLabel { text: "Archive format"; width: 96px; vertical-alignment: center; }
-                                            GdlComboBox { height: 34px; horizontal-stretch: 1; model: Theme.archive-items; current-value: root.archive-value; selected(value) => { root.combo-selected("archive", value); } }
+                                            GdlComboBox { height: 34px; horizontal-stretch: 1; model: Theme.archive-items; current-value <=> root.archive-display; selected(value) => { root.combo-selected("archive", value); } }
                                         }
                                         HorizontalBox {
                                             spacing: 10px;
                                             padding: 0px;
                                             FieldLabel { text: "Max per part"; width: 96px; vertical-alignment: center; }
-                                            GdlComboBox { height: 34px; horizontal-stretch: 1; model: Theme.part-items; current-value: root.part-value; is-enabled: false; selected(value) => { root.combo-selected("part", value); } }
+                                            GdlComboBox { height: 34px; horizontal-stretch: 1; model: Theme.part-items; current-value <=> root.part-display; is-enabled: false; selected(value) => { root.combo-selected("part", value); } }
                                         }
                                         CheckControl { text: "Convert PNG to WebP"; checked <=> root.webp-checked; toggled(v) => { root.toggle-changed("webp", v); } }
                                         SubtleText { text: "ZIP works with Python standard library. 7z/tar requires 7z/7za/7zz in PATH. PNG to WebP requires Pillow."; }

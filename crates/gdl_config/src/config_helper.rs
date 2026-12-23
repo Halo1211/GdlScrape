@@ -28,7 +28,7 @@ const FILTERS: &[&str] = &[
 ];
 
 /// `gallery_dl.postprocessor.modules`, the names the Python helper accepts for
-/// a resolved postprocessor action (gallery-dl v1.32.14).
+/// a resolved postprocessor action (gallery-dl v1.32.23).
 const POSTPROCESSOR_MODULES: &[&str] = &[
     "actions",
     "classify",
@@ -215,7 +215,9 @@ fn executable_available(command: &std::path::Path) -> bool {
 }
 
 fn executable_candidates(command: &std::path::Path) -> Vec<std::path::PathBuf> {
-    let mut candidates = vec![command.to_path_buf()];
+    let candidates = vec![command.to_path_buf()];
+    #[cfg(windows)]
+    let mut candidates = candidates;
     #[cfg(windows)]
     {
         if command.extension().is_none() {

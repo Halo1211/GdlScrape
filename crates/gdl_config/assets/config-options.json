@@ -1,6 +1,6 @@
 {
-  "version": "v1.32.14",
-  "source": "https://raw.githubusercontent.com/mikf/gallery-dl/v1.32.14/docs/configuration.rst",
+  "version": "v1.32.23",
+  "source": "https://raw.githubusercontent.com/mikf/gallery-dl/v1.32.23/docs/configuration.rst",
   "options": [
     {
       "path": "extractor.*.filename",

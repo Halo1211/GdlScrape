@@ -26,18 +26,18 @@ account profiles, schedules, history, and reports.
 ## Download
 
 Grab `GdlScrape.exe` from the [latest release](https://github.com/Halo1211/GdlScrape/releases/latest).
-The executable is portable: install gallery-dl 1.32.14 or newer separately and
+The executable is portable: install gallery-dl 1.32.23 or newer separately and
 put it on your PATH (a Python installation with the `gallery_dl` module also
 works). FFmpeg, yt-dlp, and 7-Zip are optional processing tools.
 
 ## Run from source
 
-Install a current stable Rust toolchain and put gallery-dl 1.32.14 or newer on
+Install a current stable Rust toolchain and put gallery-dl 1.32.23 or newer on
 your PATH. The application can also use a Python installation with the
 `gallery_dl` module installed.
 
 ```powershell
-python -m pip install "gallery-dl>=1.32.14"
+python -m pip install "gallery-dl>=1.32.23"
 cargo run --locked -p gdl_app --bin GdlScrape
 ```
 

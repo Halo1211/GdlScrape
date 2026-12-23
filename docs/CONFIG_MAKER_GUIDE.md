@@ -43,7 +43,7 @@ use its reset control when you want to inherit again.
 
 Imported values, unknown options, and named processing definitions are preserved
 until you edit them. Use the searchable **All settings** reference for options
-without a dedicated form. The bundled reference covers gallery-dl 1.32.14;
+without a dedicated form. The bundled reference covers gallery-dl 1.32.23;
 runtime discovery adds options exposed by the installed downloader.
 
 ## Folder and filename rules

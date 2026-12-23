@@ -844,7 +844,11 @@ pub fn new_schedule(state: &mut ManageState) {
     state.schedule_status = String::new();
 }
 
-pub fn save_schedule(state: &mut ManageState, store: &FeatureStore) {
+pub fn save_schedule(
+    state: &mut ManageState,
+    store: &FeatureStore,
+    confirm: &mut dyn FnMut(&str, &str) -> bool,
+) {
     let command = match gdl_manage::prepare_schedule_commands(&state.schedule_command) {
         Ok(command) => command,
         Err(error) => {
@@ -852,6 +856,25 @@ pub fn save_schedule(state: &mut ManageState, store: &FeatureStore) {
             return;
         }
     };
+    let credentials_removed = command.safe != command.raw;
+    if credentials_removed {
+        // Storing inline credentials is never allowed: ask before replacing
+        // them, exactly like Python's save(), and save disabled.
+        let accepted = confirm(
+            "Schedule credentials removed",
+            "Inline credentials cannot be stored in a schedule. They will be replaced \
+             with a redacted placeholder and the schedule will be saved disabled. \
+             Remove the inline credential, then use an Account profile, cookies, or \
+             config authentication before enabling it. Save it anyway?",
+        );
+        if !accepted {
+            state.schedule_status =
+                "Schedule not saved: remove the inline credential first.".to_owned();
+            return;
+        }
+        state.schedule_command = command.safe.clone();
+        state.schedule_enabled = false;
+    }
     let existing = state.selected_schedule_index_id();
     let form = gdl_manage::ScheduleForm {
         name: if state.schedule_name.trim().is_empty() {
@@ -881,7 +904,11 @@ pub fn save_schedule(state: &mut ManageState, store: &FeatureStore) {
     values.insert("next_run_at".to_owned(), Value::from(next));
     match store.save_schedule(&Value::Object(values), existing) {
         Ok(id) => {
-            state.schedule_status = format!("Saved schedule #{id}.");
+            state.schedule_status = if credentials_removed {
+                format!("Saved schedule #{id} disabled: inline credentials were replaced.")
+            } else {
+                format!("Saved schedule #{id}.")
+            };
             refresh_schedules(state, store);
             if let Some(pos) = state
                 .schedules
@@ -1078,26 +1105,33 @@ pub fn add_library_from_queue(
 pub fn queue_selected_library(
     state: &mut ManageState,
     controller: &mut gdl_queue::QueueController,
-) -> usize {
+) -> (usize, Option<i64>) {
     if controller.active_workers > 0 {
         state.library_status =
             "Wait for the current download to finish before queueing a library item.".to_owned();
-        return 0;
+        return (0, None);
     }
     let Some(row) = state.library.get(state.selected_library as usize) else {
         state.library_status = "No library row selected.".to_owned();
-        return 0;
+        return (0, None);
     };
-    let url = row.get("url").and_then(Value::as_str).unwrap_or("").trim();
-    if url.is_empty() {
-        state.library_status = "Selected row has no URL.".to_owned();
-        return 0;
+    // Rebuild from the whole stored record (command, output dir, tag,
+    // account), not just the URL, like Python's queue_rows.
+    let records = vec![row.clone()];
+    let command_text = gdl_manage::library_records_to_database_text(&records);
+    if command_text.trim().is_empty() {
+        state.library_status = "Selected row has no saved command or URL.".to_owned();
+        return (0, None);
     }
-    controller.editor_text = format!("{url}\n");
-    controller.rebuild_from_text();
+    controller.editor_text = command_text;
+    if !controller.rebuild_from_text() {
+        state.library_status = "Could not parse the selected library entry.".to_owned();
+        return (0, None);
+    }
+    let account = gdl_manage::common_account_profile_id(&records);
     let added = controller.jobs.len();
     state.library_status = format!("Queued {added} item(s) from library.");
-    added
+    (added, account)
 }
 
 pub fn delete_selected_library(state: &mut ManageState, store: &FeatureStore) {
@@ -1384,7 +1418,7 @@ mod tests {
             schedule_weekly_time: "10:30".to_owned(),
             ..ManageState::default()
         };
-        save_schedule(&mut state, &store);
+        save_schedule(&mut state, &store, &mut |_, _| true);
         let saved = store.list_schedules().expect("schedule rows");
         assert_eq!(saved[0]["frequency"], "weekly");
         assert_eq!(saved[0]["weekdays"], "mon,fri");

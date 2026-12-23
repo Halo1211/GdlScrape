@@ -231,17 +231,19 @@ pub fn detect_site(links: &[String]) -> String {
     let Some(link) = links.first() else {
         return String::new();
     };
-    let without_scheme = link
-        .split_once("://")
-        .map(|(_, rest)| rest)
-        .unwrap_or(link.as_str());
-    without_scheme
-        .split(['/', '?', '#'])
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .trim_start_matches("www.")
-        .to_owned()
+    // The studio catalog is keyed by gallery-dl extractor category, not by
+    // hostname: "pixiv.net" would be discarded and Configure would open the
+    // default site. parse_url_meta maps hosts to the same categories the
+    // rest of the app uses (pixiv, twitter, ...).
+    let (service, _ident) = gdl_core::parse_url_meta(link);
+    let service = match service.as_str() {
+        // bsky.app is the only host whose first label differs from the
+        // extractor category used by the catalog.
+        "bsky" => "bluesky",
+        "-" => return String::new(),
+        other => other,
+    };
+    service.to_owned()
 }
 
 #[cfg(test)]

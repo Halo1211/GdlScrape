@@ -6,6 +6,9 @@ export component LogPage inherits VerticalBox {
     in property <bool> indonesian: false;
     in property <[string]> log-filter-items;
     in property <string> log-filter-value: "All";
+    // Two-way mirror: GdlComboBox assigns its own value on pick.
+    property <string> log-filter-display: root.log-filter-value;
+    changed log-filter-value => { root.log-filter-display = root.log-filter-value; }
     in property <string> log-text: "";
     in property <string> log-counts-text: "";
     callback combo-selected(string, string);
@@ -24,7 +27,7 @@ export component LogPage inherits VerticalBox {
             width: 149px;
             height: 34px;
             model: root.log-filter-items;
-            current-value: root.log-filter-value;
+            current-value <=> root.log-filter-display;
             selected(value) => { root.combo-selected("log-filter", value); }
         }
         Text { text: root.log-counts-text; color: Theme.foreground; font-weight: 700; height: 34px; vertical-alignment: center; }

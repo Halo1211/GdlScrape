@@ -8,21 +8,62 @@ use std::process::{Command, Stdio};
 
 /// Probe `gallery-dl --version` without a shell. Call from a worker thread.
 pub fn check_version(executable: &str) -> Result<String, String> {
-    let mut argv = gdl_core::split_command(executable);
+    let mut argv = gdl_core::command_string_to_argv(Some(executable));
     if argv.is_empty() {
         return Err("program not found".into());
     }
+    argv.push("--version".into());
     let program = argv.remove(0);
-    let output = Command::new(program)
+    let mut child = Command::new(program)
         .args(argv)
-        .arg("--version")
         .stdin(Stdio::null())
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|error| error.to_string())?;
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-    if !output.status.success() {
+    // Drain both pipes on their own threads: a child that spawns a helper
+    // inheriting the handles must not keep us blocked after it exits.
+    let (stdout_tx, stdout_rx) = std::sync::mpsc::channel();
+    let (stderr_tx, stderr_rx) = std::sync::mpsc::channel();
+    if let Some(mut reader) = child.stdout.take() {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = std::io::Read::read_to_end(&mut reader, &mut bytes);
+            let _ = stdout_tx.send(bytes);
+        });
+    }
+    if let Some(mut reader) = child.stderr.take() {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = std::io::Read::read_to_end(&mut reader, &mut bytes);
+            let _ = stderr_tx.send(bytes);
+        });
+    }
+    // Python's CommandProbeWorker uses communicate(timeout=12) and kills the
+    // child on expiry; never block a worker thread forever on a hung binary.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("gallery-dl --version timed out after 12 seconds".into());
+            }
+            Err(error) => return Err(error.to_string()),
+        }
+    };
+    // A grandchild may still hold the pipe handles; never wait forever.
+    let drain = std::time::Duration::from_secs(2);
+    let stdout_bytes = stdout_rx.recv_timeout(drain).unwrap_or_default();
+    let _stderr_bytes = stderr_rx.recv_timeout(drain).unwrap_or_default();
+    let stdout = String::from_utf8_lossy(&stdout_bytes).trim().to_owned();
+    if !status.success() {
         return Err(if stdout.is_empty() {
-            format!("gallery-dl exited with {}", output.status)
+            format!("gallery-dl exited with {status}")
         } else {
             gdl_core::redact_sensitive_text(&stdout)
         });
@@ -59,7 +100,7 @@ pub fn save_session(path: &Path, data: &Value) -> Result<(), String> {
 
 /// Load and validate a session JSON document.
 pub fn load_session(path: &Path) -> Result<Value, String> {
-    let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
+    let text = gdl_core::read_text_safely(path)?;
     let data: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
     apply_session_data(&data)
 }
@@ -140,6 +181,11 @@ pub fn validate_session_data(data: &Value) -> Result<(), String> {
     {
         return Err("Session commands exceed import size limit".into());
     }
+    // Reject unparseable command text before the caller mutates any state.
+    if let Some(commands) = object.get("commands").and_then(Value::as_str) {
+        gdl_core::parse_text_database(commands)
+            .map_err(|error| format!("Session commands are invalid: {error}"))?;
+    }
     Ok(())
 }
 
@@ -150,26 +196,14 @@ pub fn session_data(
     config_path: Option<&str>,
     output_dir: &str,
 ) -> Value {
-    let safe_executable = if contains_credential_marker(executable) {
+    let safe_executable = if gdl_core::redact_sensitive_text(executable) != executable {
         ""
     } else {
         executable
     };
-    json!({"schema":4,"commands":commands,"gdl_cmd":safe_executable,
+    json!({"schema":4,"commands":gdl_core::redact_sensitive_database_text(commands),
+        "gdl_cmd":safe_executable,
         "config_path":config_path,"output_dir":output_dir})
-}
-
-fn contains_credential_marker(value: &str) -> bool {
-    let lower = value.to_ascii_lowercase();
-    [
-        "password=",
-        "token=",
-        "api_key=",
-        "authorization:",
-        "cookie=",
-    ]
-    .iter()
-    .any(|needle| lower.contains(needle))
 }
 
 pub fn apply_session_data(data: &Value) -> Result<Value, String> {
@@ -209,14 +243,14 @@ pub fn final_command_for_job(
     retries: u32,
     url: &str,
 ) -> Vec<String> {
-    let mut command = vec![
-        if executable.is_empty() {
-            "gallery-dl"
-        } else {
-            executable
-        }
-        .to_owned(),
-    ];
+    let mut command = gdl_core::command_string_to_argv(Some(if executable.is_empty() {
+        "gallery-dl"
+    } else {
+        executable
+    }));
+    if command.is_empty() {
+        command.push("gallery-dl".into());
+    }
     if !config.is_empty() {
         command.extend(["--config".into(), config.into()]);
     }
@@ -232,13 +266,7 @@ pub fn final_command_for_job(
 
 pub fn command_preview(argv: &[String]) -> String {
     argv.iter()
-        .map(|arg| {
-            if arg.is_empty() || arg.bytes().any(|b| b.is_ascii_whitespace() || b == b'"') {
-                format!("\"{}\"", arg.replace('\\', "\\\\").replace('"', "\\\""))
-            } else {
-                arg.clone()
-            }
-        })
+        .map(|arg| gdl_core::quote_arg_for_preview(arg))
         .collect::<Vec<_>>()
         .join(" ")
 }

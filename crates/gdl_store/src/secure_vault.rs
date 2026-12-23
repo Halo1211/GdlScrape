@@ -258,9 +258,12 @@ impl WindowsVaultLock {
         // SAFETY: handle is a valid mutex returned by CreateMutexW.
         let wait = unsafe { WaitForSingleObject(handle, INFINITE) };
         if wait != 0 && wait != 0x80 {
+            // Capture the wait error before CloseHandle can overwrite the
+            // thread's last-error value.
+            let error = std::io::Error::last_os_error();
             // SAFETY: handle was returned by CreateMutexW and has not been closed.
             unsafe { windows_sys::Win32::Foundation::CloseHandle(handle) };
-            return Err(std::io::Error::last_os_error().to_string());
+            return Err(error.to_string());
         }
         Ok(Self(handle))
     }

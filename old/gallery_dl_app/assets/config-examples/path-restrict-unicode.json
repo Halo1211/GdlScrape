@@ -1,0 +1,16 @@
+{
+  "#": "Adapted from https://github.com/mikf/gallery-dl/blob/v1.32.23/docs/gallery-dl-example.conf. Replaces characters Windows forbids in paths with similar Unicode glyphs instead of dropping them. Adjust the map to taste.",
+  "extractor": {
+    "path-restrict": {
+      "\\": "⧹",
+      "/": "⧸",
+      "|": "￨",
+      ":": "꞉",
+      "*": "∗",
+      "?": "？",
+      "\"": "″",
+      "<": "﹤",
+      ">": "﹥"
+    }
+  }
+}

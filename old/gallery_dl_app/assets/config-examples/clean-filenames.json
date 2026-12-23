@@ -1,0 +1,22 @@
+{
+  "#": "Adapted from the gallery-dl 1.32.23 manual (path-strip, path-sub, extension-map). Trims trailing dots/spaces from path segments, substitutes reserved names, and normalizes common extensions. Review path-sub before downloading: a key replaces a whole generated segment name.",
+  "extractor": {
+    "path-strip": "auto",
+    "path-sub": {
+      ".": "[dot]",
+      "..": "[dotdot]",
+      "CON": "_CON",
+      "PRN": "_PRN",
+      "AUX": "_AUX",
+      "NUL": "_NUL"
+    },
+    "extension-map": {
+      "jpeg": "jpg",
+      "jpe": "jpg",
+      "jfif": "jpg",
+      "jif": "jpg",
+      "jfi": "jpg",
+      "html": "htm"
+    }
+  }
+}

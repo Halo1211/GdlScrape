@@ -189,7 +189,29 @@ pub fn run_command_with_env(
         }
     }
     drop(receiver);
-    let status = holder.wait_blocking();
+    // After a stop request the child was already signaled; bound the wait so
+    // an unkillable process cannot hang this worker thread forever, and hand
+    // it to the background reaper instead of dropping it unreaped.
+    let stopped = stop.load(std::sync::atomic::Ordering::SeqCst);
+    let status = if stopped {
+        match holder.wait_timeout(std::time::Duration::from_secs_f64(
+            crate::STOP_GRACE_SECONDS + 2.0,
+        )) {
+            Some(status) => Some(status),
+            None => {
+                terminate_holder(&holder);
+                match holder.wait_timeout(std::time::Duration::from_secs(2)) {
+                    Some(status) => Some(status),
+                    None => {
+                        crate::process::reap_in_background(Arc::clone(&holder));
+                        return Err("worker process did not exit after termination".into());
+                    }
+                }
+            }
+        }
+    } else {
+        holder.wait_blocking()
+    };
     Ok(status.map_or(-1, normalize_exit_status))
 }
 

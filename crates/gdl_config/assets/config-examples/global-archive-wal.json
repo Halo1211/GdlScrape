@@ -1,0 +1,10 @@
+{
+  "#": "Adapted from https://github.com/mikf/gallery-dl/blob/v1.32.23/docs/gallery-dl-example.conf. One shared download archive for every site, SQLite pragmas tuned for concurrent reads, and two custom keywords usable in directory/filename templates. Change the archive location before downloading.",
+  "extractor": {
+    "base-directory": "./downloads",
+    "archive": "./download-history/global.sqlite3",
+    "archive-pragma": ["journal_mode=WAL", "synchronous=NORMAL"],
+    "keywords": {"artist": "", "project": ""},
+    "keywords-default": ""
+  }
+}

@@ -46,15 +46,13 @@
 //! only blocking work (TXT/CSV appends, atomic config-template write) is
 //! plain filesystem calls the caller must keep off the GUI thread.
 //!
-//! [`gdl_tools`] does not depend on `serde_json`, so the config template
-//! is rendered by the small ordered JSON writer below, byte-compatible
-//! with Python's `json.dumps(..., indent=4, ensure_ascii=False)`.
+//! The config template is rendered by the small ordered JSON writer below,
+//! byte-compatible with Python's `json.dumps(..., indent=4, ensure_ascii=False)`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use gdl_core::{
     DownloadJob, JobResult, ServicePolicy, TextEncoding, atomic_write_text_with, classify_error,
@@ -1998,13 +1996,10 @@ pub fn format_timestamp_string(epoch_seconds: u64) -> String {
     format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}")
 }
 
-/// Current UTC timestamp string, as used for the history `time` field and
-/// the profile `profile_saved_at` stamp.
+/// Current local timestamp string, as used for the history `time` field
+/// and the profile `profile_saved_at` stamp (Python uses local time).
 pub fn timestamp_string_now() -> String {
-    let seconds = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_secs());
-    format_timestamp_string(seconds)
+    gdl_core::local_timestamp_string()
 }
 
 /// The record `write_history` builds for one finished job. Field names
@@ -2593,6 +2588,7 @@ pub fn unfinished_after_close(
 #[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
     fn guide_texts_match_python_ast_strings_when_python_is_available() {

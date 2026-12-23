@@ -186,12 +186,17 @@ pub(crate) fn handle_reports_action(
                     rfd::FileDialog::new()
                         .add_filter("Supported", &["txt", "csv", "xlsx"])
                         .pick_file()
+                        .map(|path| {
+                            let path_str = path.display().to_string();
+                            read_import_path_as_text(&path)
+                                .map(|text| (path_str, text))
+                                .map_err(|error| error.to_string())
+                        })
                 },
                 |window, app, picked| {
-                    let Some(path) = picked else { return };
-                    let path_str = path.display().to_string();
-                    match read_import_path_as_text(&path) {
-                        Ok(text) => {
+                    let Some(read) = picked else { return };
+                    match read {
+                        Ok((path_str, text)) => {
                             let msg = import_preview_text(&path_str, &text);
                             app.controller.append_log(&format!(
                                 "[import-preview] {}",
@@ -223,7 +228,13 @@ pub(crate) fn handle_reports_action(
             }
         }
         "command-builder" => {
-            let guide = gdl_tools::advanced_tools::gallery_dl_command_guide_text(None);
+            let guide = gdl_tools::advanced_tools::gallery_dl_command_guide_text(Some(
+                if snapshot.indonesian {
+                    "Indonesia"
+                } else {
+                    "English"
+                },
+            ));
             if let Ok(mut app) = app_arc.lock() {
                 app.controller
                     .append_log("[tools] command builder guide shown");

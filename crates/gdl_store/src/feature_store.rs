@@ -215,7 +215,9 @@ fn normalize_return_code(value: i128) -> i64 {
     const I32_MIN: i128 = i32::MIN as i128;
     const I32_MAX: i128 = i32::MAX as i128;
     if value > I32_MAX {
-        (((value + 0x8000_0000).rem_euclid(0x1_0000_0000)) - 0x8000_0000) as i64
+        // Modular arithmetic: wrapping is exactly what rem_euclid expects,
+        // and a plain `+` would panic on i128::MAX in debug builds.
+        (((value.wrapping_add(0x8000_0000)).rem_euclid(0x1_0000_0000)) - 0x8000_0000) as i64
     } else {
         value.max(I32_MIN) as i64
     }
@@ -310,7 +312,7 @@ fn json_rows(mut rows: rusqlite::Rows<'_>) -> rusqlite::Result<Vec<Value>> {
 
 fn row_to_json(row: &Row<'_>) -> rusqlite::Result<Value> {
     let mut out = Map::new();
-    for (index, column) in row.as_ref().column_names().iter().enumerate() {
+    for (index, column) in row.as_ref().column_names().enumerate() {
         let value = match row.get_ref(index)? {
             rusqlite::types::ValueRef::Null => Value::Null,
             rusqlite::types::ValueRef::Integer(v) => Value::from(v),
@@ -951,10 +953,15 @@ mod tests {
     use super::*;
 
     fn temp_db() -> PathBuf {
+        // The timestamp alone can repeat within one clock tick, which made
+        // parallel tests share (and corrupt) the same database file.
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
         std::env::temp_dir().join(format!(
-            "gdl-feature-{}-{}.sqlite3",
+            "gdl-feature-{}-{}-{}.sqlite3",
             std::process::id(),
-            now()
+            now(),
+            COUNTER.fetch_add(1, Ordering::Relaxed)
         ))
     }
 

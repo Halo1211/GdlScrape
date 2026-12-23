@@ -95,10 +95,20 @@ fn remove_quietly(path: &Path) {
 ///
 /// Encode lossy WebP at the same quality as the Pillow implementation.
 fn convert_png_to_webp(png: &Path, temp: &Path) -> Result<(), String> {
+    // libwebp rejects each side above 16383; the checked encoder would
+    // otherwise panic the worker thread and wedge the whole run.
+    const WEBP_MAX_DIMENSION: u32 = 16_383;
     let decoded = image::open(png).map_err(|error| error.to_string())?;
     let rgba = decoded.to_rgba8();
     let (width, height) = (rgba.width(), rgba.height());
-    let encoded = webp::Encoder::from_rgba(rgba.as_raw(), width, height).encode(90.0);
+    if width > WEBP_MAX_DIMENSION || height > WEBP_MAX_DIMENSION {
+        return Err(format!(
+            "image is too large for WebP ({width}x{height}; max {WEBP_MAX_DIMENSION} per side)"
+        ));
+    }
+    let encoded = webp::Encoder::from_rgba(rgba.as_raw(), width, height)
+        .encode_simple(false, 90.0)
+        .map_err(|error| format!("WebP encode failed: {error:?}"))?;
     fs::write(temp, &*encoded).map_err(|error| error.to_string())
 }
 
@@ -249,8 +259,6 @@ impl WorkerInner {
             temporary = Some(temp.clone());
             let file = File::create(&temp).map_err(|e| e.to_string())?;
             let mut writer = zip::ZipWriter::new(file);
-            let options = zip::write::SimpleFileOptions::default()
-                .compression_method(zip::CompressionMethod::Deflated);
             let archive_resolved = resolved_path(&archive);
             let temp_resolved = resolved_path(&temp);
             for entry in iter_tree_entries(folder)? {
@@ -268,6 +276,12 @@ impl WorkerInner {
                     let relative = file_path
                         .strip_prefix(&parent)
                         .unwrap_or(file_path.as_path());
+                    // ZIP64 only when this entry can exceed 4 GiB; zip
+                    // otherwise aborts with "Large file option has not
+                    // been set" mid-archive.
+                    let options = zip::write::SimpleFileOptions::default()
+                        .compression_method(zip::CompressionMethod::Deflated)
+                        .large_file(metadata.len() >= u64::from(u32::MAX));
                     writer
                         .start_file(zip_entry_name(relative), options)
                         .map_err(|e| e.to_string())?;
@@ -315,7 +329,17 @@ impl WorkerInner {
             "cb7" => "7z",
             other => other,
         };
-        let archive_path = PathBuf::from(format!("{}.{}", folder.display(), fmt));
+        // Build from parent + file name, like the ZIP branch: `display()`
+        // keeps a trailing separator, which would put `Media/.7z` inside
+        // the folder being archived instead of `Media.7z` beside it.
+        let parent = folder
+            .parent()
+            .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+        let folder_name = folder.file_name().map_or_else(
+            || "archive".to_owned(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        let archive_path = parent.join(format!("{folder_name}.{fmt}"));
         let mut temporary: Option<PathBuf> = None;
 
         // A dedicated outcome keeps the Python control flow: the linked
@@ -722,6 +746,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "mutates process environment; run with --ignored --test-threads=1"]
     fn postprocessing_expands_destination_environment_variables() {
         // Port of test_postprocessing_expands_destination_environment_variables
         // (test_audit_round3).
@@ -730,7 +755,8 @@ mod tests {
         fs::create_dir_all(&folder).expect("mkdir");
         fs::write(folder.join("own.txt"), "own").expect("write");
         let saved = std::env::var_os("GDL_WORKER_OUTPUT_ROOT");
-        // SAFETY: nextest isolates each test in its own process; the
+        // SAFETY: this test is #[ignore]d; when run explicitly with
+        // --test-threads=1 no other thread can read the environment, and the
         // previous value is restored below.
         unsafe { std::env::set_var("GDL_WORKER_OUTPUT_ROOT", &dir) };
         let dest = if cfg!(windows) {

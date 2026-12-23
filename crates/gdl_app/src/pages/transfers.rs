@@ -21,6 +21,25 @@ pub(crate) fn canonical_queue_filter(value: &str) -> String {
     }
 }
 
+/// Inverse of [`canonical_queue_filter`] for the active UI language.
+pub(crate) fn localized_queue_filter(value: &str, indonesian: bool) -> String {
+    let canonical = canonical_queue_filter(value);
+    if !indonesian {
+        return canonical;
+    }
+    match canonical.as_str() {
+        "All" => "Semua",
+        "Queued" => "Antre",
+        "Running" => "Berjalan",
+        "Done" => "Selesai",
+        "Failed" => "Gagal",
+        "Stopped" => "Dihentikan",
+        "Cancelled" => "Dibatalkan",
+        _ => return canonical,
+    }
+    .to_owned()
+}
+
 /// Numbered, redacted preview of the final commands (Command Preview).
 #[cfg(test)]
 pub(crate) fn build_preview_text(
@@ -132,6 +151,14 @@ pub(crate) fn build_queue_model(window: &AppWindow, app: &mut App) {
             selected: controller.selection.contains(&index),
         });
     }
+    // A filtered-out model can leave the anchor past the end; a later
+    // shift-click would then silently do nothing.
+    if app
+        .selection_anchor
+        .is_some_and(|anchor| anchor >= app.visible_map.len())
+    {
+        app.selection_anchor = None;
+    }
     let selected_row = controller
         .selection
         .iter()
@@ -192,6 +219,10 @@ pub(crate) fn select_row_with_modifiers(
             return;
         };
         app.controller.selection = updated;
+        // Row highlight comes from the rebuilt model, so mark it dirty:
+        // otherwise the selection is invisible until an unrelated event
+        // rebuilds the table.
+        app.models_dirty = true;
         if !shift && !right_click {
             app.selection_anchor = Some(visible_index as usize);
         }

@@ -17,6 +17,14 @@ export component HeaderBar inherits Rectangle {
     in property <string> version-text: "";
     in property <string> ready-text: "READY";
     in property <bool> ready-good: true;
+    // ComboBox assigns current-index on pick; mirror two-way and refresh on
+    // external theme/language changes so the header never shows a stale pick.
+    property <bool> header-dark: Theme.dark;
+    property <bool> header-indonesian: root.indonesian;
+    property <int> theme-index: root.header-dark ? 0 : 1;
+    property <int> lang-index: root.header-indonesian ? 1 : 0;
+    changed header-dark => { root.theme-index = root.header-dark ? 0 : 1; }
+    changed header-indonesian => { root.lang-index = root.header-indonesian ? 1 : 0; }
     callback combo-selected(string, string);
             HorizontalBox {
                 padding-left: 24px;
@@ -90,7 +98,7 @@ export component HeaderBar inherits Rectangle {
                             width: 82px;
                             height: 32px;
                             model: root.indonesian ? ["Gelap", "Terang"] : ["Dark", "Light"];
-                            current-index: Theme.dark ? 0 : 1;
+                            current-index <=> root.theme-index;
                             selected(value) => { root.combo-selected("theme", value); }
                         }
                     }
@@ -119,7 +127,7 @@ export component HeaderBar inherits Rectangle {
                             width: 106px;
                             height: 32px;
                             model: ["English", "Indonesia"];
-                            current-index: root.indonesian ? 1 : 0;
+                            current-index <=> root.lang-index;
                             selected(value) => { root.combo-selected("language", value); }
                         }
                     }
@@ -256,6 +264,10 @@ export component LeftRail inherits Rectangle {
     in-out property <int> delay-value: 0;
     in property <string> cookies-value: "none";
     in property <string> archive-value: "zip";
+    property <string> cookies-display: root.cookies-value;
+    property <string> archive-display: root.archive-value;
+    changed cookies-value => { root.cookies-display = root.cookies-value; }
+    changed archive-value => { root.archive-display = root.archive-value; }
     in-out property <bool> compress-checked: false;
     in-out property <bool> webp-checked: false;
     in property <bool> running: false;
@@ -371,7 +383,7 @@ export component LeftRail inherits Rectangle {
                                     }
                                     Row {
                                         SpinControl { value <=> root.workers-value; minimum: 1; maximum: 32; is-enabled: !root.running; changed(v) => { root.spin-changed("workers", v); } }
-                                        GdlComboBox { height: 34px; model: Theme.cookies-items; current-value: root.cookies-value; is-enabled: !root.running; selected(value) => { root.combo-selected("cookies", value); } }
+                                        GdlComboBox { height: 34px; model: Theme.cookies-items; current-value <=> root.cookies-display; is-enabled: !root.running; selected(value) => { root.combo-selected("cookies", value); } }
                                     }
                                     Row {
                                         FieldLabel { text: root.indonesian ? "Coba ulang" : "Retries"; }
@@ -383,7 +395,7 @@ export component LeftRail inherits Rectangle {
                                     }
                                     Row {
                                         CheckControl { text: root.indonesian ? "Kompres" : "Compress"; checked <=> root.compress-checked; is-enabled: !root.running; toggled(v) => { root.toggle-changed("compress", v); } }
-                                        GdlComboBox { height: 34px; model: Theme.archive-items; current-value: root.archive-value; is-enabled: !root.running; selected(value) => { root.combo-selected("archive", value); } }
+                                        GdlComboBox { height: 34px; model: Theme.archive-items; current-value <=> root.archive-display; is-enabled: !root.running; selected(value) => { root.combo-selected("archive", value); } }
                                     }
                                     Row {
                                         CheckControl { text: "PNG → WebP"; checked <=> root.webp-checked; is-enabled: !root.running; toggled(v) => { root.toggle-changed("webp", v); }

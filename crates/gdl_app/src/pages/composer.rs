@@ -131,6 +131,16 @@ pub const TAB_SITES: i32 = 4;
 #[allow(dead_code)]
 pub const TAB_PREVIEW: i32 = 5;
 
+/// Map a download-layout tab constant to the visible tab strip. Config mode
+/// prepends "Start here", so every logical tab is shifted by one.
+fn logical_tab_index(config_only: bool, tab: i32) -> i32 {
+    if config_only { tab + 1 } else { tab }
+}
+
+fn activate_logical_tab(props: &ComposerProps, tab: i32) {
+    props.set_active_tab(logical_tab_index(props.get_config_only(), tab));
+}
+
 /// Starter shared options shown first in Site Config Studio
 /// (Python `_STARTER_SHARED_OPTIONS`).
 const STARTER_SHARED_OPTIONS: [&str; 5] = [
@@ -2756,6 +2766,11 @@ pub fn select_generated_option(window: &AppWindow, app: &mut App, key: &str) {
             props
                 .set_studio_detail_choice_model(slint::ModelRc::new(slint::VecModel::from(labels)));
             props.set_studio_detail_choice_index(index as i32);
+            let effective_text = match &effective {
+                Value::String(text) => text.clone(),
+                other => other.to_string(),
+            };
+            props.set_studio_detail_choice_text(effective_text.into());
         }
         GeneratedControl::Checklist => {
             let choice_strings: Vec<String> = spec
@@ -4088,7 +4103,7 @@ fn append_oauth_status(window: &AppWindow, text: &str) {
 
 /// Stop the OAuth child if running (Python `stop_oauth`/`cleanup_oauth`;
 /// std `Child::kill` replaces terminate-then-kill).
-fn stop_oauth_process(app: &mut App) {
+pub(crate) fn stop_oauth_process(app: &mut App) {
     if let Some(oauth) = app.composer_stage2.oauth.take()
         && let Ok(mut child) = oauth.process.lock()
     {
@@ -5623,9 +5638,13 @@ pub fn view_model_from_window(window: &AppWindow, app: &App) -> ComposerViewMode
     } else {
         secret_key_text.trim().to_owned()
     };
-    let extra_key = EXTRA_SECRET_KEYS
-        [bounded_index(props.get_extra_secret_index(), EXTRA_SECRET_KEYS.len())]
-    .to_owned();
+    let extra_key_text = props.get_extra_secret_key_text().trim().to_owned();
+    let extra_key = if extra_key_text.is_empty() {
+        EXTRA_SECRET_KEYS[bounded_index(props.get_extra_secret_index(), EXTRA_SECRET_KEYS.len())]
+            .to_owned()
+    } else {
+        extra_key_text
+    };
     let credential_mode = auth_method == "credentials";
     let browser_mode = auth_method == "browser";
     let file_text = props.get_cookies_file_text().to_string();
@@ -5782,6 +5801,7 @@ pub fn apply_to_window(window: &AppWindow, vm: &ComposerViewModel) {
     }
     props.set_secret_value_text(state.secret_value.clone().into());
     props.set_extra_secret_index(index_of(&EXTRA_SECRET_KEYS, &state.extra_auth_key));
+    props.set_extra_secret_key_text(state.extra_auth_key.clone().into());
     props.set_extra_secret_value_text(state.extra_auth_value.clone().into());
     props.set_credential_ack(vm.credential_ack);
 }
@@ -5870,6 +5890,30 @@ fn sync_site_rows(window: &AppWindow, app: &App) {
 
 /// Recompute and publish all Preview-tab texts (Python `refresh_preview`).
 pub fn refresh_preview(window: &AppWindow, app: &mut App) {
+    // The OAuth-site combo is the only writer of its index. Mirror a user
+    // change into the auth-site combo, but only when the OAuth index itself
+    // changed: a change made in the auth-site combo must win instead of
+    // being reverted on the next refresh (Python wires both directions).
+    {
+        let props = global(window);
+        if app.composer_auth_method == "oauth"
+            && props.get_auth_method_index() == index_of(&AUTH_METHODS, "oauth")
+        {
+            let oauth_raw = props.get_oauth_site_index();
+            if app.composer_last_oauth_index != Some(oauth_raw) {
+                app.composer_last_oauth_index = Some(oauth_raw);
+                let oauth_index = bounded_index(oauth_raw, OAUTH_SITE_CHOICES.len());
+                let categories = auth_site_categories("oauth", &site_catalog());
+                if let Some(index) = categories
+                    .iter()
+                    .position(|category| category == OAUTH_SITE_CHOICES[oauth_index])
+                    && props.get_auth_site_index() != index as i32
+                {
+                    props.set_auth_site_index(index as i32);
+                }
+            }
+        }
+    }
     let vm = view_model_from_window(window, app);
     sync_auth_site_combo(window, app, &vm);
     // Re-read category-sensitive state after combo sync.
@@ -5877,8 +5921,22 @@ pub fn refresh_preview(window: &AppWindow, app: &mut App) {
     let props = global(window);
     let indonesian = window.get_indonesian();
     let cookies_check = if vm.auth_method == "file" && !vm.state.cookies_file.trim().is_empty() {
-        let (valid, message) = gdl_core::validate_cookies_txt(&vm.state.cookies_file);
-        if valid { None } else { Some(message) }
+        let path = vm.state.cookies_file.trim().to_owned();
+        let stamp = std::fs::metadata(&path)
+            .ok()
+            .map_or_else(String::new, |meta| {
+                format!("{}:{:?}", meta.len(), meta.modified().ok())
+            });
+        let key = (path, stamp);
+        match &app.composer_cookies_check {
+            Some((cached, result)) if cached == &key => result.clone(),
+            _ => {
+                let (valid, message) = gdl_core::validate_cookies_txt(&key.0);
+                let result = if valid { None } else { Some(message) };
+                app.composer_cookies_check = Some((key, result.clone()));
+                result
+            }
+        }
     } else {
         None
     };
@@ -5931,6 +5989,7 @@ pub fn open_composer(window: &AppWindow, app_arc: &Arc<Mutex<App>>, config_only:
     props.set_archive_format_index(0);
     props.set_secret_key_text("password".into());
     props.set_extra_secret_index(0);
+    props.set_extra_secret_key_text(String::new().into());
     props.set_credential_ack(false);
     props.set_studio_open(false);
     props.set_studio_tab_index(0);
@@ -6025,7 +6084,7 @@ pub fn open_account_oauth(
         return;
     }
     let props = window.global::<ComposerProps>();
-    props.set_active_tab(TAB_AUTH);
+    activate_logical_tab(&props, TAB_AUTH);
     props.set_auth_method_index(index_of(&AUTH_METHODS, "oauth"));
     props.set_oauth_site_index(site_index as i32);
     if let Ok(mut app) = app_arc.lock() {
@@ -6282,7 +6341,7 @@ pub fn handle_composer_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
             if !vm.state.cookies_file.is_empty() {
                 let (valid, message) = gdl_core::validate_cookies_txt(&vm.state.cookies_file);
                 if !valid {
-                    props.set_active_tab(TAB_AUTH);
+                    activate_logical_tab(&props, TAB_AUTH);
                     show_message_at(window, &mut app, "cookies.txt", &message);
                     return true;
                 }
@@ -6327,7 +6386,7 @@ pub fn handle_composer_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
                         return true;
                     }
                     if let Some(error) = credential_save_error(&vm, indonesian) {
-                        global(window).set_active_tab(TAB_AUTH);
+                        activate_logical_tab(&global(window), TAB_AUTH);
                         show_message_at(
                             window,
                             &mut app,
@@ -6461,13 +6520,13 @@ pub fn handle_composer_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
             if !vm.state.cookies_file.is_empty() {
                 let (valid, message) = gdl_core::validate_cookies_txt(&vm.state.cookies_file);
                 if !valid {
-                    global(window).set_active_tab(TAB_AUTH);
+                    activate_logical_tab(&global(window), TAB_AUTH);
                     show_message_at(window, &mut app, "cookies.txt", &message);
                     return true;
                 }
             }
             if let Some(error) = credential_save_error(&vm, indonesian) {
-                global(window).set_active_tab(TAB_AUTH);
+                activate_logical_tab(&global(window), TAB_AUTH);
                 show_message_at(
                     window,
                     &mut app,
@@ -6502,41 +6561,51 @@ pub fn handle_composer_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
                 "{}\n",
                 serde_json::to_string_pretty(&proposed).unwrap_or_else(|_| "{}".to_owned())
             );
-            match write_config_text(&target, &json_text) {
-                Ok(backup) => {
-                    if let Some(path) = &backup {
-                        app.controller
-                            .append_log(&format!("[config] backup created: {}", path.display()));
+            // Disk IO and the config backup stay off the GUI thread.
+            let target_text = target.to_string_lossy().into_owned();
+            let target_for_write = target;
+            let done_state = vm.state.clone();
+            drop(app);
+            spawn_and_post(
+                window,
+                app_arc,
+                move || write_config_text(&target_for_write, &json_text),
+                move |window, app, result| match result {
+                    Ok(backup) => {
+                        if let Some(path) = &backup {
+                            app.controller.append_log(&format!(
+                                "[config] backup created: {}",
+                                path.display()
+                            ));
+                        }
+                        app.controller.config_path = Some(target_text.clone());
+                        window.set_config_path_text(target_text.clone().into());
+                        global(window).set_config_path_text(target_text.clone().into());
+                        app.composer_existing_config = proposed;
+                        app.composer_config_error = None;
+                        app.composer_loaded_state = Some(done_state);
+                        global(window).set_scope_index(1);
+                        refresh_preview(window, app);
+                        show_message_at(
+                            window,
+                            app,
+                            "Config",
+                            &tr(
+                                indonesian,
+                                &format!("Saved:\n{target_text}"),
+                                &format!("Tersimpan:\n{target_text}"),
+                            ),
+                        );
                     }
-                    app.controller.config_path = Some(target.to_string_lossy().into_owned());
-                    window.set_config_path_text(target.to_string_lossy().into_owned().into());
-                    global(window)
-                        .set_config_path_text(target.to_string_lossy().into_owned().into());
-                    app.composer_existing_config = proposed;
-                    app.composer_config_error = None;
-                    app.composer_loaded_state = Some(vm.state.clone());
-                    global(window).set_scope_index(1);
-                    refresh_preview(window, &mut app);
-                    show_message_at(
+                    Err(error) => show_message_at(
                         window,
-                        &mut app,
-                        "Config",
-                        &tr(
-                            indonesian,
-                            &format!("Saved:\n{}", target.display()),
-                            &format!("Tersimpan:\n{}", target.display()),
-                        ),
-                    );
-                }
-                Err(error) => {
-                    show_message_at(
-                        window,
-                        &mut app,
+                        app,
                         &tr(indonesian, "Save config failed", "Simpan config gagal"),
                         &error,
-                    );
-                }
-            }
+                    ),
+                },
+            );
+            return true;
         }
         "composer-save-as" => {
             let (target_hint, json_text, vm, indonesian) = {
@@ -6548,7 +6617,7 @@ pub fn handle_composer_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
                 if let Some(error) =
                     config_save_guard(&vm, app.controller.active_workers, indonesian)
                 {
-                    global(window).set_active_tab(TAB_AUTH);
+                    activate_logical_tab(&global(window), TAB_AUTH);
                     show_message_at(window, &mut app, "Save config failed", &error);
                     return true;
                 }
@@ -6837,7 +6906,7 @@ pub fn handle_composer_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
         "composer-prepare-safe-test" => {
             let props = global(window);
             props.set_mode_index(index_of(&MODE_CODES, "simulate"));
-            props.set_active_tab(TAB_DOWNLOAD);
+            activate_logical_tab(&props, TAB_DOWNLOAD);
             if let Ok(mut app) = app_arc.lock() {
                 let indonesian = window.get_indonesian();
                 show_message_at(
@@ -6924,6 +6993,7 @@ pub fn handle_composer_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
                     props.set_username_text(String::new().into());
                     props.set_secret_value_text(String::new().into());
                     props.set_extra_secret_value_text(String::new().into());
+                    props.set_extra_secret_key_text(String::new().into());
                     refresh_preview(window, &mut app);
                     show_message_at(
                         window,
@@ -7119,6 +7189,18 @@ pub fn handle_composer_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
                 );
                 if let Some(value) = app.composer_stage2.generated_choices.get(index).cloned() {
                     store_generated_pending(window, &mut app, PendingKind::Value(value));
+                }
+            }
+        }
+        "composer-studio-detail-choice-custom" => {
+            if let Ok(mut app) = app_arc.lock() {
+                let text = global(window).get_studio_detail_choice_text().to_string();
+                if !text.trim().is_empty() {
+                    store_generated_pending(
+                        window,
+                        &mut app,
+                        PendingKind::Value(Value::String(text)),
+                    );
                 }
             }
         }
@@ -7900,6 +7982,15 @@ mod tests {
         assert_eq!(cookies_browser_code(2), "edge");
         assert_eq!(bounded_int(&json!(1500), 0, 999), 999);
         assert_eq!(bounded_int(&json!("abc"), 0, 99), 0);
+    }
+
+    #[test]
+    fn config_mode_tab_indices_follow_the_shifted_strip() {
+        assert_eq!(logical_tab_index(false, TAB_AUTH), TAB_AUTH);
+        assert_eq!(logical_tab_index(false, TAB_DOWNLOAD), TAB_DOWNLOAD);
+        // Config mode prepends "Start here".
+        assert_eq!(logical_tab_index(true, TAB_DOWNLOAD), TAB_DOWNLOAD + 1);
+        assert_eq!(logical_tab_index(true, TAB_AUTH), TAB_AUTH + 1);
     }
 
     #[test]

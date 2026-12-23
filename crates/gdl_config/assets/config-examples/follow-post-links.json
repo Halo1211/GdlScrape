@@ -1,0 +1,6 @@
+{
+  "#": "Adapted from the gallery-dl 1.32.23 manual (extractor.follow) and the official example. Follows URLs found in post text and hands them to child extractors, so links inside a post are downloaded too. A list tries several metadata fields; unsupported links are ignored.",
+  "extractor": {
+    "follow": ["{content}", "{description}"]
+  }
+}

@@ -464,8 +464,8 @@ pub(crate) fn apply_session_json(window: &AppWindow, app: &mut App, text: &str) 
         app.controller.current_file = Some(current_file.to_owned());
     }
     if let Some(language) = get_string("help_language") {
-        app.controller.help_language = language.to_owned();
-        window.set_indonesian(language.eq_ignore_ascii_case("Indonesia"));
+        let indonesian = language.eq_ignore_ascii_case("Indonesia");
+        crate::app::apply_language(window, app, indonesian);
     }
     if let Some(workers_value) = value.get("workers") {
         let workers = session_safe_int(
@@ -476,7 +476,7 @@ pub(crate) fn apply_session_json(window: &AppWindow, app: &mut App, text: &str) 
         );
         app.controller.worker_count_setting = workers as usize;
         window.set_workers_value(workers as i32);
-        log::sync_log_filter_items(window, workers as usize);
+        log::sync_log_filter_items(window, app);
     }
     if let Some(cookies) = get_string("cookies")
         && [

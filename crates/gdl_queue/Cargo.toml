@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-calamine = "0.38"
+calamine = "0.40"
 csv = "1"
 fancy-regex = "0.21"
 gdl_core = { path = "../gdl_core" }

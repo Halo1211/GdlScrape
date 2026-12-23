@@ -18,7 +18,13 @@ pub(crate) fn is_valid_expression(text: &str) -> bool {
     if maximum_nesting(&tokens) > 512 {
         return false;
     }
-    Parser { tokens, pos: 0 }.parse_eval().is_ok()
+    Parser {
+        tokens,
+        pos: 0,
+        depth: 0,
+    }
+    .parse_eval()
+    .is_ok()
 }
 
 fn maximum_nesting(tokens: &[Token]) -> usize {
@@ -727,9 +733,27 @@ fn skip_fstring_string(content: &[char], start: usize) -> Result<usize, ()> {
 struct Parser {
     tokens: Vec<Token>,
     pos: usize,
+    /// Recursion depth for grammar rules that can nest without brackets
+    /// (`not not ...`, unary chains, `a if b else c if ...`, lambdas).
+    depth: usize,
 }
 
+/// CPython's parser rejects pathological nesting; this bound keeps the
+/// recursive-descent port from overflowing the stack first.
+const MAX_PARSE_DEPTH: usize = 512;
+
 impl Parser {
+    fn enter(&mut self) -> Result<(), ()> {
+        if self.depth >= MAX_PARSE_DEPTH {
+            return Err(());
+        }
+        self.depth += 1;
+        Ok(())
+    }
+
+    fn leave(&mut self) {
+        self.depth = self.depth.saturating_sub(1);
+    }
     fn peek(&self) -> &Token {
         self.tokens.get(self.pos).unwrap_or(&Token::End)
     }
@@ -824,16 +848,21 @@ impl Parser {
     }
 
     fn parse_test(&mut self) -> Result<(), ()> {
-        if self.at_name("lambda") {
-            return self.parse_lambda();
-        }
-        self.parse_or_test()?;
-        if self.eat_name("if") {
+        self.enter()?;
+        let result = (|| {
+            if self.at_name("lambda") {
+                return self.parse_lambda();
+            }
             self.parse_or_test()?;
-            self.expect_name("else")?;
-            self.parse_test()?;
-        }
-        Ok(())
+            if self.eat_name("if") {
+                self.parse_or_test()?;
+                self.expect_name("else")?;
+                self.parse_test()?;
+            }
+            Ok(())
+        })();
+        self.leave();
+        result
     }
 
     fn parse_or_test(&mut self) -> Result<(), ()> {
@@ -853,11 +882,14 @@ impl Parser {
     }
 
     fn parse_not_test(&mut self) -> Result<(), ()> {
-        if self.eat_name("not") {
+        self.enter()?;
+        let result = if self.eat_name("not") {
             self.parse_not_test()
         } else {
             self.parse_comparison()
-        }
+        };
+        self.leave();
+        result
     }
 
     fn parse_comparison(&mut self) -> Result<(), ()> {
@@ -939,12 +971,16 @@ impl Parser {
     }
 
     fn parse_factor(&mut self) -> Result<(), ()> {
-        if matches!(self.peek(), Token::Op(op) if matches!(op.as_str(), "+" | "-" | "~")) {
+        self.enter()?;
+        let result = if matches!(self.peek(), Token::Op(op) if matches!(op.as_str(), "+" | "-" | "~"))
+        {
             self.advance();
             self.parse_factor()
         } else {
             self.parse_power()
-        }
+        };
+        self.leave();
+        result
     }
 
     fn parse_power(&mut self) -> Result<(), ()> {
@@ -1397,6 +1433,17 @@ impl Parser {
 #[cfg(test)]
 mod tests {
     use super::is_valid_expression;
+
+    #[test]
+    fn rejects_pathological_recursion_instead_of_overflowing() {
+        for text in [
+            format!("{}x", "not ".repeat(100_000)),
+            format!("{}x", "-".repeat(100_000)),
+            format!("{}x", "lambda: ".repeat(100_000)),
+        ] {
+            assert!(!is_valid_expression(&text));
+        }
+    }
 
     #[test]
     fn accepts_common_filter_expressions() {

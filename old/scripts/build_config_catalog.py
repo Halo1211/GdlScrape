@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.request import urlopen
 
 
-VERSION = "v1.32.14"
+VERSION = "v1.32.23"
 SOURCE = f"https://raw.githubusercontent.com/mikf/gallery-dl/{VERSION}/docs/configuration.rst"
 TARGET = Path(__file__).resolve().parents[1] / "gallery_dl_app" / "assets" / "config-options.json"
 HEADING = re.compile(r"^(extractor|downloader|output|cache|jinja)\.[\w*\[\].& -]+$")
