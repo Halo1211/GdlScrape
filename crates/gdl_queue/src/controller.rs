@@ -12,7 +12,6 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use gdl_core::{
@@ -25,6 +24,7 @@ use crate::import::read_import_as_commands;
 use crate::services::{NoopQueueServices, QueueServices};
 use crate::task_queue::{RunFlags, SharedTaskQueue};
 use crate::worker::{NullWorkerFactory, QueueWorker, WorkerFactory};
+use crate::worker::{WorkerEventReceiver, WorkerEventSender, worker_event_channel};
 
 /// `MAX_LOG_LINES` from `core.py` (the log buffer bound; the per-line
 /// char bound comes from `gdl_core::MAX_LOG_LINE_CHARS`).
@@ -405,6 +405,10 @@ pub struct QueueController {
     pub started_at: Option<f64>,
     pub active_workers: usize,
     pub workers: Vec<Box<dyn QueueWorker>>,
+    pub(crate) worker_jobs: BTreeMap<usize, usize>,
+    pub(crate) observed_worker_exits: BTreeSet<usize>,
+    pub(crate) finished_workers: BTreeSet<usize>,
+    pub(crate) pending_start: Option<crate::run::PendingRunStart>,
     pub task_queue: Option<std::sync::Arc<SharedTaskQueue>>,
     pub flags: RunFlags,
     pub current_run_id: Option<i64>,
@@ -456,8 +460,8 @@ pub struct QueueController {
     pub last_eta_text: String,
     pub last_running_ui: Option<RunningUiFlags>,
     pub autosave_path: Option<PathBuf>,
-    pub(crate) event_sender: mpsc::Sender<crate::worker::QueueWorkerEvent>,
-    pub(crate) event_receiver: mpsc::Receiver<crate::worker::QueueWorkerEvent>,
+    pub(crate) event_sender: WorkerEventSender,
+    pub(crate) event_receiver: WorkerEventReceiver,
 }
 
 impl QueueController {
@@ -469,7 +473,7 @@ impl QueueController {
     }
 
     pub fn with_parts(factory: Box<dyn WorkerFactory>, services: Box<dyn QueueServices>) -> Self {
-        let (event_sender, event_receiver) = mpsc::channel();
+        let (event_sender, event_receiver) = worker_event_channel();
         Self {
             services,
             factory,
@@ -487,6 +491,10 @@ impl QueueController {
             processed_run: 0,
             started_at: None,
             active_workers: 0,
+            worker_jobs: BTreeMap::new(),
+            observed_worker_exits: BTreeSet::new(),
+            finished_workers: BTreeSet::new(),
+            pending_start: None,
             workers: Vec::new(),
             task_queue: None,
             flags: RunFlags::new(),
@@ -767,7 +775,7 @@ impl QueueController {
     /// `on_text_changed`: bail out while workers run, otherwise arm the
     /// 350 ms debounce.
     pub fn on_text_changed(&mut self) {
-        if self.active_workers > 0 {
+        if self.is_busy() {
             return;
         }
         self.debounce_pending = true;
@@ -800,7 +808,7 @@ impl QueueController {
     /// active. An unchanged queue (same raw/tag/notes per row) keeps
     /// results, selection and enabled flags and only autosaves.
     pub fn rebuild_from_text(&mut self) -> bool {
-        if self.active_workers > 0 {
+        if self.is_busy() {
             return false;
         }
         self.debounce_pending = false;
@@ -814,19 +822,46 @@ impl QueueController {
                 return false;
             }
         };
+        self.apply_parsed_editor_text(text, parsed_jobs);
+        true
+    }
+
+    /// Replace the editor and its parsed queue together for programmatic edits.
+    pub fn replace_editor_text(&mut self, text: String) -> bool {
+        if self.is_busy() {
+            return false;
+        }
+        match parse_text_database(&text) {
+            Ok(jobs) => {
+                self.debounce_pending = false;
+                self.text_changed_at = None;
+                self.editor_text.clone_from(&text);
+                self.apply_parsed_editor_text(text, jobs);
+                true
+            }
+            Err(error) => {
+                self.services
+                    .show_message("Queue input rejected", &error, "error");
+                false
+            }
+        }
+    }
+
+    fn apply_parsed_editor_text(&mut self, text: String, parsed_jobs: Vec<DownloadJob>) {
         self.last_parsed_text = Some(text);
-        let previous: Vec<(String, String, String)> = self
-            .jobs
-            .iter()
-            .map(|job| (job.raw.clone(), job.tag.clone(), job.notes.clone()))
-            .collect();
-        let current: Vec<(String, String, String)> = parsed_jobs
-            .iter()
-            .map(|job| (job.raw.clone(), job.tag.clone(), job.notes.clone()))
-            .collect();
-        if previous == current {
+        if self.jobs.len() == parsed_jobs.len()
+            && self
+                .jobs
+                .iter()
+                .zip(&parsed_jobs)
+                .all(|(previous, current)| {
+                    previous.raw == current.raw
+                        && previous.tag == current.tag
+                        && previous.notes == current.notes
+                })
+        {
             self.autosave_session();
-            return true;
+            return;
         }
         self.jobs = parsed_jobs;
         self.duplicate_count_dirty = true;
@@ -834,7 +869,6 @@ impl QueueController {
         self.populate_queue_table();
         self.update_counts();
         self.autosave_session();
-        true
     }
 
     // -- import / paste / clear ----------------------------------------------
@@ -843,7 +877,7 @@ impl QueueController {
     /// dispatch, validation, editor assignment (`[input] imported:` log
     /// line) and loaded-file label follow Python.
     pub fn import_file(&mut self, path: &Path) -> bool {
-        if self.active_workers > 0 {
+        if self.is_busy() {
             self.services.show_message(
                 "Import",
                 "Stop the current download before importing a new database.",
@@ -873,7 +907,7 @@ impl QueueController {
     /// `paste_clipboard` with the clipboard text supplied by the caller
     /// (clipboard access: GUI, nanti). Guards and messages match Python.
     pub fn paste_clipboard_text(&mut self, clipboard_text: &str) -> bool {
-        if self.active_workers > 0 {
+        if self.is_busy() {
             self.services.show_message(
                 "Paste",
                 "Stop the current download before changing the input.",
@@ -916,7 +950,7 @@ impl QueueController {
     /// `clear_input` (the confirmation question goes through the services
     /// callback; the dialog itself is GUI, nanti).
     pub fn clear_input(&mut self) -> bool {
-        if self.active_workers > 0 {
+        if self.is_busy() {
             self.services.show_message(
                 "Clear",
                 "Stop the current download before clearing the input.",
@@ -1178,10 +1212,7 @@ impl QueueController {
     /// acting on row indices, restoring the selection by job identity
     /// (including duplicate occurrence) after a reparse shift.
     pub fn flush_pending_text_edits(&mut self) -> bool {
-        let unparsed = self
-            .last_parsed_text
-            .as_ref()
-            .is_some_and(|last| last != &self.editor_text);
+        let unparsed = self.last_parsed_text.as_deref().unwrap_or_default() != self.editor_text;
         if unparsed || self.debounce_pending {
             let selected: HashSet<usize> = self.selected_indices().into_iter().collect();
             let mut occurrences: HashMap<(String, String, String), usize> = HashMap::new();
@@ -1219,6 +1250,9 @@ impl QueueController {
     pub fn sync_editor_from_jobs(&mut self) {
         self.duplicate_count_dirty = true;
         self.editor_text = database_text_from_jobs(&self.jobs);
+        self.last_parsed_text = Some(self.editor_text.clone());
+        self.debounce_pending = false;
+        self.text_changed_at = None;
         self.clear_result_state();
         self.populate_queue_table();
         self.autosave_session();
@@ -1227,7 +1261,7 @@ impl QueueController {
 
     /// `move_selected(delta)`; exactly one row must be selected.
     pub fn move_selected(&mut self, delta: i64) -> bool {
-        if self.active_workers > 0 || !self.flush_pending_text_edits() {
+        if self.is_busy() || !self.flush_pending_text_edits() {
             return false;
         }
         let indices = self.selected_indices();
@@ -1250,7 +1284,7 @@ impl QueueController {
 
     /// `move_selected_top`.
     pub fn move_selected_top(&mut self) -> bool {
-        if self.active_workers > 0 || !self.flush_pending_text_edits() {
+        if self.is_busy() || !self.flush_pending_text_edits() {
             return false;
         }
         let indices = self.selected_indices();
@@ -1266,7 +1300,7 @@ impl QueueController {
 
     /// `move_selected_bottom`.
     pub fn move_selected_bottom(&mut self) -> bool {
-        if self.active_workers > 0 || !self.flush_pending_text_edits() {
+        if self.is_busy() || !self.flush_pending_text_edits() {
             return false;
         }
         let indices = self.selected_indices();
@@ -1283,7 +1317,7 @@ impl QueueController {
 
     /// `delete_selected`.
     pub fn delete_selected(&mut self) -> bool {
-        if self.active_workers > 0 || !self.flush_pending_text_edits() {
+        if self.is_busy() || !self.flush_pending_text_edits() {
             return false;
         }
         let indices = self.selected_indices();
@@ -1306,7 +1340,7 @@ impl QueueController {
     /// the confirm callback, keep first occurrences, log and report the
     /// removal count in the UI language.
     pub fn remove_exact_duplicates(&mut self) -> bool {
-        if self.active_workers > 0 {
+        if self.is_busy() {
             self.services.show_message(
                 "Dedupe",
                 "Stop the current download before changing the queue.",
@@ -1487,7 +1521,7 @@ impl QueueController {
 
     /// `_restore_queue_state`: refused while workers are active.
     pub fn restore_queue_state(&mut self, state: QueueSnapshot) -> bool {
-        if self.active_workers > 0 {
+        if self.is_busy() {
             return false;
         }
         self.debounce_pending = false;
@@ -1573,7 +1607,11 @@ impl QueueController {
             "schema": 4,
             "commands": redact_sensitive_database_text(source),
             "output_dir": self.output_dir,
-            "gdl_cmd": self.gdl_cmd,
+            "gdl_cmd": if redact_sensitive_text(&self.gdl_cmd) == self.gdl_cmd {
+                self.gdl_cmd.as_str()
+            } else {
+                ""
+            },
             "config_path": self.config_path,
             "workers": self.worker_count_setting,
             "cookies": self.cookies_browser,
@@ -1657,10 +1695,10 @@ impl QueueController {
     /// the `write_history` guard of advanced_tools (skip out-of-range
     /// indices) next to the other state code.
     pub(crate) fn write_history_reported(&mut self, index: usize, result: &JobResult) {
-        if index >= self.jobs.len() {
+        let Some(job) = self.jobs.get(index) else {
             return;
-        }
-        if let Err(error) = self.services.write_history(index, result) {
+        };
+        if let Err(error) = self.services.write_history(job, result) {
             self.report_persistence_failure("writing history", &error);
         }
     }
@@ -1805,8 +1843,8 @@ pub(crate) mod tests {
             Ok(())
         }
 
-        fn write_history(&mut self, index: usize, result: &JobResult) -> Result<(), String> {
-            self.history_writes.push(index);
+        fn write_history(&mut self, _job: &DownloadJob, result: &JobResult) -> Result<(), String> {
+            self.history_writes.push(result.idx);
             self.history_records.push(result.clone());
             Ok(())
         }
@@ -1899,6 +1937,28 @@ pub(crate) mod tests {
         let msgs = messages(&c);
         assert_eq!(msgs.last().expect("msg").0, "Queue input rejected");
         assert_eq!(msgs.last().expect("msg").2, "error");
+    }
+
+    #[test]
+    fn flushing_rejects_invalid_editor_text_without_a_previous_successful_parse() {
+        let mut c = controller();
+        c.editor_text = "x".repeat(MAX_COMMAND_LINE_CHARS + 1);
+        assert!(!c.rebuild_from_text());
+        assert!(!c.debounce_pending);
+        assert!(!c.flush_pending_text_edits());
+    }
+
+    #[test]
+    fn invalid_programmatic_replacement_preserves_pending_edits_and_loaded_queue() {
+        let mut c = controller();
+        load_jobs(&mut c, "https://example.com/loaded");
+        c.set_editor_text_from_user("https://example.com/pending");
+        assert!(!c.replace_editor_text("x".repeat(MAX_COMMAND_LINE_CHARS + 1)));
+        assert_eq!(c.jobs[0].url, "https://example.com/loaded");
+        assert_eq!(c.editor_text, "https://example.com/pending");
+        assert!(c.debounce_pending);
+        assert!(c.flush_pending_text_edits());
+        assert_eq!(c.jobs[0].url, "https://example.com/pending");
     }
 
     #[test]
@@ -2320,6 +2380,7 @@ pub(crate) mod tests {
         let mut c = controller();
         c.autosave_path = Some(path.clone());
         c.editor_text = "https://example.com/a?token=topsecret".to_owned();
+        c.gdl_cmd = "gallery-dl --password process-secret".to_owned();
         c.dark_theme_enabled = true;
         c.compact_mode = true;
         c.active_account_profile_id = Some(42);
@@ -2330,6 +2391,7 @@ pub(crate) mod tests {
         let raw = std::fs::read_to_string(&path).expect("read autosave");
         assert!(!raw.contains("topsecret"), "autosave must redact: {raw}");
         let saved: serde_json::Value = serde_json::from_str(&raw).expect("session JSON");
+        assert_eq!(saved["gdl_cmd"], "");
         assert_eq!(saved["theme"], true);
         assert_eq!(saved["compact_mode"], true);
         assert_eq!(saved["active_account_profile_id"], 42);

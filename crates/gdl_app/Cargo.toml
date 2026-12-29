@@ -32,5 +32,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 slint-build = "1.19.1"
 winresource = "0.1"
 
+[dev-dependencies]
+rusqlite = "0.44"
+
 [lints]
 workspace = true

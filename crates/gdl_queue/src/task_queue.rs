@@ -7,7 +7,7 @@
 //! (outside any GUI thread) exactly like the Python worker loop, and consult
 //! [`RunFlags`] without a shell ever being involved.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -20,6 +20,7 @@ pub type QueueTask = (usize, DownloadJob);
 
 struct TaskQueueInner {
     pending: VecDeque<QueueTask>,
+    claimed: BTreeMap<usize, usize>,
     unfinished: usize,
 }
 
@@ -36,6 +37,7 @@ impl SharedTaskQueue {
         Self {
             inner: Mutex::new(TaskQueueInner {
                 pending: VecDeque::new(),
+                claimed: BTreeMap::new(),
                 unfinished: 0,
             }),
             available: Condvar::new(),
@@ -57,6 +59,22 @@ impl SharedTaskQueue {
             .lock()
             .ok()
             .and_then(|mut inner| inner.pending.pop_front())
+    }
+
+    /// Record ownership in the same critical section as taking a job.
+    pub fn take_for_worker(&self, worker_id: usize) -> Option<QueueTask> {
+        let mut inner = self.inner.lock().ok()?;
+        let task = inner.pending.pop_front()?;
+        inner.claimed.insert(worker_id, task.0);
+        Some(task)
+    }
+
+    /// Settle a worker's claim, returning the index for exit recovery.
+    pub fn settle_worker(&self, worker_id: usize) -> Option<usize> {
+        let mut inner = self.inner.lock().ok()?;
+        let index = inner.claimed.remove(&worker_id)?;
+        inner.unfinished = inner.unfinished.saturating_sub(1);
+        Some(index)
     }
 
     /// Blocking `Queue.get(timeout=...)`; returns `None` on timeout so the
@@ -133,16 +151,9 @@ impl RunFlags {
         }
     }
 
-    /// Replace the stop flag with a fresh unset one, like
-    /// `self.stop_event = threading.Event()` at the start of a run. The pause
-    /// flag object is reused (Python calls `pause_event.clear()`), and the
-    /// cancel set is emptied under its lock.
+    /// Isolate the next run from any worker still winding down after rollback.
     pub fn reset_for_run(&mut self) {
-        self.stop = Arc::new(AtomicBool::new(false));
-        self.pause.store(false, Ordering::SeqCst);
-        if let Ok(mut cancelled) = self.cancelled.lock() {
-            cancelled.clear();
-        }
+        *self = Self::new();
     }
 
     pub fn stop_requested(&self) -> bool {
@@ -248,7 +259,7 @@ mod tests {
     #[test]
     fn run_flags_reset_replaces_stop_and_clears_state() {
         let mut flags = RunFlags::new();
-        let old_stop = Arc::clone(&flags.stop);
+        let previous = flags.clone();
         flags.set_stop();
         flags.set_paused(true);
         flags.cancel_job(3);
@@ -257,8 +268,8 @@ mod tests {
         assert!(!flags.stop_requested());
         assert!(!flags.paused());
         assert!(!flags.is_cancelled(3));
-        // The previous run's stop flag object is untouched (fresh Event).
-        assert!(old_stop.load(Ordering::SeqCst));
-        assert!(!Arc::ptr_eq(&old_stop, &flags.stop));
+        assert!(previous.stop_requested() && previous.paused() && previous.is_cancelled(3));
+        flags.cancel_job(4);
+        assert!(!previous.is_cancelled(4));
     }
 }

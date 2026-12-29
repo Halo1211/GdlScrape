@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 /// `SECURE_RUNTIME_DIR = APP_DIR / "runtime"`.
 pub fn secure_runtime_dir_in(app_dir: &Path) -> PathBuf {
-    app_dir.join("runtime")
+    app_dir.join(gdl_core::APP_RUNTIME_DIR)
 }
 
 /// `MANAGED_VENV_DIR = SECURE_RUNTIME_DIR / "gallery-dl-venv"`.

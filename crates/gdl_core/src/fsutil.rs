@@ -1,6 +1,6 @@
 //! Filesystem and process helpers ported from `gallery_dl_app/core.py`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -8,11 +8,76 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const APP_NAME: &str = "GdlScrape";
-pub const APP_VERSION: &str = "1.0.5";
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_IMPORT_BYTES: u64 = 50 * 1024 * 1024;
+pub const APP_RUNTIME_DIR: &str = "runtime";
 
 /// Bounded read used by the cookies.txt validator (512 KB, as in Python).
 const COOKIES_READ_BYTES: u64 = 512 * 1024;
+
+const PROCESS_OUTPUT_HALF_BYTES: usize = 128 * 1024;
+
+/// Copy a stream and check for cancellation between buffer-sized writes.
+pub fn copy_until_cancelled(
+    mut reader: impl Read,
+    mut writer: impl Write,
+    cancelled: impl Fn() -> bool,
+) -> io::Result<()> {
+    let mut buffer = [0; 64 * 1024];
+    loop {
+        if cancelled() {
+            return Err(io::Error::new(io::ErrorKind::Interrupted, "copy cancelled"));
+        }
+        match reader.read(&mut buffer) {
+            Ok(0) => return Ok(()),
+            Ok(count) => writer.write_all(&buffer[..count])?,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+/// Drain a process pipe without retaining more than 256 KiB of its output.
+/// Keep the beginning and end of long streams for version lines and errors.
+pub fn capture_process_output(mut reader: impl Read) -> Vec<u8> {
+    let mut head = Vec::new();
+    let mut tail = VecDeque::<u8>::new();
+    let mut chunk = [0; 8192];
+    let mut truncated = false;
+    loop {
+        let count = match reader.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(count) => count,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        };
+        let (prefix, suffix) =
+            chunk[..count].split_at(count.min(PROCESS_OUTPUT_HALF_BYTES - head.len()));
+        head.extend_from_slice(prefix);
+        let overflow = (tail.len() + suffix.len()).saturating_sub(PROCESS_OUTPUT_HALF_BYTES);
+        if overflow > 0 {
+            tail.drain(..overflow);
+            truncated = true;
+        }
+        tail.extend(suffix);
+    }
+    if truncated {
+        // Avoid emitting fragments of a diagnostic across the gap.
+        head.truncate(
+            head.iter()
+                .rposition(|byte| *byte == b'\n')
+                .map_or(0, |i| i + 1),
+        );
+        let cutoff = tail
+            .iter()
+            .position(|byte| *byte == b'\n')
+            .map_or(tail.len(), |i| i + 1);
+        tail.drain(..cutoff);
+        head.extend_from_slice(b"[process output truncated]\n");
+    }
+    head.extend(tail);
+    head
+}
 
 fn home_dir() -> Option<PathBuf> {
     preferred_home_dir(
@@ -796,6 +861,22 @@ mod tests {
     }
 
     #[test]
+    fn cancellable_copy_stops_between_writes() {
+        let data = vec![1; 128 * 1024];
+        let mut received = Vec::new();
+        let checks = std::cell::Cell::new(0);
+        let error = copy_until_cancelled(data.as_slice(), &mut received, || {
+            let count = checks.get();
+            checks.set(count + 1);
+            count != 0
+        })
+        .expect_err("cancel after first write");
+        assert_eq!(error.kind(), io::ErrorKind::Interrupted);
+        assert!(!received.is_empty());
+        assert!(received.len() < data.len());
+    }
+
+    #[test]
     fn cookies_validator_recognizes_python_line_separators() {
         let dir = temp_dir("cookie-line-separators");
         let path = dir.join("cookies.txt");
@@ -982,6 +1063,22 @@ mod tests {
                     .ends_with(".tmp"))
         );
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn process_output_capture_keeps_short_output_and_drains_large_output() {
+        let short = b"first line\nlast line";
+        assert_eq!(capture_process_output(&short[..]), short);
+
+        let mut large = b"version 1\n".to_vec();
+        large.extend(std::iter::repeat_n(b'x', PROCESS_OUTPUT_HALF_BYTES * 3));
+        large.extend_from_slice(b"\nfinal diagnostic\n");
+        let mut reader = io::Cursor::new(&large);
+        assert_eq!(
+            capture_process_output(&mut reader),
+            b"version 1\n[process output truncated]\nfinal diagnostic\n"
+        );
+        assert_eq!(reader.position(), large.len() as u64);
     }
 
     #[test]

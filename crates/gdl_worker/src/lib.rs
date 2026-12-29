@@ -67,9 +67,7 @@ use std::sync::atomic::AtomicBool;
 
 use gdl_core::redact_sensitive_text;
 
-use crate::process::{
-    BoundedLineReader, spawn_child as spawn_group_child, terminate_process as terminate_holder,
-};
+use crate::process::{BoundedLineReader, spawn_child as spawn_group_child, wait_for_child_or_stop};
 
 /// Legacy event type from the first Rust draft of this crate. New code
 /// should use `gdl_queue::QueueWorkerEvent`; this enum is kept only so the
@@ -136,7 +134,7 @@ pub fn run_command_with_env(
     }
     let child = spawn_group_child(argv, env).map_err(|e| e.to_string())?;
     let holder = Arc::new(crate::process::ChildHolder::new(child));
-    let (sender, receiver) = std::sync::mpsc::channel::<crate::process::RawLogLine>();
+    let (sender, receiver) = crate::download::subprocess_output_channel();
     for pipe in [0_u8, 1_u8] {
         let pipe_reader: Option<Box<dyn Read + Send>> = match pipe {
             0 => holder
@@ -159,60 +157,36 @@ pub fn run_command_with_env(
         }
     }
     drop(sender);
-    let interrupted = stop.load(std::sync::atomic::Ordering::SeqCst);
-    if interrupted {
-        terminate_holder(&holder);
-    }
-    if !interrupted {
-        loop {
-            match receiver.recv_timeout(std::time::Duration::from_millis(50)) {
-                Ok(raw) => {
-                    if stop.load(std::sync::atomic::Ordering::SeqCst) {
-                        terminate_holder(&holder);
-                        break;
-                    }
-                    if raw.text.is_empty() {
-                        continue;
-                    }
-                    let redacted = redact_sensitive_text(&raw.text);
-                    let text = truncate_log_line(&redacted, raw.truncated);
-                    callback(WorkerEvent::Log { worker_id, text });
+    let interrupted = || stop.load(std::sync::atomic::Ordering::SeqCst);
+    while !interrupted() {
+        match receiver.recv_timeout(std::time::Duration::from_millis(50)) {
+            Ok(raw) => {
+                if interrupted() {
+                    break;
                 }
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                    if stop.load(std::sync::atomic::Ordering::SeqCst) {
-                        terminate_holder(&holder);
-                        break;
-                    }
+                if raw.text.is_empty() {
+                    continue;
                 }
-                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                let redacted = redact_sensitive_text(&raw.text);
+                let text = truncate_log_line(&redacted, raw.truncated);
+                callback(WorkerEvent::Log { worker_id, text });
             }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                if holder.try_wait().is_some() {
+                    break;
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
         }
     }
     drop(receiver);
-    // After a stop request the child was already signaled; bound the wait so
-    // an unkillable process cannot hang this worker thread forever, and hand
-    // it to the background reaper instead of dropping it unreaped.
-    let stopped = stop.load(std::sync::atomic::Ordering::SeqCst);
-    let status = if stopped {
-        match holder.wait_timeout(std::time::Duration::from_secs_f64(
-            crate::STOP_GRACE_SECONDS + 2.0,
-        )) {
-            Some(status) => Some(status),
-            None => {
-                terminate_holder(&holder);
-                match holder.wait_timeout(std::time::Duration::from_secs(2)) {
-                    Some(status) => Some(status),
-                    None => {
-                        crate::process::reap_in_background(Arc::clone(&holder));
-                        return Err("worker process did not exit after termination".into());
-                    }
-                }
-            }
+    match wait_for_child_or_stop(&holder, interrupted) {
+        Some(status) => Ok(normalize_exit_status(status)),
+        None => {
+            crate::process::reap_in_background(holder);
+            Err("worker process did not exit after termination".into())
         }
-    } else {
-        holder.wait_blocking()
-    };
-    Ok(status.map_or(-1, normalize_exit_status))
+    }
 }
 
 #[cfg(test)]
@@ -267,6 +241,23 @@ mod tests {
                 0
             }
             "quiet" => 0,
+            "inherited-pipes" => {
+                let mut helper =
+                    std::process::Command::new(std::env::current_exe().expect("test executable"))
+                        .args(["fake_gallery_dl_helper", "--nocapture"])
+                        .env("GDL_WORKER_FAKE_MODE", "hold-pipes")
+                        .spawn()
+                        .expect("start helper with inherited output");
+                std::thread::spawn(move || {
+                    let _ = helper.wait();
+                });
+                println!("D:/Media/complete.jpg");
+                0
+            }
+            "hold-pipes" => {
+                std::thread::sleep(std::time::Duration::from_secs(7));
+                0
+            }
             "probe-streams" => {
                 println!("startup warning");
                 let _ = out.flush();

@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use gdl_core::{
     DownloadJob, ServicePolicy, classify_error, redact_sensitive_argv, redact_sensitive_text,
 };
+use gdl_queue::worker::WorkerEventSender;
 use gdl_queue::{
     QueueWorker, QueueWorkerEvent, RunFlags, SharedTaskQueue, WorkerContext, WorkerFactory,
 };
@@ -29,7 +30,7 @@ use crate::command_build::{
 use crate::process::{
     BoundedLineReader, ChildHolder, LogLineKind, RawLogLine, classify_log_line, lock,
     normalize_exit_status, python_repr_list, redact_exception_with_argv, spawn_child,
-    terminate_process, truncate_log_line,
+    terminate_process, truncate_log_line, wait_for_child_or_stop,
 };
 
 /// Global post-processing lock (`DownloadWorker._postprocess_lock`): two
@@ -38,7 +39,8 @@ static POSTPROCESS_LOCK: Mutex<()> = Mutex::new(());
 
 const SUBPROCESS_OUTPUT_BUFFER_LINES: usize = 128;
 
-fn subprocess_output_channel() -> (mpsc::SyncSender<RawLogLine>, mpsc::Receiver<RawLogLine>) {
+pub(crate) fn subprocess_output_channel()
+-> (mpsc::SyncSender<RawLogLine>, mpsc::Receiver<RawLogLine>) {
     mpsc::sync_channel(SUBPROCESS_OUTPUT_BUFFER_LINES)
 }
 
@@ -158,7 +160,7 @@ fn build_semaphores(limits: &BTreeMap<String, usize>) -> ServiceSemaphores {
 pub(crate) struct WorkerInner {
     pub(crate) worker_id: usize,
     pub(crate) task_queue: Arc<SharedTaskQueue>,
-    pub(crate) events: mpsc::Sender<QueueWorkerEvent>,
+    pub(crate) events: WorkerEventSender,
     pub(crate) flags: RunFlags,
     pub(crate) gdl_cmd: String,
     pub(crate) config_path: Option<String>,
@@ -484,7 +486,7 @@ impl WorkerInner {
                     break;
                 }
             }
-            let Some((idx, job)) = self.task_queue.get_nowait() else {
+            let Some((idx, job)) = self.task_queue.take_for_worker(self.worker_id) else {
                 break;
             };
             if self.is_cancelled(idx) {
@@ -499,7 +501,7 @@ impl WorkerInner {
                     rc: -1,
                     message: "cancelled before start".to_owned(),
                 });
-                self.task_queue.task_done();
+                self.task_queue.settle_worker(self.worker_id);
                 continue;
             }
 
@@ -623,19 +625,11 @@ impl WorkerInner {
                     break 'job;
                 }
 
-                // Stop/cancel may have arrived during spawn, before the
-                // child handle was published: kill it before entering a
-                // potentially silent blocking pipe read.
-                let mut interrupted = self.flags.stop_requested() || self.is_cancelled(idx);
-                if interrupted {
-                    self.terminate_current_process();
-                }
-                while !interrupted {
+                let interrupted = || self.flags.stop_requested() || self.is_cancelled(idx);
+                while !interrupted() {
                     match line_receiver.recv_timeout(Duration::from_millis(50)) {
                         Ok(raw_line) => {
-                            if self.flags.stop_requested() || self.is_cancelled(idx) {
-                                self.terminate_current_process();
-                                interrupted = true;
+                            if interrupted() {
                                 break;
                             }
                             if raw_line.text.is_empty() {
@@ -671,9 +665,9 @@ impl WorkerInner {
                             }
                         }
                         Err(mpsc::RecvTimeoutError::Timeout) => {
-                            if self.flags.stop_requested() || self.is_cancelled(idx) {
-                                self.terminate_current_process();
-                                interrupted = true;
+                            // A helper can inherit the pipes and keep them
+                            // open after gallery-dl has already exited.
+                            if holder.try_wait().is_some() {
                                 break;
                             }
                         }
@@ -682,22 +676,7 @@ impl WorkerInner {
                 }
                 drop(line_receiver);
 
-                // Bound the wait when interrupted: the child has already
-                // been sent the graceful signal (and possibly the force
-                // kill), so it should exit promptly.
-                let exit_status = if interrupted {
-                    match holder
-                        .wait_timeout(Duration::from_secs_f64(crate::STOP_GRACE_SECONDS + 2.0))
-                    {
-                        Some(status) => Some(status),
-                        None => {
-                            self.terminate_current_process();
-                            holder.wait_timeout(Duration::from_secs(2))
-                        }
-                    }
-                } else {
-                    holder.wait_blocking()
-                };
+                let exit_status = wait_for_child_or_stop(&holder, interrupted);
                 rc = exit_status.map_or(-1, normalize_exit_status);
 
                 if self.is_cancelled(idx) {
@@ -791,7 +770,7 @@ impl WorkerInner {
                 rc,
                 message,
             });
-            self.task_queue.task_done();
+            self.task_queue.settle_worker(self.worker_id);
         }
 
         self.status_text("idle", "");
@@ -1006,7 +985,17 @@ impl QueueWorker for DownloadWorker {
         let name = format!("gallery-dl-w{}", self.inner.worker_id + 1);
         let handle = thread::Builder::new()
             .name(name)
-            .spawn(move || inner.run_loop())
+            .spawn(move || {
+                if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| inner.run_loop()))
+                    .is_err()
+                    && let Some(holder) = inner.take_current_child()
+                {
+                    terminate_process(&holder);
+                    if holder.wait_timeout(Duration::from_secs(2)).is_none() {
+                        crate::process::reap_in_background(holder);
+                    }
+                }
+            })
             .map_err(|error| error.to_string())?;
         *slot = Some(handle);
         Ok(())
@@ -1084,14 +1073,13 @@ impl WorkerFactory for DownloadWorkerFactory {
 #[cfg(test)]
 pub(crate) mod test_helpers {
     use super::*;
-    use std::sync::mpsc;
 
     /// Build a worker over a fresh queue/channel, applying `mutate` to the
     /// context first. Returns the worker and the event receiver.
     pub fn make_worker(
         mutate: impl FnOnce(&mut WorkerContext),
-    ) -> (DownloadWorker, mpsc::Receiver<QueueWorkerEvent>) {
-        let (sender, receiver) = mpsc::channel();
+    ) -> (DownloadWorker, gdl_queue::worker::WorkerEventReceiver) {
+        let (sender, receiver) = gdl_queue::worker::worker_event_channel();
         let mut context = WorkerContext {
             worker_id: 0,
             task_queue: Arc::new(SharedTaskQueue::new()),
@@ -1113,7 +1101,7 @@ pub(crate) mod test_helpers {
         (DownloadWorker::new(context), receiver)
     }
 
-    pub fn drain(receiver: &mpsc::Receiver<QueueWorkerEvent>) -> Vec<QueueWorkerEvent> {
+    pub fn drain(receiver: &gdl_queue::worker::WorkerEventReceiver) -> Vec<QueueWorkerEvent> {
         let mut events = Vec::new();
         while let Ok(event) = receiver.try_recv() {
             events.push(event);
@@ -1277,7 +1265,7 @@ mod tests {
     #[test]
     fn factory_shares_service_semaphores_across_workers() {
         use gdl_queue::WorkerFactory as _;
-        let (sender, _rx) = mpsc::channel();
+        let (sender, _rx) = gdl_queue::worker::worker_event_channel();
         let queue = Arc::new(SharedTaskQueue::new());
         let mut limits = BTreeMap::new();
         limits.insert("example".to_owned(), 1_usize);
@@ -1500,6 +1488,26 @@ mod tests {
         let done = test_helpers::job_done(&events, 0).expect("job done");
         assert_eq!(done.0, "stopped", "{events:?}");
         assert_eq!(worker.inner.task_queue.unfinished_tasks(), 0);
+    }
+
+    #[test]
+    fn worker_finishes_when_a_helper_keeps_output_pipes_open() {
+        let (mut worker, receiver) = test_helpers::make_worker(|context| {
+            context.gdl_cmd = fake_child_command();
+            context.output_dir = String::new();
+        });
+        worker.set_process_env("GDL_WORKER_FAKE_MODE", "inherited-pipes");
+        worker
+            .inner
+            .task_queue
+            .put((0, job("https://example.com/a")));
+        QueueWorker::start(&mut worker).expect("start");
+        QueueWorker::wait(&worker, Duration::from_secs(5));
+        assert!(!QueueWorker::is_running(&worker));
+        let events = test_helpers::drain(&receiver);
+        let done = test_helpers::job_done(&events, 0).expect("job done");
+        assert_eq!(done.0, "done", "{events:?}");
+        assert_eq!(done.1, 1);
     }
 
     #[test]

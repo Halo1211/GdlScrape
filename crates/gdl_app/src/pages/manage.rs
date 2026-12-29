@@ -504,9 +504,17 @@ pub fn application_locations_text(
 }
 
 pub fn refresh_accounts(state: &mut ManageState, store: &FeatureStore) {
-    state.accounts = store.list_accounts().unwrap_or_default();
-    if state.selected_account < 0 || state.selected_account as usize >= state.accounts.len() {
-        state.selected_account = -1;
+    let selected = record_id_at(&state.accounts, state.selected_account);
+    match store.list_accounts() {
+        Ok(rows) => {
+            state.selected_account = selection_index(&rows, selected);
+            state.accounts = rows;
+            if selected.is_some() && state.selected_account == -1 {
+                new_account(state);
+                state.account_status = "The selected profile no longer exists.".to_owned();
+            }
+        }
+        Err(error) => state.account_status = gdl_core::redact_sensitive_text(&error.to_string()),
     }
 }
 
@@ -711,9 +719,17 @@ pub fn delete_account(
 }
 
 pub fn refresh_schedules(state: &mut ManageState, store: &FeatureStore) {
-    state.schedules = store.list_schedules().unwrap_or_default();
-    if state.selected_schedule < 0 || state.selected_schedule as usize >= state.schedules.len() {
-        state.selected_schedule = -1;
+    let selected = state.selected_schedule_index_id();
+    match store.list_schedules() {
+        Ok(rows) => {
+            state.selected_schedule = selection_index(&rows, selected);
+            state.schedules = rows;
+            if selected.is_some() && state.selected_schedule == -1 {
+                new_schedule(state);
+                state.schedule_status = "The selected schedule no longer exists.".to_owned();
+            }
+        }
+        Err(error) => state.schedule_status = gdl_core::redact_sensitive_text(&error.to_string()),
     }
 }
 
@@ -929,15 +945,24 @@ pub fn save_schedule(
 
 impl ManageState {
     pub fn selected_schedule_index_id(&self) -> Option<i64> {
-        self.schedules
-            .get(self.selected_schedule as usize)
-            .and_then(|r| r.get("id").and_then(Value::as_i64))
+        record_id_at(&self.schedules, self.selected_schedule)
     }
     pub fn selected_library_id(&self) -> Option<i64> {
-        self.library
-            .get(self.selected_library as usize)
-            .and_then(|r| r.get("id").and_then(Value::as_i64))
+        record_id_at(&self.library, self.selected_library)
     }
+}
+
+fn record_id_at(rows: &[Value], index: i32) -> Option<i64> {
+    rows.get(usize::try_from(index).ok()?)?.get("id")?.as_i64()
+}
+
+fn selection_index(rows: &[Value], id: Option<i64>) -> i32 {
+    id.and_then(|id| {
+        rows.iter()
+            .position(|row| row.get("id").and_then(Value::as_i64) == Some(id))
+    })
+    .and_then(|index| i32::try_from(index).ok())
+    .unwrap_or(-1)
 }
 
 pub fn toggle_schedule(state: &mut ManageState, store: &FeatureStore) {
@@ -955,6 +980,7 @@ pub fn toggle_schedule(state: &mut ManageState, store: &FeatureStore) {
     let enabled = row.get("enabled").and_then(Value::as_i64).unwrap_or(0) != 0;
     match store.set_schedule_enabled(id, !enabled) {
         Ok(()) => {
+            state.schedule_enabled = !enabled;
             state.schedule_status = format!(
                 "Schedule #{id} {}.",
                 if enabled { "disabled" } else { "enabled" }
@@ -991,12 +1017,19 @@ pub fn delete_schedule(state: &mut ManageState, store: &FeatureStore) {
 }
 
 pub fn advance_schedule(state: &mut ManageState, store: &FeatureStore) {
-    let Some(id) = state.selected_schedule_index_id() else {
+    let Some(schedule) = usize::try_from(state.selected_schedule)
+        .ok()
+        .and_then(|index| state.schedules.get(index))
+    else {
         state.schedule_status = "No schedule selected.".to_owned();
         return;
     };
-    let next = next_run_for(state);
-    match store.advance_schedule(id, next, Some(now_seconds())) {
+    let Some(id) = schedule.get("id").and_then(Value::as_i64) else {
+        state.schedule_status = "No schedule selected.".to_owned();
+        return;
+    };
+    let next = gdl_logic::next_schedule_time(schedule, None);
+    match store.defer_schedule(id, next) {
         Ok(()) => {
             state.schedule_status = format!("Schedule #{id} advanced.");
             refresh_schedules(state, store);
@@ -1031,11 +1064,13 @@ pub fn defer_schedule(state: &mut ManageState, store: &FeatureStore) {
 }
 
 pub fn refresh_library(state: &mut ManageState, store: &FeatureStore) {
-    state.library = store
-        .list_library(&state.library_search)
-        .unwrap_or_default();
-    if state.selected_library < 0 || state.selected_library as usize >= state.library.len() {
-        state.selected_library = -1;
+    let selected = state.selected_library_id();
+    match store.list_library(&state.library_search) {
+        Ok(rows) => {
+            state.selected_library = selection_index(&rows, selected);
+            state.library = rows;
+        }
+        Err(error) => state.library_status = gdl_core::redact_sensitive_text(&error.to_string()),
     }
 }
 
@@ -1106,7 +1141,7 @@ pub fn queue_selected_library(
     state: &mut ManageState,
     controller: &mut gdl_queue::QueueController,
 ) -> (usize, Option<i64>) {
-    if controller.active_workers > 0 {
+    if controller.is_busy() {
         state.library_status =
             "Wait for the current download to finish before queueing a library item.".to_owned();
         return (0, None);
@@ -1123,8 +1158,7 @@ pub fn queue_selected_library(
         state.library_status = "Selected row has no saved command or URL.".to_owned();
         return (0, None);
     }
-    controller.editor_text = command_text;
-    if !controller.rebuild_from_text() {
+    if !controller.replace_editor_text(command_text) {
         state.library_status = "Could not parse the selected library entry.".to_owned();
         return (0, None);
     }
@@ -1174,21 +1208,6 @@ pub fn history_rows(state: &ManageState) -> Vec<String> {
             format!("{time}  [{status}]  {service}  {url}")
         })
         .collect()
-}
-
-pub fn clear_history(state: &mut ManageState, store: &FeatureStore) {
-    match store.clear_history() {
-        Ok(()) => {
-            state.history_status = "History cleared.".to_owned();
-            state.history.clear();
-        }
-        Err(err) => {
-            state.history_status = format!(
-                "History clear failed: {}",
-                gdl_core::redact_sensitive_text(&err.to_string())
-            )
-        }
-    }
 }
 
 #[cfg(test)]
@@ -1401,6 +1420,67 @@ mod tests {
         assert_eq!(rows[0].c4.as_str(), "done");
         assert_eq!(rows[0].c5.as_str(), "3");
         assert_eq!(rows[0].c6.as_str(), "https://example.com/a");
+    }
+
+    #[test]
+    fn management_refresh_keeps_record_identity_when_the_list_reorders() {
+        let dir =
+            std::env::temp_dir().join(format!("gdl-app-selection-test-{}", std::process::id()));
+        let store = FeatureStore::new(dir.join("features.sqlite3")).expect("store");
+        let schedule = |name, next_run_at| {
+            serde_json::json!({
+                "name": name, "next_run_at": next_run_at, "command_text": "https://example.com/a"
+            })
+        };
+        let first = store
+            .save_schedule(&schedule("first", 10), None)
+            .expect("first schedule");
+        store
+            .save_schedule(&schedule("second", 20), None)
+            .expect("second schedule");
+        let mut state = ManageState::default();
+        refresh_schedules(&mut state, &store);
+        select_schedule(&mut state, 0);
+        state.schedule_name = "unsaved draft".to_owned();
+        store.defer_schedule(first, 30.0).expect("reorder");
+        refresh_schedules(&mut state, &store);
+        assert_eq!(state.selected_schedule, 1);
+        assert_eq!(state.selected_schedule_index_id(), Some(first));
+        assert_eq!(state.schedule_name, "unsaved draft");
+        store.delete_schedules(&[first]).expect("delete schedule");
+        refresh_schedules(&mut state, &store);
+        assert_eq!(state.selected_schedule, -1);
+        assert!(state.schedule_command.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn advance_uses_the_saved_recurrence_and_reports_a_deleted_schedule() {
+        let dir = std::env::temp_dir().join(format!("gdl-app-advance-test-{}", std::process::id()));
+        let store = FeatureStore::new(dir.join("features.sqlite3")).expect("store");
+        let id = store
+            .save_schedule(
+                &serde_json::json!({
+                    "name": "Saved", "frequency": "interval",
+                    "interval_minutes": 120, "next_run_at": 10
+                }),
+                None,
+            )
+            .expect("saved schedule");
+        let mut state = ManageState::default();
+        refresh_schedules(&mut state, &store);
+        select_schedule(&mut state, 0);
+        state.schedule_interval = 5;
+        let before = now_seconds();
+        advance_schedule(&mut state, &store);
+        let next = state.schedules[0]["next_run_at"]
+            .as_f64()
+            .expect("next run");
+        assert!(next >= before + 7200.0 && next <= now_seconds() + 7200.0);
+        store.delete_schedules(&[id]).expect("delete schedule");
+        defer_schedule(&mut state, &store);
+        assert!(state.schedule_status.starts_with("Schedule defer failed"));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

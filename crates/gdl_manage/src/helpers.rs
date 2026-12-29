@@ -341,7 +341,9 @@ pub fn library_records_to_database_text(rows: &[Value]) -> String {
                 let mut columns = BTreeMap::new();
                 columns.insert("url".to_owned(), url);
                 columns.insert("output_dir".to_owned(), output_dir);
-                gdl_core::build_raw_command_from_columns(&columns).unwrap_or_default()
+                gdl_core::ImportColumns::from_literal(&columns)
+                    .command()
+                    .unwrap_or_default()
             };
         }
         if command.is_empty() {

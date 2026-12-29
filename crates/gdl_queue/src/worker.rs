@@ -11,6 +11,7 @@
 //! failure can be rolled back before any thread starts.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
@@ -57,6 +58,86 @@ pub enum QueueWorkerEvent {
     FinishedAll {
         worker_id: usize,
     },
+    /// Controller sentinel queued after observing an exited thread.
+    ThreadExited {
+        worker_id: usize,
+    },
+}
+
+const MAX_PENDING_WORKER_LOGS: usize = 512;
+
+#[derive(Default)]
+struct LogBacklog {
+    pending: AtomicUsize,
+    dropped: AtomicUsize,
+}
+
+#[derive(Clone)]
+pub struct WorkerEventSender {
+    events: mpsc::Sender<QueueWorkerEvent>,
+    logs: Arc<LogBacklog>,
+}
+
+pub struct WorkerEventReceiver {
+    events: mpsc::Receiver<QueueWorkerEvent>,
+    logs: Arc<LogBacklog>,
+}
+
+pub fn worker_event_channel() -> (WorkerEventSender, WorkerEventReceiver) {
+    let (sender, receiver) = mpsc::channel();
+    let logs = Arc::new(LogBacklog::default());
+    (
+        WorkerEventSender {
+            events: sender,
+            logs: Arc::clone(&logs),
+        },
+        WorkerEventReceiver {
+            events: receiver,
+            logs,
+        },
+    )
+}
+
+impl WorkerEventSender {
+    pub fn send(&self, event: QueueWorkerEvent) -> Result<(), mpsc::SendError<QueueWorkerEvent>> {
+        let log = matches!(event, QueueWorkerEvent::Log { .. });
+        if log && self.logs.pending.fetch_add(1, Ordering::Relaxed) >= MAX_PENDING_WORKER_LOGS {
+            self.logs.pending.fetch_sub(1, Ordering::Relaxed);
+            self.logs.dropped.fetch_add(1, Ordering::Relaxed);
+            return Ok(());
+        }
+        let result = self.events.send(event);
+        if log && result.is_err() {
+            self.logs.pending.fetch_sub(1, Ordering::Relaxed);
+        }
+        result
+    }
+}
+
+impl WorkerEventReceiver {
+    fn received(&self, event: QueueWorkerEvent) -> QueueWorkerEvent {
+        if matches!(event, QueueWorkerEvent::Log { .. }) {
+            self.logs.pending.fetch_sub(1, Ordering::Relaxed);
+        }
+        event
+    }
+
+    pub fn try_recv(&self) -> Result<QueueWorkerEvent, mpsc::TryRecvError> {
+        self.events.try_recv().map(|event| self.received(event))
+    }
+
+    pub fn recv_timeout(
+        &self,
+        timeout: Duration,
+    ) -> Result<QueueWorkerEvent, mpsc::RecvTimeoutError> {
+        self.events
+            .recv_timeout(timeout)
+            .map(|event| self.received(event))
+    }
+
+    pub(crate) fn take_dropped_logs(&self) -> usize {
+        self.logs.dropped.swap(0, Ordering::Relaxed)
+    }
 }
 
 /// Everything the controller hands to one worker at construction time,
@@ -67,7 +148,7 @@ pub enum QueueWorkerEvent {
 pub struct WorkerContext {
     pub worker_id: usize,
     pub task_queue: Arc<SharedTaskQueue>,
-    pub events: mpsc::Sender<QueueWorkerEvent>,
+    pub events: WorkerEventSender,
     pub flags: RunFlags,
     pub gdl_cmd: String,
     pub config_path: Option<String>,
@@ -214,7 +295,7 @@ pub(crate) mod tests {
 
     #[test]
     fn null_factory_rejects_creation() {
-        let (sender, _receiver) = mpsc::channel();
+        let (sender, _receiver) = worker_event_channel();
         let mut factory = NullWorkerFactory;
         let result = factory.create_worker(WorkerContext {
             worker_id: 0,
@@ -240,8 +321,45 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn log_backpressure_keeps_room_for_terminal_events() {
+        let (sender, receiver) = worker_event_channel();
+        for _ in 0..MAX_PENDING_WORKER_LOGS + 12 {
+            sender
+                .send(QueueWorkerEvent::Log {
+                    worker_id: 0,
+                    text: "log".into(),
+                })
+                .expect("log");
+        }
+        sender
+            .send(QueueWorkerEvent::FinishedAll { worker_id: 0 })
+            .expect("terminal");
+        assert_eq!(receiver.take_dropped_logs(), 12);
+        for _ in 0..MAX_PENDING_WORKER_LOGS {
+            assert!(matches!(
+                receiver.try_recv(),
+                Ok(QueueWorkerEvent::Log { .. })
+            ));
+        }
+        assert_eq!(
+            receiver.try_recv(),
+            Ok(QueueWorkerEvent::FinishedAll { worker_id: 0 })
+        );
+        sender
+            .send(QueueWorkerEvent::Log {
+                worker_id: 0,
+                text: "new".into(),
+            })
+            .expect("new log");
+        assert!(matches!(
+            receiver.try_recv(),
+            Ok(QueueWorkerEvent::Log { .. })
+        ));
+    }
+
+    #[test]
     fn instant_worker_reports_finished_all() {
-        let (sender, receiver) = mpsc::channel();
+        let (sender, receiver) = worker_event_channel();
         let mut worker = InstantWorker::new(
             WorkerContext {
                 worker_id: 3,

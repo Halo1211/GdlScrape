@@ -91,12 +91,17 @@ pub(crate) fn handle_run_action(
 ) -> bool {
     match action {
         "choose-output" => {
+            let original = window.get_output_dir_text().to_string();
             spawn_and_post(
                 window,
                 app_arc,
                 move || rfd::FileDialog::new().pick_folder(),
-                |window, app, picked| {
+                move |window, app, picked| {
                     if let Some(path) = picked {
+                        if window.get_output_dir_text().as_str() != original {
+                            app.controller.append_log("[destination] skipped file selection because the output folder changed.");
+                            return;
+                        }
                         let text = path.display().to_string();
                         app.controller.output_dir = text.clone();
                         window.set_output_dir_text(text.into());
@@ -123,21 +128,24 @@ pub(crate) fn handle_run_action(
                 window,
                 app_arc,
                 move || {
-                    let picked = rfd::FileDialog::new()
+                    let Some(picked) = rfd::FileDialog::new()
                         .add_filter("Gallery-dl databases", &["txt", "csv", "xlsx", "tsv"])
                         .set_directory(&start_dir)
-                        .pick_file()?;
-                    let text = gdl_queue::read_import_as_commands(&picked).ok()?;
+                        .pick_file()
+                    else {
+                        return Ok::<_, String>(None);
+                    };
+                    let text = gdl_queue::read_import_as_commands(&picked)?;
                     let redacted = gdl_core::redact_sensitive_text(&text);
                     let preview: Vec<&str> = redacted.lines().take(20).collect();
-                    Some((
+                    Ok(Some((
                         picked.display().to_string(),
                         preview.join("\n"),
                         redacted.lines().count(),
-                    ))
+                    )))
                 },
-                |window, app, result| {
-                    if let Some((path, preview, count)) = result {
+                |window, app, result| match result {
+                    Ok(Some((path, preview, count))) => {
                         app.controller.append_log(&format!(
                             "[import-preview] {path} ({count} lines, not imported)"
                         ));
@@ -147,6 +155,12 @@ pub(crate) fn handle_run_action(
                         );
                         window.set_show_message(true);
                     }
+                    Ok(None) => {}
+                    Err(error) => show_report_messages(
+                        window,
+                        app,
+                        &[gdl_reports::ReportMessage::error("Import Preview", error)],
+                    ),
                 },
             );
         }
@@ -194,9 +208,8 @@ pub(crate) fn handle_run_action(
         }
         "load-session" | "load-profile" => {
             let is_profile = action == "load-profile";
-            if let Ok(app) = app_arc.lock()
-                && app.controller.active_workers > 0
-            {
+            let Ok(app) = app_arc.lock() else { return true };
+            if app.controller.is_busy() {
                 window.set_message_title(if app.controller.ui_is_indonesian() {
                     "Muat sesi".into()
                 } else {
@@ -210,6 +223,8 @@ pub(crate) fn handle_run_action(
                 window.set_show_message(true);
                 return true;
             }
+            let original = session_state(window, &app);
+            drop(app);
             let start_dir = if is_profile && app_dir.join("profiles").is_dir() {
                 app_dir.join("profiles")
             } else {
@@ -219,26 +234,52 @@ pub(crate) fn handle_run_action(
                 window,
                 app_arc,
                 move || {
-                    let picked = rfd::FileDialog::new()
+                    let Some(picked) = rfd::FileDialog::new()
                         .add_filter("JSON", &["json"])
                         .set_directory(&start_dir)
-                        .pick_file()?;
-                    std::fs::read_to_string(&picked)
-                        .ok()
-                        .map(|text| (picked, text))
-                },
-                |window, app, result| {
-                    let Some((path, text)) = result else {
-                        return;
+                        .pick_file()
+                    else {
+                        return Ok(None);
                     };
-                    if app.controller.active_workers > 0 {
-                        app.controller.append_log("[session] load cancelled because a run started while the dialog was open.");
+                    gdl_core::read_text_safely(&picked).map(|text| Some((picked, text)))
+                },
+                move |window, app, result| {
+                    let (path, text) = match result {
+                        Ok(Some(picked)) => picked,
+                        Ok(None) => return,
+                        Err(error) => {
+                            show_report_messages(
+                                window,
+                                app,
+                                &[gdl_reports::ReportMessage::error("Load session", error)],
+                            );
+                            return;
+                        }
+                    };
+                    if app.controller.is_busy() || session_state(window, app) != original {
+                        show_report_messages(
+                            window,
+                            app,
+                            &[gdl_reports::ReportMessage::info(
+                                "Load session",
+                                "The queue or settings changed while the file was opening. Open the file again to load it.",
+                            )],
+                        );
                         return;
                     }
                     if apply_session_json(window, app, &text) {
                         app.controller
                             .append_log(&format!("[session] loaded: {}", path.display()));
                         app.models_dirty = true;
+                    } else {
+                        show_report_messages(
+                            window,
+                            app,
+                            &[gdl_reports::ReportMessage::error(
+                                "Load session",
+                                "Invalid session file.",
+                            )],
+                        );
                     }
                 },
             );
@@ -287,55 +328,59 @@ pub(crate) fn session_json(
     app_arc: &Arc<Mutex<App>>,
     _is_profile: bool,
 ) -> String {
-    let settings = {
-        let Ok(app) = app_arc.lock() else {
-            return "{}".to_owned();
-        };
-        // During a scheduled run the editor holds the schedule's command;
-        // Python autosaves the restored manual queue instead
-        // (`_scheduled_queue_restore` in system_tools.py).
-        let commands_source = app
-            .controller
-            .scheduled_queue_restore
-            .as_deref()
-            .unwrap_or(&app.controller.editor_text);
-        let (persisted_commands, persisted_gdl_cmd) =
-            persisted_session_secrets(commands_source, &app.controller.gdl_cmd);
-        serde_json::json!({
-            "schema": 4,
-            "commands": persisted_commands,
-            "output_dir": app.controller.output_dir,
-            "gdl_cmd": persisted_gdl_cmd,
-            "config_path": app.controller.config_path.as_deref().unwrap_or_default(),
-            "workers": app.controller.worker_count_setting,
-            "cookies": app.controller.cookies_browser,
-            "retries": app.controller.retries_setting,
-            "delay_minutes": app.controller.delay_minutes,
-            "compress": app.controller.compress_enabled,
-            "archive": app.controller.archive_format,
-            "archive_format": app.controller.archive_format,
-            "convert_webp": app.controller.convert_webp,
-            "audit_mode": app.controller.audit_mode,
-            "help_language": app.controller.help_language,
-            "current_file": app.controller.current_file,
-            "service_policy": app.controller.service_policy,
-            "retry_strategy": app.controller.retry_strategy,
-            "active_account_profile_id": app.active_account_profile_id,
-            "compact_mode": window.get_compact_mode(),
-            "close_to_tray": window.get_manage_close_to_tray(),
-            "clipboard_inbox_enabled": app.clipboard_inbox.enabled,
-            "clipboard_allowed_hosts": app.clipboard_inbox.allowed_hosts,
-            // Python `session_data` writes the theme name ("dark"/"light"),
-            // so autosaves stay interchangeable between the two apps.
-            "theme": if window.global::<crate::app::Theme>().get_dark() {
-                "dark"
-            } else {
-                "light"
-            },
-        })
+    let Ok(app) = app_arc.lock() else {
+        return "{}".to_owned();
     };
-    let _ = window;
+    let mut settings = session_state(window, &app);
+    let (commands, command) = persisted_session_secrets(
+        settings["commands"].as_str().unwrap_or_default(),
+        settings["gdl_cmd"].as_str().unwrap_or_default(),
+    );
+    settings["commands"] = commands.into();
+    settings["gdl_cmd"] = command.into();
     serde_json::to_string_pretty(&settings).unwrap_or_else(|_| "{}".to_owned())
+}
+
+fn session_state(window: &AppWindow, app: &App) -> serde_json::Value {
+    let editor = window.get_commands_text();
+    let commands = app
+        .controller
+        .scheduled_queue_restore
+        .as_deref()
+        .unwrap_or(editor.as_str());
+    let archive = window.get_archive_value();
+    serde_json::json!({
+        "schema": 4,
+        "commands": commands,
+        "output_dir": window.get_output_dir_text().as_str(),
+        "gdl_cmd": window.get_gdl_cmd_text().as_str(),
+        "config_path": window.get_config_path_text().as_str(),
+        "workers": window.get_workers_value(),
+        "cookies": window.get_cookies_value().as_str(),
+        "retries": window.get_retries_value(),
+        "delay_minutes": window.get_delay_value(),
+        "compress": window.get_compress_checked(),
+        "archive": archive.as_str(),
+        "archive_format": archive.as_str(),
+        "convert_webp": window.get_webp_checked(),
+        "audit_mode": app.controller.audit_mode,
+        "help_language": app.controller.help_language,
+        "current_file": app.controller.current_file,
+        "service_policy": app.controller.service_policy,
+        "retry_strategy": app.controller.retry_strategy,
+        "active_account_profile_id": app.active_account_profile_id,
+        "compact_mode": window.get_compact_mode(),
+        "close_to_tray": window.get_manage_close_to_tray(),
+        "clipboard_inbox_enabled": app.clipboard_inbox.enabled,
+        "clipboard_allowed_hosts": app.clipboard_inbox.allowed_hosts,
+        // Python `session_data` writes the theme name ("dark"/"light"),
+        // so autosaves stay interchangeable between the two apps.
+        "theme": if window.global::<crate::app::Theme>().get_dark() {
+            "dark"
+        } else {
+            "light"
+        },
+    })
 }
 
 pub(crate) fn persisted_session_secrets(commands: &str, gdl_cmd: &str) -> (String, String) {
@@ -356,7 +401,11 @@ fn validate_session_value(value: &serde_json::Value) -> Result<(), String> {
     if !value.is_object()
         || ["commands", "gdl_cmd", "config_path", "output_dir"]
             .iter()
-            .any(|key| value.get(*key).is_some_and(|item| !item.is_string()))
+            .any(|key| {
+                value
+                    .get(*key)
+                    .is_some_and(|item| !item.is_null() && !item.is_string())
+            })
     {
         return Err("invalid session field types".to_owned());
     }
@@ -384,12 +433,7 @@ fn session_safe_int(value: &serde_json::Value, default: i64, minimum: i64, maxim
 }
 
 fn valid_saved_executable(command: &str) -> bool {
-    let path = std::path::Path::new(command);
-    if path.components().count() > 1 || command.contains(['/', '\\']) {
-        path.is_file()
-    } else {
-        gdl_core::command_executable_available(Some(command))
-    }
+    gdl_core::command_executable_available(Some(command))
 }
 
 fn accept_saved_executable(command: &str, executable_exists: bool) -> bool {
@@ -401,11 +445,10 @@ fn accept_saved_executable(command: &str, executable_exists: bool) -> bool {
 }
 
 fn archive_format_from_session(value: &serde_json::Value) -> Option<&str> {
-    let format = value
-        .get("archive")
-        .or_else(|| value.get("archive_format"))?
-        .as_str()?;
-    ["zip", "7z", "tar"].contains(&format).then_some(format)
+    ["archive", "archive_format"]
+        .into_iter()
+        .filter_map(|key| value.get(key)?.as_str())
+        .find(|format| ["zip", "7z", "tar"].contains(format))
 }
 
 pub(crate) fn autosave_full_session(window: &AppWindow, app_arc: &Arc<Mutex<App>>) {
@@ -432,6 +475,9 @@ pub(crate) fn autosave_full_session_sync(window: &AppWindow, app_arc: &Arc<Mutex
 }
 
 pub(crate) fn apply_session_json(window: &AppWindow, app: &mut App, text: &str) -> bool {
+    if app.controller.is_busy() {
+        return false;
+    }
     let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
         app.controller.append_log("[session] invalid session file.");
         return false;
@@ -442,7 +488,9 @@ pub(crate) fn apply_session_json(window: &AppWindow, app: &mut App, text: &str) 
     }
     let get_string = |key: &str| value.get(key).and_then(serde_json::Value::as_str);
     if let Some(commands) = get_string("commands") {
-        app.controller.editor_text = commands.to_owned();
+        if !app.controller.replace_editor_text(commands.to_owned()) {
+            return false;
+        }
         window.set_commands_text(commands.into());
     }
     if let Some(output) = get_string("output_dir") {
@@ -456,12 +504,13 @@ pub(crate) fn apply_session_json(window: &AppWindow, app: &mut App, text: &str) 
             window.set_gdl_cmd_text(gdl.into());
         }
     }
-    if let Some(config) = get_string("config_path") {
-        app.controller.config_path = Some(config.to_owned());
-        window.set_config_path_text(config.into());
+    if let Some(config) = value.get("config_path") {
+        let path = config.as_str().filter(|path| !path.is_empty());
+        app.controller.config_path = path.map(str::to_owned);
+        window.set_config_path_text(path.unwrap_or_default().into());
     }
-    if let Some(current_file) = get_string("current_file") {
-        app.controller.current_file = Some(current_file.to_owned());
+    if let Some(current_file) = value.get("current_file") {
+        app.controller.current_file = current_file.as_str().map(str::to_owned);
     }
     if let Some(language) = get_string("help_language") {
         let indonesian = language.eq_ignore_ascii_case("Indonesia");
@@ -572,11 +621,7 @@ pub(crate) fn apply_session_json(window: &AppWindow, app: &mut App, text: &str) 
         }
         app.controller.retry_strategy = normalized;
     }
-    if !app.controller.rebuild_from_text() {
-        app.controller
-            .append_log("[session] queue could not be rebuilt.");
-        return false;
-    }
+    app.controller.refresh_env();
     app.sync_account_context();
     true
 }
@@ -585,8 +630,8 @@ pub(crate) fn apply_session_json(window: &AppWindow, app: &mut App, text: &str) 
 mod tests {
     use super::{
         accept_saved_executable, archive_format_from_session, persisted_session_secrets,
-        session_safe_int, theme_dark_from_session_value, validate_session_commands,
-        validate_session_value,
+        session_safe_int, theme_dark_from_session_value, valid_saved_executable,
+        validate_session_commands, validate_session_value,
     };
     use serde_json::json;
 
@@ -652,6 +697,13 @@ mod tests {
         assert!(validate_session_commands("https://example.com/a").is_ok());
         assert!(validate_session_value(&json!({"commands": 42})).is_err());
         assert!(validate_session_value(&json!({"commands": "https://example.com/a"})).is_ok());
+        let saved = gdl_tools::system_tools::session_data(
+            "https://example.com/a",
+            "gallery-dl",
+            None,
+            "downloads",
+        );
+        assert!(validate_session_value(&saved).is_ok());
     }
 
     #[test]
@@ -663,6 +715,19 @@ mod tests {
             true
         ));
         assert!(accept_saved_executable("gallery-dl", true));
+    }
+
+    #[test]
+    fn saved_executable_accepts_an_absolute_path_with_launcher_arguments() {
+        let exe = std::env::current_exe().expect("test executable");
+        let command = format!(
+            "{} -m gallery_dl",
+            gdl_core::quote_arg_for_preview(&exe.to_string_lossy())
+        );
+        assert!(valid_saved_executable(&command));
+        assert!(!valid_saved_executable(
+            "definitely-missing-test-launcher -m gallery_dl"
+        ));
     }
 
     #[test]
@@ -678,6 +743,10 @@ mod tests {
         assert_eq!(
             archive_format_from_session(&json!({"archive": "rar"})),
             None
+        );
+        assert_eq!(
+            archive_format_from_session(&json!({"archive": null, "archive_format": "7z"})),
+            Some("7z")
         );
     }
 

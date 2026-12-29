@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.0.9 - 2026-12-30
+
+Reliability update for downloads, scheduling, and the desktop interface.
+
+### Fixed
+
+- SQLite startup, run preparation, result writes, and Management Center
+  operations run in the background so database contention can leave the
+  interface responsive. Job status, history, and library results commit together.
+- Workers that exit without reporting completion are detected. The queue
+  preserves results already sent, settles unfinished jobs, and caps pending
+  display logs while keeping completion events.
+- Scheduled runs record the occurrence and advance its next run in one
+  transaction. Crash recovery can find the recorded run, and startup failure
+  before workers take jobs can retry the schedule.
+- Stop during run preparation prevents workers from launching. Closing
+  waits for workers and pending database writes while the interface stays active.
+- ZIP compression and application backups check cancellation while copying
+  large files and before publishing completed archives.
+- Workbook imports report an active chart sheet, the Link Builder validates
+  bracketed hosts, and sessions with an unset config path load correctly.
+- Configuration, account profiles, history, and queue imports handle stale
+  data, missing files, and redacted credentials more consistently.
+
 ## 1.0.8 - 2026-12-23
 
 Bug-fix and gallery-dl compatibility release.

@@ -41,7 +41,21 @@ pub trait RecoveryUi {
     fn information(&mut self, title: &str, text: &str);
     fn warning(&mut self, title: &str, text: &str);
     fn set_queue_text(&mut self, text: &str) -> Result<(), String>;
-    fn start_download(&mut self);
+    /// Returns true once the resumed download has a durable run record.
+    fn start_download(&mut self) -> bool;
+    fn start_recovery(&mut self, _run_ids: &[i64]) -> RecoveryStart {
+        if self.start_download() {
+            RecoveryStart::Started
+        } else {
+            RecoveryStart::Failed
+        }
+    }
+}
+
+pub enum RecoveryStart {
+    Started,
+    Pending,
+    Failed,
 }
 
 fn resolve_runs(
@@ -182,20 +196,26 @@ pub fn offer_crash_recovery(
     )?;
     if answer {
         ui.set_queue_text(&commands.join("\n"))?;
-        // Resolve only after the recovery queue is safely visible. If the
-        // dialog or widget update fails (or the process dies while the prompt
-        // is open), the prior run remains recoverable next launch.
-        if !resolve_runs(store, &run_ids, ui) {
-            return Ok(());
-        }
         if commands.iter().any(|command| command.contains(REDACTED)) {
             ui.information(
                 RECOVERY_TITLE,
                 "Inline credentials were removed from the recovery record. \
-                 Review the loaded commands and re-enter authentication before starting.",
+                 Review the loaded commands and re-enter authentication before starting. \
+                 The interrupted run remains available for recovery.",
             );
         } else {
-            ui.start_download();
+            let ids: Vec<_> = run_ids.iter().copied().collect();
+            match ui.start_recovery(&ids) {
+                RecoveryStart::Started => {
+                    resolve_runs(store, &run_ids, ui);
+                }
+                RecoveryStart::Pending => {}
+                RecoveryStart::Failed => ui.information(
+                    RECOVERY_TITLE,
+                    "The download could not resume automatically. The commands are loaded \
+                     and the interrupted run remains available for recovery.",
+                ),
+            }
         }
     } else {
         resolve_runs(store, &run_ids, ui);
@@ -236,6 +256,7 @@ mod tests {
         information: Vec<(String, String)>,
         queue: Vec<String>,
         started: usize,
+        reject_start: bool,
     }
 
     impl RecoveryUi for FakeUi {
@@ -253,8 +274,9 @@ mod tests {
             self.queue.push(text.to_owned());
             Ok(())
         }
-        fn start_download(&mut self) {
+        fn start_download(&mut self) -> bool {
             self.started += 1;
+            !self.reject_start
         }
     }
 
@@ -342,12 +364,30 @@ mod tests {
         };
         assert_eq!(offer_crash_recovery(&store, &mut ui, 0, false), Ok(()));
         assert_eq!(ui.started, 0);
+        assert!(store.resolved.borrow().is_empty());
         assert_eq!(ui.information.len(), 1);
         assert!(
             ui.information[0]
                 .1
                 .contains("Inline credentials were removed")
         );
+    }
+
+    #[test]
+    fn failed_restart_keeps_interrupted_run_available() {
+        let store = FakeStore {
+            rows: vec![recovery_row(7, "https://example.com/a")],
+            ..FakeStore::default()
+        };
+        let mut ui = FakeUi {
+            question: Some(Ok(true)),
+            reject_start: true,
+            ..FakeUi::default()
+        };
+        assert_eq!(offer_crash_recovery(&store, &mut ui, 0, false), Ok(()));
+        assert_eq!(ui.started, 1);
+        assert_eq!(ui.queue, ["https://example.com/a"]);
+        assert!(store.resolved.borrow().is_empty());
     }
 
     #[test]

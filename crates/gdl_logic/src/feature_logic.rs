@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::{DateTime, Datelike, Local, TimeDelta, TimeZone};
+use chrono::{DateTime, Datelike, Days, Local, NaiveDateTime, TimeDelta, TimeZone};
 use serde_json::{Number, Value};
 
 /// Fallback catalog used when gallery-dl help output cannot be parsed.
@@ -1712,14 +1712,18 @@ fn schedule_interval_minutes(schedule: &Value) -> i64 {
 
 fn schedule_weekdays(schedule: &Value) -> BTreeSet<i64> {
     let text = schedule_str(schedule, "weekdays", "0");
-    let parsed: Option<Vec<i64>> = text
+    let mut weekdays: BTreeSet<i64> = text
         .split(',')
-        .filter(|part| !part.trim().is_empty())
-        .map(|part| parse_python_int_str(part.trim()))
-        .collect();
-    let mut weekdays: BTreeSet<i64> = parsed
-        .unwrap_or_else(|| vec![0])
-        .into_iter()
+        .filter_map(|part| match part.trim().to_ascii_lowercase().as_str() {
+            "mon" | "monday" => Some(0),
+            "tue" | "tuesday" => Some(1),
+            "wed" | "wednesday" => Some(2),
+            "thu" | "thursday" => Some(3),
+            "fri" | "friday" => Some(4),
+            "sat" | "saturday" => Some(5),
+            "sun" | "sunday" => Some(6),
+            number => parse_python_int_str(number),
+        })
         .filter(|day| (0..=6).contains(day))
         .collect();
     if weekdays.is_empty() {
@@ -1745,7 +1749,7 @@ fn local_from_timestamp(timestamp: f64) -> DateTime<Local> {
         .unwrap_or_else(Local::now)
 }
 
-fn timestamp_to_f64(moment: &DateTime<Local>) -> f64 {
+fn timestamp_to_f64(moment: &DateTime<impl TimeZone>) -> f64 {
     moment.timestamp() as f64 + f64::from(moment.timestamp_subsec_nanos()) / 1_000_000_000.0
 }
 
@@ -1759,43 +1763,49 @@ pub fn next_schedule_time(schedule: &Value, now: Option<f64>) -> f64 {
         Some(timestamp) => local_from_timestamp(timestamp),
         None => Local::now(),
     };
+    next_schedule_time_with(schedule, moment, |date| {
+        Local.from_local_datetime(&date).earliest()
+    })
+}
+
+fn next_schedule_time_with<Tz: TimeZone>(
+    schedule: &Value,
+    moment: DateTime<Tz>,
+    resolve: impl Fn(NaiveDateTime) -> Option<DateTime<Tz>>,
+) -> f64 {
     let frequency = schedule_str(schedule, "frequency", "daily").to_lowercase();
     if frequency == "interval" {
         let minutes = schedule_interval_minutes(schedule);
+        let fallback = timestamp_to_f64(&moment) + (minutes as f64) * 60.0;
         return match moment.checked_add_signed(TimeDelta::minutes(minutes)) {
             Some(candidate) => timestamp_to_f64(&candidate),
-            None => timestamp_to_f64(&moment) + (minutes as f64) * 60.0,
+            None => fallback,
         };
     }
 
     let time_text = schedule_str(schedule, "time_of_day", "02:00");
     let (hour, minute) = parse_time_of_day(&time_text);
-    let Some(naive_candidate) = moment.date_naive().and_hms_opt(hour, minute, 0) else {
-        return timestamp_to_f64(&moment) + 86_400.0;
-    };
-    let mut candidate = match Local.from_local_datetime(&naive_candidate).earliest() {
-        Some(candidate) => candidate,
-        None => moment,
-    };
-    if candidate <= moment
-        && let Some(next_day) = candidate.checked_add_signed(TimeDelta::days(1))
-    {
-        candidate = next_day;
-    }
-    if frequency == "weekly" {
-        let weekdays = schedule_weekdays(schedule);
-        for _ in 0..7 {
-            let weekday = i64::from(candidate.weekday().number_from_monday()) - 1;
-            if weekdays.contains(&weekday) {
-                break;
-            }
-            match candidate.checked_add_signed(TimeDelta::days(1)) {
-                Some(next_day) => candidate = next_day,
-                None => break,
-            }
+    let weekdays = (frequency == "weekly").then(|| schedule_weekdays(schedule));
+    // Work in calendar dates so a daylight-saving change cannot move the
+    // scheduled wall time. Allow a second week if the first slot does not exist.
+    for offset in 0..=14 {
+        let Some(date) = moment.date_naive().checked_add_days(Days::new(offset)) else {
+            break;
+        };
+        let weekday = i64::from(date.weekday().num_days_from_monday());
+        if weekdays
+            .as_ref()
+            .is_some_and(|days| !days.contains(&weekday))
+        {
+            continue;
+        }
+        if let Some(candidate) = date.and_hms_opt(hour, minute, 0).and_then(&resolve)
+            && candidate > moment
+        {
+            return timestamp_to_f64(&candidate);
         }
     }
-    timestamp_to_f64(&candidate)
+    timestamp_to_f64(&moment) + 86_400.0
 }
 
 fn parse_time_of_day(time_text: &str) -> (u32, u32) {
@@ -2065,7 +2075,47 @@ mod tests {
             Some(now),
         );
         assert!(result > now);
-        assert!(result - now <= 24.0 * 60.0 * 60.0);
+        assert!(result - now <= 49.0 * 60.0 * 60.0);
+    }
+
+    #[test]
+    fn wall_clock_schedule_keeps_its_hour_across_a_dst_gap() {
+        let before = chrono::FixedOffset::west_opt(5 * 3600).expect("UTC-5");
+        let after = chrono::FixedOffset::west_opt(4 * 3600).expect("UTC-4");
+        let now = before
+            .with_ymd_and_hms(2026, 3, 7, 18, 0, 0)
+            .single()
+            .expect("now");
+        let transition = chrono::NaiveDate::from_ymd_opt(2026, 3, 8).expect("transition");
+        let resolve = |time: NaiveDateTime| {
+            if time.date() == transition && time.hour() == 2 {
+                return None;
+            }
+            let offset = if time.date() < transition {
+                before
+            } else {
+                after
+            };
+            offset.from_local_datetime(&time).single()
+        };
+        let daily = next_schedule_time_with(
+            &json!({"frequency": "daily", "time_of_day": "02:30"}),
+            now,
+            resolve,
+        );
+        let weekly = next_schedule_time_with(
+            &json!({"frequency": "weekly", "time_of_day": "02:30", "weekdays": "6"}),
+            now,
+            resolve,
+        );
+        let expected = |day| {
+            after
+                .with_ymd_and_hms(2026, 3, day, 2, 30, 0)
+                .single()
+                .expect("target")
+        };
+        assert_eq!(daily, timestamp_to_f64(&expected(9)));
+        assert_eq!(weekly, timestamp_to_f64(&expected(15)));
     }
 
     #[test]
@@ -2084,6 +2134,14 @@ mod tests {
             .expect("valid result");
         assert_eq!(result_local.weekday().number_from_monday() - 1, 1);
         assert_eq!(result_local.hour(), 2);
+    }
+
+    #[test]
+    fn weekly_schedule_accepts_day_names_and_keeps_valid_days() {
+        assert_eq!(
+            schedule_weekdays(&json!({"weekdays": "4,Monday,thursday,unknown,6,"})),
+            BTreeSet::from([0, 3, 4, 6])
+        );
     }
 
     #[test]

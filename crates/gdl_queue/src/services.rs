@@ -23,8 +23,19 @@
 
 use std::any::Any;
 use std::path::Path;
+use std::sync::mpsc;
 
 use gdl_core::{DownloadJob, JobResult};
+
+pub struct PreparedRun {
+    pub id: i64,
+    pub account_config: Option<String>,
+}
+
+pub enum RunPreparation {
+    Ready(Result<PreparedRun, String>),
+    Pending(mpsc::Receiver<Result<PreparedRun, String>>),
+}
 
 /// Persistence, dialog and account-config hooks used by the controller.
 pub trait QueueServices: Send + Any {
@@ -48,6 +59,22 @@ pub trait QueueServices: Send + Any {
         Ok(0)
     }
 
+    fn prepare_run(
+        &mut self,
+        jobs: &[DownloadJob],
+        indices: &[usize],
+        source: &str,
+        account_profile_id: Option<i64>,
+        use_active_default: bool,
+    ) -> RunPreparation {
+        RunPreparation::Ready((|| {
+            let account_config =
+                self.prepare_active_account_config(account_profile_id, use_active_default)?;
+            let id = self.begin_run(jobs, indices, source)?;
+            Ok(PreparedRun { id, account_config })
+        })())
+    }
+
     /// `feature_store.mark_run_item(run_id, idx, status, downloaded=..,
     /// skipped=.., return_code=.., message=..)`.
     #[allow(clippy::too_many_arguments)]
@@ -69,6 +96,10 @@ pub trait QueueServices: Send + Any {
         Ok(())
     }
 
+    fn fail_run_start(&mut self, run_id: Option<i64>) -> Result<(), String> {
+        self.finish_run(run_id, "start_failed")
+    }
+
     /// `feature_store.update_library_result(url, status, downloaded)`.
     fn update_library_result(
         &mut self,
@@ -82,8 +113,35 @@ pub trait QueueServices: Send + Any {
     /// `write_history(idx, result)` from advanced_tools. The controller
     /// guards the index range and reports failures as `"writing history"`,
     /// exactly like the Python helper.
-    fn write_history(&mut self, _index: usize, _result: &JobResult) -> Result<(), String> {
+    fn write_history(&mut self, _job: &DownloadJob, _result: &JobResult) -> Result<(), String> {
         Ok(())
+    }
+
+    fn write_job_outcome(
+        &mut self,
+        run_id: Option<i64>,
+        job: Option<&DownloadJob>,
+        result: &JobResult,
+        record_history: bool,
+    ) -> Result<(), String> {
+        let history = if let Some(job) = job.filter(|_| record_history) {
+            self.write_history(job, result)
+        } else {
+            Ok(())
+        };
+        self.mark_run_item(
+            run_id,
+            result.idx,
+            &result.status,
+            result.downloaded,
+            result.skipped,
+            result.rc,
+            &result.message,
+        )?;
+        if let Some(job) = job {
+            self.update_library_result(&job.url, &result.status, result.downloaded)?;
+        }
+        history
     }
 
     /// `prepare_active_account_config(account_profile_id,

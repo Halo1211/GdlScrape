@@ -16,11 +16,11 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs::File;
 use std::path::Path;
 
-use calamine::{Data, ExcelDateTime, Reader, Xlsx, open_workbook};
+use calamine::{Data, DataRef, ExcelDateTime, Range, Reader, Xlsx, XlsxError, open_workbook};
 use gdl_core::{
-    CsvDialect, MAX_COMMAND_LINE_CHARS, MAX_IMPORT_BYTES, MAX_QUEUE_SOURCE_ROWS,
-    build_raw_command_from_columns, csv_rows_first_column_fallback, looks_like_database_entry,
-    parse_text_database, read_text_safely, row_value,
+    CsvDialect, ImportColumns, MAX_COMMAND_LINE_CHARS, MAX_IMPORT_BYTES, MAX_QUEUE_SOURCE_ROWS,
+    csv_rows_first_column_fallback, looks_like_database_entry, parse_text_database,
+    read_text_safely,
 };
 
 /// Maximum total uncompressed size of an XLSX archive.
@@ -516,7 +516,11 @@ enum ColumnType {
 /// `except csv.Error: has_header = True` fallback.
 pub fn csv_has_header(sample: &str) -> Result<bool, String> {
     let sniffed = sniff_dialect(sample, None)?;
-    let mut reader = csv_reader(sample, sniffed.dialect);
+    delimited_has_header(sample, sniffed.dialect)
+}
+
+fn delimited_has_header(sample: &str, dialect: CsvDialect) -> Result<bool, String> {
+    let mut reader = csv_reader(sample, dialect);
     let mut records = reader.records();
     let Some(header_record) = records.next() else {
         return Ok(false);
@@ -587,12 +591,21 @@ pub fn csv_has_header(sample: &str) -> Result<bool, String> {
 
 /// `QueueControllerMixin.read_csv_as_commands` for file contents.
 pub fn read_csv_as_commands_from_text(text: &str) -> Result<String, String> {
+    read_delimited_as_commands(text, None)
+}
+
+fn read_delimited_as_commands(text: &str, dialect: Option<CsvDialect>) -> Result<String, String> {
     if text.trim().is_empty() {
         return Ok(String::new());
     }
     let sample: String = text.chars().take(4096).collect();
-    let dialect = sniff_csv_dialect(&sample).unwrap_or(EXCEL_DIALECT).dialect;
-    let mut has_header = csv_has_header(&sample).unwrap_or(true);
+    let (dialect, has_header) = match dialect {
+        Some(dialect) => (dialect, delimited_has_header(&sample, dialect)),
+        None => (
+            sniff_csv_dialect(&sample).unwrap_or(EXCEL_DIALECT).dialect,
+            csv_has_header(&sample),
+        ),
+    };
     // csv.reader first row + explicit known-header override.
     let first_row: Vec<String> = {
         let mut reader = csv_reader(text, dialect);
@@ -605,12 +618,12 @@ pub fn read_csv_as_commands_from_text(text: &str) -> Result<String, String> {
         .iter()
         .map(|value| value.trim().to_lowercase())
         .collect();
-    has_header = has_header
+    let has_header = has_header.unwrap_or(true)
         || explicit_header
             .iter()
             .any(|name| KNOWN_IMPORT_HEADERS.contains(&name.as_str()));
 
-    let mut output: Vec<String> = Vec::new();
+    let mut output = String::new();
     let mut recognized_schema = false;
     if has_header {
         let mut reader = csv_reader(text, dialect);
@@ -624,6 +637,7 @@ pub fn read_csv_as_commands_from_text(text: &str) -> Result<String, String> {
             .iter()
             .map(|header| header.trim().to_lowercase())
             .collect();
+        validate_import_record(1, &fieldnames_raw)?;
         if fieldnames
             .iter()
             .any(|name| KNOWN_IMPORT_HEADERS.contains(&name.as_str()))
@@ -643,29 +657,17 @@ pub fn read_csv_as_commands_from_text(text: &str) -> Result<String, String> {
                     normalized_row
                         .insert(header.clone(), record.get(index).unwrap_or("").to_owned());
                 }
-                if let Some(command) = build_raw_command_from_columns(&normalized_row) {
-                    let tag = row_value(&normalized_row, &["tag", "group", "label"]);
-                    let notes =
-                        row_value(&normalized_row, &["notes", "note", "comment", "comments"]);
-                    if tag != current_tag {
-                        output.push(if tag.is_empty() {
-                            "#".to_owned()
-                        } else {
-                            format!("# {tag}")
-                        });
-                        current_tag = tag;
-                    }
-                    if !notes.is_empty() {
-                        output.push(format!("#@notes {notes}"));
-                    }
-                    output.push(command);
-                }
+                append_import_columns(
+                    ImportColumns::from_csv(&normalized_row),
+                    &mut current_tag,
+                    &mut output,
+                )?;
             }
         } else {
-            output = csv_rows_first_column_fallback(text, dialect, true)?;
+            output = csv_rows_first_column_fallback(text, dialect, true)?.join("\n");
         }
     } else {
-        output = csv_rows_first_column_fallback(text, dialect, false)?;
+        output = csv_rows_first_column_fallback(text, dialect, false)?.join("\n");
     }
 
     if output.is_empty() && !recognized_schema {
@@ -680,13 +682,56 @@ pub fn read_csv_as_commands_from_text(text: &str) -> Result<String, String> {
         }
         return Ok(fallback.join("\n"));
     }
-    Ok(output.join("\n"))
+    Ok(output)
 }
 
 /// `QueueControllerMixin.read_csv_as_commands(path)`.
 pub fn read_csv_as_commands(path: &Path) -> Result<String, String> {
     let text = read_text_safely(path)?;
     read_csv_as_commands_from_text(&text)
+}
+
+fn append_import_columns(
+    columns: ImportColumns,
+    current_tag: &mut String,
+    output: &mut String,
+) -> Result<(), String> {
+    let Some(command) = columns.command() else {
+        return Ok(());
+    };
+    let tag = columns.value(&["tag", "group", "label"]);
+    if tag != current_tag.as_str() {
+        if tag.is_empty() {
+            push_import_line(output, "#", MAX_IMPORT_BYTES as usize)?;
+        } else {
+            push_import_line(output, &format!("# {tag}"), MAX_IMPORT_BYTES as usize)?;
+        }
+        tag.clone_into(current_tag);
+    }
+    let notes = columns.value(&["notes", "note", "comment", "comments"]);
+    if !notes.is_empty() {
+        push_import_line(
+            output,
+            &format!("#@notes {notes}"),
+            MAX_IMPORT_BYTES as usize,
+        )?;
+    }
+    push_import_line(output, &command, MAX_IMPORT_BYTES as usize)
+}
+
+fn push_import_line(output: &mut String, line: &str, max_bytes: usize) -> Result<(), String> {
+    let separator = usize::from(!output.is_empty());
+    if line.len().saturating_add(separator) > max_bytes.saturating_sub(output.len()) {
+        return Err(
+            "The converted spreadsheet exceeds the queue size limit. Split it into smaller files."
+                .to_owned(),
+        );
+    }
+    if separator != 0 {
+        output.push('\n');
+    }
+    output.push_str(line);
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -779,7 +824,9 @@ fn row_first_command(values: &[Data]) -> String {
         return String::new();
     };
     let row = BTreeMap::from([("command".to_owned(), python_str_value(first))]);
-    row_value(&row, &["command"])
+    ImportColumns::from_literal(&row)
+        .value(&["command"])
+        .to_owned()
 }
 
 /// `QueueControllerMixin.read_xlsx_as_commands(path)` with calamine in
@@ -807,45 +854,57 @@ pub fn read_xlsx_as_commands(path: &Path) -> Result<String, String> {
     else {
         return Err("XLSX workbook has no active worksheet".to_owned());
     };
-    let range = workbook
-        .worksheet_range(sheet_name)
-        .map_err(|error| error.to_string())?;
-    if range.is_empty() {
-        return Ok(String::new());
-    }
-    let Some((_, _)) = range.start() else {
-        return Ok(String::new());
-    };
-    let Some((last_row, last_column)) = range.end() else {
-        return Ok(String::new());
-    };
-    let declared_rows = (u64::from(last_row) + 1) as usize;
-    let declared_columns = (u64::from(last_column) + 1) as usize;
-    if declared_rows > MAX_QUEUE_SOURCE_ROWS {
-        return Err(format!(
-            "Import exceeds the {} source-row safety limit. Split it into smaller files.",
-            group_thousands(MAX_QUEUE_SOURCE_ROWS as u128)
-        ));
-    }
-    if declared_columns > MAX_XLSX_COLUMNS
-        || declared_rows.saturating_mul(declared_columns) > MAX_XLSX_CELLS
-    {
-        return Err(format!(
-            "XLSX worksheet dimensions exceed the safety limit ({} rows x {} columns).",
-            group_thousands(declared_rows as u128),
-            group_thousands(declared_columns as u128)
-        ));
-    }
-    // Rebuild the A1-anchored grid openpyxl would iterate.
-    let mut grid: Vec<Vec<Data>> = Vec::with_capacity(declared_rows);
-    for row in 0..=last_row {
-        let mut values = Vec::with_capacity(declared_columns);
-        for column in 0..=last_column {
-            values.push(range.get_value((row, column)).cloned().unwrap_or_default());
+    let mut reader = match workbook.worksheet_cells_reader(sheet_name) {
+        Ok(reader) => reader,
+        Err(XlsxError::NotAWorksheet(_)) => {
+            return Err("The active XLSX sheet does not contain worksheet cells. Select a data sheet and save the workbook before importing.".to_owned());
         }
-        grid.push(values);
+        Err(error) => return Err(error.to_string()),
+    };
+    let mut cells = Vec::new();
+    let (mut row_count, mut column_count) = (0, 0);
+    while let Some(cell) = reader.next_cell().map_err(|error| error.to_string())? {
+        if matches!(cell.get_value(), DataRef::Empty) {
+            continue;
+        }
+        let (row, column) = cell.get_position();
+        row_count = row_count.max(u64::from(row) + 1);
+        column_count = column_count.max(u64::from(column) + 1);
+        if row_count > MAX_QUEUE_SOURCE_ROWS as u64 {
+            return Err(format!(
+                "Import exceeds the {} source-row safety limit. Split it into smaller files.",
+                group_thousands(MAX_QUEUE_SOURCE_ROWS as u128)
+            ));
+        }
+        if column_count > MAX_XLSX_COLUMNS as u64
+            || row_count * column_count > MAX_XLSX_CELLS as u64
+            || cells.len() >= MAX_XLSX_CELLS
+        {
+            return Err(format!(
+                "XLSX worksheet dimensions exceed the safety limit ({} rows x {} columns).",
+                group_thousands(row_count as u128),
+                group_thousands(column_count as u128)
+            ));
+        }
+        cells.push(cell);
     }
-    let mut rows = grid.iter();
+    if cells.is_empty() {
+        return Ok(String::new());
+    }
+    // Validate coordinates before constructing a dense range. Convert string
+    // references to owned values for only the row being processed.
+    let range = Range::from_sparse(cells).map_err(|error| error.to_string())?;
+    let mut rows = (0..row_count as u32).map(|row| {
+        (0..column_count as u32)
+            .map(|column| {
+                range
+                    .get_value((row, column))
+                    .cloned()
+                    .map(Data::from)
+                    .unwrap_or_default()
+            })
+            .collect::<Vec<_>>()
+    });
     let Some(header_values) = rows.next() else {
         return Ok(String::new());
     };
@@ -853,8 +912,9 @@ pub fn read_xlsx_as_commands(path: &Path) -> Result<String, String> {
         .iter()
         .map(|cell| python_or_empty_str(cell).trim().to_owned())
         .collect();
+    validate_import_record(1, &headers)?;
     let header_set: HashSet<String> = headers.iter().map(|header| header.to_lowercase()).collect();
-    let mut output: Vec<String> = Vec::new();
+    let mut output = String::new();
     if header_set
         .iter()
         .any(|name| KNOWN_IMPORT_HEADERS.contains(&name.as_str()))
@@ -877,47 +937,33 @@ pub fn read_xlsx_as_commands(path: &Path) -> Result<String, String> {
                     python_str_value(&values[index]).trim().to_owned(),
                 );
             }
-            if let Some(command) = build_raw_command_from_columns(&row) {
-                let tag = row_value(&row, &["tag", "group", "label"]);
-                let notes = row_value(&row, &["notes", "note", "comment", "comments"]);
-                if tag != current_tag {
-                    output.push(if tag.is_empty() {
-                        "#".to_owned()
-                    } else {
-                        format!("# {tag}")
-                    });
-                    current_tag = tag;
-                }
-                if !notes.is_empty() {
-                    output.push(format!("#@notes {notes}"));
-                }
-                output.push(command);
-            }
+            append_import_columns(
+                ImportColumns::from_literal(&row),
+                &mut current_tag,
+                &mut output,
+            )?;
         }
     } else {
-        let first_header = row_first_command(header_values);
+        let first_header = row_first_command(&header_values);
         if looks_like_database_entry(&first_header) || first_header.starts_with('#') {
-            output.push(first_header);
+            push_import_line(&mut output, &first_header, MAX_IMPORT_BYTES as usize)?;
         }
         for (offset, values) in rows.enumerate() {
             let row_number = offset + 2;
             let validation: Vec<String> = values.iter().map(python_or_empty_str).collect();
             validate_import_record(row_number, &validation)?;
             if !values.is_empty() {
-                let first = row_first_command(values);
+                let first = row_first_command(&values);
                 if !first.is_empty() {
-                    output.push(first);
+                    push_import_line(&mut output, &first, MAX_IMPORT_BYTES as usize)?;
                 }
             }
         }
     }
-    Ok(output.join("\n"))
+    Ok(output)
 }
 
-/// The suffix dispatch from `import_file`: `.xlsx` and `.csv` get their
-/// dedicated readers, everything else is read as safely-decoded text
-/// (a `.tsv` file therefore arrives as text, exactly like Python; TSV
-/// *content* inside a `.csv` file is sniffed by the CSV reader).
+/// Dispatch structured spreadsheet formats before falling back to plain text.
 pub fn read_import_as_commands(path: &Path) -> Result<String, String> {
     let suffix = path
         .extension()
@@ -926,6 +972,9 @@ pub fn read_import_as_commands(path: &Path) -> Result<String, String> {
     match suffix.as_deref() {
         Some("xlsx") => read_xlsx_as_commands(path),
         Some("csv") => read_csv_as_commands(path),
+        Some("tsv") => {
+            read_delimited_as_commands(&read_text_safely(path)?, Some(CsvDialect::tsv()))
+        }
         _ => read_text_safely(path),
     }
 }
@@ -1277,6 +1326,48 @@ mod tests {
     }
 
     #[test]
+    fn csv_and_xlsx_preserve_literal_apostrophes_in_tags_and_notes() {
+        let dir = temp_dir("literal-formula-prefix");
+        let path = dir.join("literal.xlsx");
+        let rows = vec![
+            vec!["URL".into(), "Tag".into(), "Notes".into()],
+            vec![
+                "https://example.com/a".into(),
+                "'=tag".into(),
+                "''-notes".into(),
+            ],
+        ];
+        write_xlsx(&path, &rows);
+        let csv = rows
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .map(|cell| gdl_core::sanitize_spreadsheet_cell(cell))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let xlsx_queue = read_xlsx_as_commands(&path).expect("literal XLSX");
+        let csv_queue = read_csv_as_commands_from_text(&csv).expect("escaped CSV");
+        assert_eq!(xlsx_queue, csv_queue);
+        let jobs = parse_text_database(&xlsx_queue).expect("generated queue");
+        assert_eq!(jobs[0].tag, "'=tag");
+        assert_eq!(jobs[0].notes, "''-notes");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn converted_spreadsheet_budget_includes_separators_and_multibyte_text() {
+        let mut output = String::new();
+        push_import_line(&mut output, "abc", 6).expect("first row");
+        push_import_line(&mut output, "é", 6).expect("fits exactly");
+        assert_eq!(output, "abc\né");
+        assert!(push_import_line(&mut output, "z", 6).is_err());
+        assert_eq!(output, "abc\né");
+    }
+
+    #[test]
     fn xlsx_known_schema_and_headerless_rows() {
         let dir = temp_dir("xlsx");
         // Known schema (tests/test_spreadsheet_exports.py shape).
@@ -1360,6 +1451,29 @@ mod tests {
         let jobs = jobs_of(&read_xlsx_as_commands(&path).expect("read active sheet"));
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].url, "https://example.com/active");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn xlsx_rejects_an_active_chart_sheet() {
+        use rust_xlsxwriter::{Chart, ChartType, Workbook};
+
+        let dir = temp_dir("xlsx-chart");
+        let path = dir.join("chart.xlsx");
+        let mut workbook = Workbook::new();
+        workbook
+            .add_worksheet()
+            .write_number(0, 0, 10)
+            .expect("chart source");
+        let mut chart = Chart::new(ChartType::Column);
+        chart.add_series().set_values("Sheet1!$A$1");
+        let sheet = workbook.add_chartsheet();
+        sheet.set_active(true);
+        sheet.insert_chart(0, 0, &chart).expect("insert chart");
+        workbook.save(&path).expect("save");
+
+        let error = read_xlsx_as_commands(&path).expect_err("active chart sheet");
+        assert!(error.contains("active XLSX sheet"), "{error}");
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1520,6 +1634,26 @@ mod tests {
     }
 
     #[test]
+    fn xlsx_rejects_sparse_sheet_that_exceeds_the_dense_cell_limit() {
+        let dir = temp_dir("xlsx-sparse");
+        let path = dir.join("sparse.xlsx");
+        let mut workbook = rust_xlsxwriter::Workbook::new();
+        let sheet = workbook.add_worksheet();
+        sheet.write_string(0, 0, "URL").expect("header");
+        sheet
+            .write_string(
+                (MAX_XLSX_CELLS / MAX_XLSX_COLUMNS) as u32,
+                (MAX_XLSX_COLUMNS - 1) as u16,
+                "https://example.com/a",
+            )
+            .expect("far cell");
+        workbook.save(&path).expect("save workbook");
+        let error = read_xlsx_as_commands(&path).expect_err("dense cell limit");
+        assert!(error.contains("dimensions exceed"), "{error}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn import_dispatch_by_suffix() {
         let dir = temp_dir("dispatch");
         let txt = dir.join("links.txt");
@@ -1536,12 +1670,14 @@ mod tests {
                 .contains("https://example.com/a")
         );
         let tsv_named = dir.join("links.tsv");
-        std::fs::write(&tsv_named, "https://example.com/a\tyes\n").expect("write tsv");
-        // Like Python, the .tsv suffix takes the plain-text branch.
-        assert!(
-            read_import_as_commands(&tsv_named)
-                .expect("tsv as text")
-                .contains("https://example.com/a\tyes")
+        std::fs::write(
+            &tsv_named,
+            "url\tenabled\ttag\tnotes\nhttps://example.com/a\tyes\tart\tA, B\nhttps://example.com/b\tno\tart\t",
+        )
+        .expect("write tsv");
+        assert_eq!(
+            read_import_as_commands(&tsv_named).expect("TSV as commands"),
+            "# art\n#@notes A, B\ngallery-dl https://example.com/a"
         );
         assert!(validate_import_text("https://example.com/a").is_ok());
         let _ = std::fs::remove_dir_all(dir);

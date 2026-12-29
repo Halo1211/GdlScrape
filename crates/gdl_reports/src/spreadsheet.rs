@@ -108,6 +108,7 @@ pub fn sample_txt_database() -> String {
 pub fn csv_template_text(rows: &[Vec<String>]) -> String {
     let mut writer = csv::WriterBuilder::new()
         .terminator(csv::Terminator::CRLF)
+        .flexible(true)
         .from_writer(Vec::new());
     for row in rows {
         let sanitized: Vec<String> = row
@@ -733,6 +734,16 @@ mod tests {
                 .iter()
                 .any(|job| job.raw.contains("'--no-check-certificate"))
         );
+    }
+
+    #[test]
+    fn csv_export_preserves_rows_with_different_column_counts() {
+        let rows = [
+            vec!["URL".to_owned(), "Notes".to_owned()],
+            vec!["https://example.com/a".to_owned()],
+        ];
+        let output = csv_template_text(&rows);
+        assert_eq!(output, "URL,Notes\r\nhttps://example.com/a\r\n");
     }
 
     #[test]

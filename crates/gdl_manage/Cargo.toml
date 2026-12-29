@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+gdl_config = { path = "../gdl_config" }
 gdl_core = { path = "../gdl_core" }
 gdl_store = { path = "../gdl_store" }
 gdl_logic = { path = "../gdl_logic" }

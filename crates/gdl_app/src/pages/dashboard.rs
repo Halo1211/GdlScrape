@@ -95,7 +95,7 @@ pub(crate) fn handle_dashboard_action(
 ) -> bool {
     match action {
         "import" => {
-            let weak_app_dir = app_dir.clone();
+            let original = window.get_commands_text().to_string();
             spawn_and_post(
                 window,
                 app_arc,
@@ -105,32 +105,31 @@ pub(crate) fn handle_dashboard_action(
                             "Gallery-dl databases",
                             &["txt", "csv", "xlsx", "tsv", "conf", "json"],
                         )
-                        .set_directory(&weak_app_dir)
+                        .set_directory(&app_dir)
                         .pick_file();
-                    match picked {
-                        Some(path) => match gdl_queue::read_import_as_commands(&path) {
-                            Ok(text) => Some((path, text)),
-                            Err(error) => Some((path, format!("__import_error__{error}"))),
-                        },
-                        None => None,
-                    }
+                    picked
+                        .map(|path| {
+                            gdl_queue::read_import_as_commands(&path).map(|text| (path, text))
+                        })
+                        .transpose()
                 },
-                |window, app, result| {
-                    let Some((path, text)) = result else {
-                        return;
+                move |window, app, result| {
+                    let (path, text) = match result {
+                        Ok(Some(imported)) => imported,
+                        Ok(None) => return,
+                        Err(error) => {
+                            show_report_messages(
+                                window,
+                                app,
+                                &[gdl_reports::ReportMessage::error("Import failed", error)],
+                            );
+                            return;
+                        }
                     };
-                    if let Some(error) = text.strip_prefix("__import_error__") {
-                        app.controller
-                            .append_log(&format!("[import] failed: {error}"));
-                        window.set_message_title("Import failed".into());
-                        window.set_message_text(error.to_owned().into());
-                        window.set_show_message(true);
-                        return;
-                    }
                     // The Import button is disabled while running, but the
                     // Ctrl+O shortcut is not: refuse like Python instead of
                     // overwriting the editor under a live run.
-                    if app.controller.active_workers > 0 {
+                    if app.controller.is_busy() {
                         let message = if app.controller.ui_is_indonesian() {
                             "Hentikan unduhan saat ini sebelum mengimpor daftar baru."
                         } else {
@@ -143,15 +142,25 @@ pub(crate) fn handle_dashboard_action(
                         window.set_show_message(true);
                         return;
                     }
+                    if window.get_commands_text().as_str() != original {
+                        show_report_messages(
+                            window,
+                            app,
+                            &[gdl_reports::ReportMessage::info(
+                                "Import",
+                                "The queue changed while the import was open. Open the file again to replace the current queue.",
+                            )],
+                        );
+                        return;
+                    }
+                    if !app.controller.replace_editor_text(text.clone()) {
+                        crate::app::show_first_message(window, app);
+                        return;
+                    }
                     app.controller.current_file = Some(path.display().to_string());
-                    app.controller.editor_text = text.clone();
                     app.controller
                         .append_log(&format!("[input] imported: {}", path.display()));
                     window.set_commands_text(text.into());
-                    if !app.controller.rebuild_from_text() {
-                        app.controller
-                            .append_log("[import] queue rebuild failed; edit the list and retry.");
-                    }
                     app.models_dirty = true;
                 },
             );

@@ -50,13 +50,9 @@ pub(crate) fn output_by_tag_text(jobs: &[DownloadJob], output_dir: &str) -> Stri
                 return line.to_owned();
             };
             job_index += 1;
-            if !job.is_command
-                && !job.tag.trim().is_empty()
-                && job.raw == job.url
-                && (job.dest.is_empty() || job.dest == "-")
-            {
+            if can_set_output_by_tag(job) {
                 let tag = gdl_core::safe_filename(job.tag.trim());
-                let folder = if base.is_empty() {
+                let folder = if output_dir.is_empty() {
                     tag
                 } else {
                     format!("{base}/{tag}")
@@ -73,6 +69,35 @@ pub(crate) fn output_by_tag_text(jobs: &[DownloadJob], output_dir: &str) -> Stri
         })
         .collect::<Vec<_>>();
     lines.join("\n")
+}
+
+fn can_set_output_by_tag(job: &DownloadJob) -> bool {
+    !job.is_command
+        && !job.tag.trim().is_empty()
+        && job.raw == job.url
+        && (job.dest.is_empty() || job.dest == "-")
+}
+
+pub(crate) fn output_by_tag_queue_is_current(
+    window: &AppWindow,
+    app: &App,
+    original: &str,
+) -> bool {
+    !app.controller.is_busy()
+        && app.controller.editor_text == original
+        && window.get_commands_text().as_str() == original
+}
+
+pub(crate) fn show_output_by_tag_conflict(window: &AppWindow) {
+    window.set_message_title("Output by Tag".into());
+    window.set_message_text(if window.get_indonesian() {
+        "Antrean berubah atau aplikasi sedang sibuk. Jalankan Output by Tag lagi saat antrean siap."
+            .into()
+    } else {
+        "The queue changed or the app is busy. Run Output by Tag again when the queue is ready."
+            .into()
+    });
+    window.set_show_message(true);
 }
 
 pub(crate) fn validate_dry_run_job(
@@ -107,16 +132,10 @@ pub(crate) fn timestamp_slug_now() -> String {
     format_utc_timestamp(gdl_queue::now_seconds()).replace(['-', ' ', ':'], "")
 }
 
-pub(crate) fn tools_controller_action(
-    window: &AppWindow,
-    app: &mut App,
-    action: &str,
-    snapshot: &ActionSnapshot,
-) {
+pub(crate) fn tools_controller_action(window: &AppWindow, app: &mut App, action: &str) {
     match action {
         "resume-unfinished" => {
-            if app.controller.active_workers == 0 {
-                app.controller.rebuild_from_text();
+            if !app.controller.is_busy() && app.controller.flush_pending_text_edits() {
                 let indices: Vec<usize> = app
                     .controller
                     .current_run_indices()
@@ -134,7 +153,9 @@ pub(crate) fn tools_controller_action(
             }
         }
         "dry-run" => {
-            app.controller.rebuild_from_text();
+            if !app.controller.is_busy() && !app.controller.flush_pending_text_edits() {
+                return;
+            }
             let mut lines = Vec::new();
             for (index, job) in app.controller.jobs.iter().enumerate() {
                 let validation = validate_dry_run_job(
@@ -168,6 +189,9 @@ pub(crate) fn tools_controller_action(
             app.models_dirty = true;
         }
         "group-sort" => {
+            if !app.controller.is_busy() && !app.controller.flush_pending_text_edits() {
+                return;
+            }
             let mut by_service: BTreeMap<String, usize> = BTreeMap::new();
             let mut by_tag: BTreeMap<String, usize> = BTreeMap::new();
             for job in &app.controller.jobs {
@@ -196,8 +220,8 @@ pub(crate) fn tools_controller_action(
             window.set_message_text(gdl_core::redact_sensitive_text(&text).into());
             window.set_show_message(true);
         }
-        "sort-service" => {
-            if app.controller.active_workers > 0 {
+        "sort-service" | "sort-tag" => {
+            if app.controller.is_busy() {
                 app.controller
                     .append_log("[queue] stop current download before sorting the queue.");
                 window.set_message_title("Sort Queue".into());
@@ -205,31 +229,27 @@ pub(crate) fn tools_controller_action(
                 window.set_show_message(true);
                 return;
             }
-            app.controller.rebuild_from_text();
-            sort_jobs_by_service(&mut app.controller.jobs);
-            let text = gdl_core::jobs_to_database_text(&app.controller.jobs);
-            app.controller.editor_text = text.clone();
-            app.controller.rebuild_from_text();
-            window.set_commands_text(text.into());
-            app.controller.append_log("[queue] sorted by service");
-            app.models_dirty = true;
-        }
-        "sort-tag" => {
-            if app.controller.active_workers > 0 {
-                app.controller
-                    .append_log("[queue] stop current download before sorting the queue.");
-                window.set_message_title("Sort Queue".into());
-                window.set_message_text("Stop current download before sorting the queue.".into());
-                window.set_show_message(true);
+            if !app.controller.flush_pending_text_edits() {
                 return;
             }
-            app.controller.rebuild_from_text();
-            sort_jobs_by_tag(&mut app.controller.jobs);
-            let text = gdl_core::jobs_to_database_text(&app.controller.jobs);
-            app.controller.editor_text = text.clone();
-            app.controller.rebuild_from_text();
+            let mut sorted = app.controller.jobs.clone();
+            let field = if action == "sort-service" {
+                sort_jobs_by_service(&mut sorted);
+                "service"
+            } else {
+                sort_jobs_by_tag(&mut sorted);
+                "tag"
+            };
+            let text = gdl_core::jobs_to_database_text(&sorted);
+            if !app.controller.replace_editor_text(text.clone()) {
+                return;
+            }
+            for (job, sorted_job) in app.controller.jobs.iter_mut().zip(sorted) {
+                job.enabled = sorted_job.enabled;
+            }
             window.set_commands_text(text.into());
-            app.controller.append_log("[queue] sorted by tag");
+            app.controller
+                .append_log(&format!("[queue] sorted by {field}"));
             app.models_dirty = true;
         }
         "retry-strategy" => {
@@ -260,14 +280,6 @@ pub(crate) fn tools_controller_action(
             window.set_message_title("Rate Policy".into());
             window.set_message_text(text.into());
             window.set_show_message(true);
-        }
-        "output-by-tag" => {
-            let text = output_by_tag_text(&app.controller.jobs.clone(), &snapshot.output_dir);
-            app.controller.editor_text = text.clone();
-            app.controller.rebuild_from_text();
-            window.set_commands_text(text.into());
-            app.controller.append_log("[queue] output-by-tag applied");
-            app.models_dirty = true;
         }
         _ => {}
     }
@@ -346,7 +358,7 @@ pub(crate) fn handle_tools_action(
                 let Ok(mut app) = app_arc.lock() else {
                     return true;
                 };
-                if app.controller.active_workers > 0 {
+                if app.controller.is_busy() {
                     drop(app);
                     window.set_message_title("Output by Tag".into());
                     window.set_message_text(
@@ -356,9 +368,13 @@ pub(crate) fn handle_tools_action(
                     return true;
                 }
                 app.controller.editor_text = snapshot.editor_text.clone();
-                app.controller.rebuild_from_text();
+                if !app.controller.rebuild_from_text() {
+                    crate::app::show_first_message(window, &mut app);
+                    return true;
+                }
                 app.controller.jobs.clone()
             };
+            let original = snapshot.editor_text.clone();
             let start_dir = app_dir.clone();
             spawn_and_post(
                 window,
@@ -369,22 +385,21 @@ pub(crate) fn handle_tools_action(
                         .pick_folder()
                         .map(|folder| {
                             let text = output_by_tag_text(&jobs, &folder.display().to_string());
-                            let count = jobs
-                                .iter()
-                                .filter(|job| {
-                                    !job.is_command
-                                        && !job.tag.trim().is_empty()
-                                        && job.raw == job.url
-                                        && (job.dest.is_empty() || job.dest == "-")
-                                })
-                                .count();
-                            (text, count)
+                            let count =
+                                jobs.iter().filter(|job| can_set_output_by_tag(job)).count();
+                            (original, text, count)
                         })
                 },
                 |window, app, candidate| {
-                    let Some((text, count)) = candidate else {
+                    let Some((original, text, count)) = candidate else {
                         return;
                     };
+                    if window.get_show_confirm()
+                        || !output_by_tag_queue_is_current(window, app, &original)
+                    {
+                        show_output_by_tag_conflict(window);
+                        return;
+                    }
                     if count == 0 {
                         window.set_message_title("Output by Tag".into());
                         window.set_message_text(
@@ -393,7 +408,7 @@ pub(crate) fn handle_tools_action(
                         window.set_show_message(true);
                         return;
                     }
-                    app.pending_output_by_tag = Some(text);
+                    app.pending_output_by_tag = Some((original, text));
                     app.pending_resume = Some("apply-output-by-tag".to_owned());
                     window.set_confirm_title("Output by Tag".into());
                     window.set_confirm_prompt(
@@ -582,20 +597,15 @@ pub(crate) fn handle_tools_action(
             );
         }
         "backup-app-data" => {
-            let target = app_dir
-                .join("backups")
-                .join(format!("app-data-backup-{}.zip", timestamp_slug_now()));
             let source = app_dir.clone();
             let backup_dir = app_dir.join("backups");
+            let target = gdl_reports::app_data_backup_target(&backup_dir);
             spawn_and_post(
                 window,
                 app_arc,
                 move || {
-                    if let Some(parent) = target.parent() {
-                        let _ = std::fs::create_dir_all(parent);
-                    }
                     gdl_reports::write_app_data_backup(&source, &backup_dir, &target, None)
-                        .map(|()| target.clone())
+                        .map(|()| target)
                         .map_err(|error| error.to_string())
                 },
                 |window, app, result| match result {
@@ -604,10 +614,11 @@ pub(crate) fn handle_tools_action(
                         app,
                         &[gdl_reports::backup_completed_message(&path)],
                     ),
-                    Err(error) => {
-                        app.controller
-                            .append_log(&format!("[backup] failed: {error}"));
-                    }
+                    Err(error) => show_report_messages(
+                        window,
+                        app,
+                        &[gdl_reports::backup_failed_message(&error)],
+                    ),
                 },
             );
         }
@@ -1194,6 +1205,14 @@ mod tests {
         assert!(text.contains("D:/out/_.._.._.._Windows_Temp"), "{text}");
         assert!(text.contains("D:/out/untagged"), "{text}");
         assert!(!text.contains("D:/out/../../"), "{text}");
+    }
+
+    #[test]
+    fn output_by_tag_preserves_the_selected_root_directory() {
+        let jobs = [job("site", "art", "https://example.com/a")];
+        let text = output_by_tag_text(&jobs, "/");
+        let parsed = gdl_core::parse_text_database(&text).expect("generated queue");
+        assert_eq!(parsed[0].dest, "/art");
     }
 
     #[test]

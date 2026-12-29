@@ -14,7 +14,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
-use std::path::{Component, Path, PathBuf};
+#[cfg(windows)]
+use std::path::Component;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::thread;
@@ -23,9 +25,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use chrono::Local;
 use gdl_core::{
     DownloadJob, JobResult, TextEncoding, atomic_write_text, atomic_write_text_with,
-    classify_error, dependency_status, human_size, is_link_or_reparse, iter_tree_entries,
-    jobs_to_database_text, read_text_safely, redact_sensitive_database_text, redact_sensitive_text,
-    safe_expand_path, sanitize_spreadsheet_cell, timestamp_slug, unique_path,
+    classify_error, copy_until_cancelled, dependency_status, human_size, is_link_or_reparse,
+    iter_tree_entries, jobs_to_database_text, read_text_safely, redact_sensitive_database_text,
+    redact_sensitive_text, safe_expand_path, sanitize_spreadsheet_cell, timestamp_slug,
+    unique_path,
 };
 use serde_json::Value;
 
@@ -248,6 +251,9 @@ pub fn _app_data_backup_entries(
             check_cancelled(stop_event, "backup cancelled")?;
             let child = child?;
             let relative = relative_directory.join(child.file_name());
+            if path_eq_ci(&relative, Path::new(gdl_core::APP_RUNTIME_DIR)) {
+                continue;
+            }
             if target_relative
                 .as_deref()
                 .is_some_and(|target| path_eq_ci(relative.as_path(), target))
@@ -323,8 +329,9 @@ fn write_zip_entries(
             archive
                 .start_file(zip_entry_name(relative), zip_options(size))
                 .map_err(io::Error::other)?;
-            let mut source = File::open(file)?;
-            io::copy(&mut source, &mut archive).map_err(io::Error::other)?;
+            copy_until_cancelled(File::open(file)?, &mut archive, || {
+                stop_event.is_some_and(|stop| stop.load(Ordering::SeqCst))
+            })?;
         }
     }
     check_cancelled(stop_event, "backup cancelled")?;
@@ -387,7 +394,10 @@ pub fn write_app_data_backup(
         &parent,
         stop_event,
     )
-    .and_then(|()| fs::rename(&tmp_path, &target_path));
+    .and_then(|()| {
+        check_cancelled(stop_event, "backup cancelled")?;
+        fs::rename(&tmp_path, &target_path)
+    });
     if result.is_err() {
         let _ = fs::remove_file(&tmp_path);
     }
@@ -440,8 +450,9 @@ pub fn _write_sqlite_backup<W: Write + io::Seek>(
         archive
             .start_file(zip_entry_name(relative), options)
             .map_err(io::Error::other)?;
-        let mut snapshot_file = File::open(&snapshot)?;
-        io::copy(&mut snapshot_file, archive).map_err(io::Error::other)?;
+        copy_until_cancelled(File::open(&snapshot)?, archive, || {
+            stop_event.is_some_and(|stop| stop.load(Ordering::SeqCst))
+        })?;
         Ok(())
     })();
     let _ = fs::remove_dir_all(&folder);
@@ -2075,11 +2086,17 @@ fn copy_preserving(source: &Path, destination: &Path) -> io::Result<()> {
     // permissions: `fs::copy` would make a read-only source read-only first
     // and the timestamp update would fail with AccessDenied.
     let mut source_file = File::open(source)?;
-    let mut destination_file = File::create(destination)?;
-    io::copy(&mut source_file, &mut destination_file)?;
-    destination_file.set_times(times)?;
+    let mut destination_file = File::create_new(destination)?;
+    let result = (|| {
+        io::copy(&mut source_file, &mut destination_file)?;
+        destination_file.set_times(times)?;
+        destination_file.set_permissions(metadata.permissions())
+    })();
     drop(destination_file);
-    fs::set_permissions(destination, metadata.permissions())
+    if result.is_err() {
+        let _ = fs::remove_file(destination);
+    }
+    result
 }
 
 /// Success message for [`backup_config_file`].
@@ -2118,12 +2135,25 @@ pub fn backup_config_file(
             || ".conf".to_owned(),
             |ext| format!(".{}", ext.to_string_lossy()),
         );
-        let destination =
-            unique_path(backup_dir.join(format!("config_backup_{}{suffix}", timestamp_slug())));
+        let destination = backup_dir.join(format!(
+            "config_backup_{}_{}{suffix}",
+            timestamp_slug(),
+            temp_suffix(),
+        ));
         copy_preserving(&source, &destination)?;
         Ok(destination)
     })();
     attempt.map_err(|error| ReportMessage::error("Backup Config failed", error.to_string()))
+}
+
+/// A distinct archive name for each backup request, including concurrent
+/// requests from separate application processes.
+pub fn app_data_backup_target(backup_dir: &Path) -> PathBuf {
+    backup_dir.join(format!(
+        "app-data-backup-{}-{}.zip",
+        timestamp_slug(),
+        temp_suffix()
+    ))
 }
 
 /// Guard for starting an app-data backup: downloads must finish first and
@@ -3245,6 +3275,40 @@ mod tests {
     }
 
     #[test]
+    fn backup_requests_keep_separate_files_and_never_replace_an_existing_config_copy() {
+        let dir = temp_root("separate-backups");
+        let source = dir.join("source.json");
+        fs::write(&source, "{\"version\":1}").expect("first config");
+        let backup_dir = dir.join("backups");
+        let first = backup_config_file(Some(&source.to_string_lossy()), &backup_dir, &|| {
+            Ok(dir.clone())
+        })
+        .expect("first backup");
+        fs::write(&source, "{\"version\":2}").expect("second config");
+        let second = backup_config_file(Some(&source.to_string_lossy()), &backup_dir, &|| {
+            Ok(dir.clone())
+        })
+        .expect("second backup");
+        assert_ne!(first, second);
+        assert_eq!(first.extension(), second.extension());
+        let error = copy_preserving(&source, &first).expect_err("existing destination");
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(
+            fs::read_to_string(first).expect("older backup"),
+            "{\"version\":1}"
+        );
+        assert_eq!(
+            fs::read_to_string(second).expect("newer backup"),
+            "{\"version\":2}"
+        );
+        assert_ne!(
+            app_data_backup_target(&backup_dir),
+            app_data_backup_target(&backup_dir)
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn scan_keeps_only_ten_largest_and_respects_limit() {
         let dir = temp_root("scan-largest");
         for index in 0..15_u64 {
@@ -3372,8 +3436,11 @@ mod tests {
         let app_dir = dir.join("app-data");
         let backup_dir = app_dir.join("backups");
         let profiles = app_dir.join("profiles");
+        let runtime = app_dir.join(gdl_core::APP_RUNTIME_DIR);
         fs::create_dir_all(&backup_dir).expect("backup dir");
         fs::create_dir_all(&profiles).expect("profiles dir");
+        fs::create_dir_all(&runtime).expect("runtime dir");
+        fs::write(runtime.join("secure-config-test.json"), "{}").expect("temporary config");
         fs::write(app_dir.join("autosave_session.json"), "{}").expect("autosave");
         fs::write(profiles.join("default.json"), "{}").expect("profile");
         fs::write(backup_dir.join("app_data_backup_old.zip"), "old").expect("old backup");

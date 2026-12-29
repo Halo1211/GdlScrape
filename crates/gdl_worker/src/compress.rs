@@ -14,10 +14,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
-use gdl_core::{DownloadJob, is_link_or_reparse, iter_tree_entries, safe_expand_path};
+use gdl_core::{
+    DownloadJob, copy_until_cancelled, is_link_or_reparse, iter_tree_entries, safe_expand_path,
+};
 
 use crate::download::WorkerInner;
-use crate::process::{ChildHolder, spawn_child, spawn_pipe_collector, which_command};
+use crate::process::{
+    ChildHolder, spawn_child, spawn_pipe_collector, wait_for_child_or_stop, which_command,
+};
 
 /// Reserve a private, collision-resistant sibling path for atomic output,
 /// mirroring `tempfile.mkstemp(prefix=".{name}.", suffix=".tmp")`: the file
@@ -285,14 +289,18 @@ impl WorkerInner {
                     writer
                         .start_file(zip_entry_name(relative), options)
                         .map_err(|e| e.to_string())?;
-                    let mut source = File::open(&file_path).map_err(|e| e.to_string())?;
-                    io::copy(&mut source, &mut writer).map_err(|e| e.to_string())?;
+                    let source = File::open(&file_path).map_err(|e| e.to_string())?;
+                    copy_until_cancelled(source, &mut writer, || self.postprocessing_interrupted())
+                        .map_err(|error| error.to_string())?;
                 }
             }
             if self.postprocessing_interrupted() {
                 return Err("post-processing stopped".to_owned());
             }
             writer.finish().map_err(|e| e.to_string())?;
+            if self.postprocessing_interrupted() {
+                return Err("post-processing stopped".to_owned());
+            }
             fs::rename(&temp, &archive).map_err(|e| e.to_string())?;
             temporary = None;
             Ok(())
@@ -306,6 +314,9 @@ impl WorkerInner {
             Err(exc) => {
                 if let Some(temp) = &temporary {
                     remove_quietly(temp);
+                }
+                if self.postprocessing_interrupted() {
+                    return "post-processing stopped".to_owned();
                 }
                 let mut parts: Vec<String> = conversion_errors.to_vec();
                 parts.push(format!("compression failed: {exc}"));
@@ -380,14 +391,13 @@ impl WorkerInner {
             let holder = Arc::new(ChildHolder::new(child));
             self.set_current_child(Some(Arc::clone(&holder)));
             let (stdout_text, stderr_text) = self.communicate_7z(&holder);
+            // `communicate` semantics: the exit status is only final once
+            // the archiver has actually exited, not merely closed its pipes.
+            let rc = wait_for_child_or_stop(&holder, || self.postprocessing_interrupted())
+                .map_or(-1, crate::process::normalize_exit_status);
             if self.postprocessing_interrupted() {
                 return Ok(Flow::Done("post-processing stopped".to_owned()));
             }
-            // `communicate` semantics: the exit status is only final once
-            // the archiver has actually exited, not merely closed its pipes.
-            let rc = holder
-                .wait_blocking()
-                .map_or(-1, crate::process::normalize_exit_status);
             if rc == 0 {
                 fs::rename(&temp, &archive_path).map_err(|e| e.to_string())?;
                 temporary = None;
@@ -442,7 +452,7 @@ impl WorkerInner {
         let mut stdout_buf: Vec<u8> = Vec::new();
         let mut stderr_buf: Vec<u8> = Vec::new();
         let mut finished = 0_usize;
-        while finished < 2 {
+        while finished < 2 && !self.postprocessing_interrupted() {
             match receiver.recv_timeout(Duration::from_millis(250)) {
                 Ok((true, data)) => {
                     stdout_buf = data;
@@ -453,8 +463,8 @@ impl WorkerInner {
                     finished += 1;
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {
-                    if self.postprocessing_interrupted() {
-                        self.terminate_current_process();
+                    if holder.try_wait().is_some() {
+                        break;
                     }
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,

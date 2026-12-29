@@ -5972,7 +5972,7 @@ pub fn open_composer(window: &AppWindow, app_arc: &Arc<Mutex<App>>, config_only:
         Ok(app) => app,
         Err(_) => return,
     };
-    if app.controller.active_workers > 0 {
+    if app.controller.is_busy() {
         window.set_message_title("Download Composer".into());
         window.set_message_text(
             "Wait for the current download to finish before changing the queue or config.".into(),
@@ -6308,7 +6308,7 @@ pub fn handle_composer_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
             let Ok(mut app) = app_arc.lock() else {
                 return true;
             };
-            if app.controller.active_workers > 0 {
+            if app.controller.is_busy() {
                 show_message_at(
                     window,
                     &mut app,
@@ -6506,7 +6506,7 @@ pub fn handle_composer_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
             let Ok(mut app) = app_arc.lock() else {
                 return true;
             };
-            if app.controller.active_workers > 0 {
+            if app.controller.is_busy() {
                 show_message_at(
                     window,
                     &mut app,
@@ -6615,7 +6615,7 @@ pub fn handle_composer_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
                 let indonesian = window.get_indonesian();
                 let vm = view_model_from_window(window, &app);
                 if let Some(error) =
-                    config_save_guard(&vm, app.controller.active_workers, indonesian)
+                    config_save_guard(&vm, usize::from(app.controller.is_busy()), indonesian)
                 {
                     activate_logical_tab(&global(window), TAB_AUTH);
                     show_message_at(window, &mut app, "Save config failed", &error);
@@ -6648,7 +6648,7 @@ pub fn handle_composer_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
                             let _ = hint;
                             let active_workers = check_app
                                 .lock()
-                                .map(|app| app.controller.active_workers)
+                                .map(|app| usize::from(app.controller.is_busy()))
                                 .unwrap_or(usize::MAX);
                             if let Some(error) = config_save_guard(&vm, active_workers, indonesian)
                             {

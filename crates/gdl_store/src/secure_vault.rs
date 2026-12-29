@@ -1,4 +1,5 @@
 //! OS-protected reusable secrets, compatible with Python's legacy vault.
+#[cfg(windows)]
 use base64::Engine;
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};

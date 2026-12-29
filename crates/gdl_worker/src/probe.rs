@@ -155,15 +155,30 @@ impl ProbeInner {
         let mut stdout_buf: Vec<u8> = Vec::new();
         let mut stderr_buf: Vec<u8> = Vec::new();
         let mut finished = 0_usize;
-        let deadline = Instant::now() + self.timeout;
-        let mut timed_out = false;
-        while finished < 2 {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                timed_out = true;
-                break;
+        let started = Instant::now();
+        let status = loop {
+            if self.is_stopped() {
+                return ProbeOutcome {
+                    output: String::new(),
+                    return_code: -1,
+                    error: String::new(),
+                };
             }
-            match receiver.recv_timeout(remaining.min(Duration::from_millis(50))) {
+            if finished == 2
+                && let Some(status) = holder.try_wait()
+            {
+                break Some(status);
+            }
+            let remaining = self.timeout.saturating_sub(started.elapsed());
+            if remaining.is_zero() {
+                break None;
+            }
+            let poll = remaining.min(Duration::from_millis(50));
+            if finished == 2 {
+                thread::sleep(poll);
+                continue;
+            }
+            match receiver.recv_timeout(poll) {
                 Ok((true, data)) => {
                     stdout_buf = data;
                     finished += 1;
@@ -173,30 +188,18 @@ impl ProbeInner {
                     finished += 1;
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(mpsc::RecvTimeoutError::Disconnected) => finished = 2,
             }
-        }
-
-        // Both pipes may close while the process keeps running: keep the
-        // same deadline for process exit instead of waiting forever.
-        if !timed_out
-            && holder
-                .wait_timeout(deadline.saturating_duration_since(Instant::now()))
-                .is_none()
-        {
-            timed_out = true;
-        }
-
-        if timed_out {
-            let was_user_stopped = self.is_stopped();
-            self.stop_inner();
+        };
+        let Some(status) = status else {
+            self.signal_graceful();
             // Bounded cleanup: graceful signal, up to 2s to drain.
             self.drain_until(&receiver, &mut finished, Duration::from_secs(2));
             if finished < 2 {
                 holder.kill_direct();
                 self.drain_until(&receiver, &mut finished, Duration::from_secs(2));
             }
-            if was_user_stopped {
+            if self.is_stopped() {
                 return ProbeOutcome {
                     output: String::new(),
                     return_code: -1,
@@ -211,12 +214,9 @@ impl ProbeInner {
                 return_code: -1,
                 error: message,
             };
-        }
+        };
 
-        let status = holder.try_wait();
-        let rc = status.map_or(-1, |s| {
-            normalize_process_return_code(i64::from(normalize_exit_status(s)), -1)
-        });
+        let rc = normalize_process_return_code(i64::from(normalize_exit_status(status)), -1);
         let stdout_text = String::from_utf8_lossy(&stdout_buf).into_owned();
         let stderr_text = String::from_utf8_lossy(&stderr_buf).into_owned();
         let streams: Vec<String> = [stdout_text, stderr_text]
@@ -526,6 +526,38 @@ mod tests {
         worker.join();
         // A user-forced probe reports nothing (Python suppresses done when
         // _probe_stopped is set).
+        assert!(results.lock().expect("results").is_empty());
+    }
+
+    #[test]
+    fn stop_finishes_promptly_when_a_helper_keeps_output_open() {
+        let (done, results) = collector();
+        let mut worker =
+            CommandProbeWorker::new(fake_child_command(), Vec::new(), Duration::from_secs(30));
+        worker.on_done_arc(done);
+        worker.set_process_env("GDL_WORKER_FAKE_MODE", "inherited-pipes");
+        worker.start_thread();
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_secs(4) {
+            if lock(&worker.inner.proc_holder)
+                .as_ref()
+                .is_some_and(|holder| holder.try_wait().is_some())
+            {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(4),
+            "probe parent did not exit"
+        );
+        worker.stop();
+        let stopped = Instant::now();
+        while !worker.is_finished() && stopped.elapsed() < Duration::from_secs(2) {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(worker.is_finished());
+        worker.join();
         assert!(results.lock().expect("results").is_empty());
     }
 

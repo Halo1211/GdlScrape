@@ -264,7 +264,7 @@ pub(crate) fn preview_controller_action(
     app: &mut App,
     snapshot: &ActionSnapshot,
 ) {
-    if app.controller.active_workers == 0 {
+    if !app.controller.is_busy() {
         app.controller.rebuild_from_text();
     }
     let text = build_final_preview_text(app, snapshot.indonesian);

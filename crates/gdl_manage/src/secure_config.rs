@@ -98,21 +98,12 @@ impl<'a> SecureConfigManager<'a> {
         let mut base: Map<String, Value> = Map::new();
         if let Some(config_path) = self.config_path.as_deref().filter(|path| !path.is_empty()) {
             let active_config = safe_expand_path(config_path);
-            if active_config.is_file() {
-                let raw = read_text_safely(&active_config).map_err(|error| {
-                    format!("Active config cannot be merged with the account profile: {error}")
-                })?;
-                let loaded: Value = serde_json::from_str(&raw).map_err(|error| {
-                    format!("Active config cannot be merged with the account profile: {error}")
-                })?;
-                gdl_core::validate_finite_numbers(&loaded).map_err(|error| {
-                    format!("Active config cannot be merged with the account profile: {error}")
-                })?;
-                let Value::Object(object) = loaded else {
-                    return Err("Active config must contain a JSON object".to_owned());
-                };
-                base = object;
-            }
+            let raw = read_text_safely(&active_config).map_err(|error| {
+                format!("Active config cannot be merged with the account profile: {error}")
+            })?;
+            base = gdl_config::parse_config_json(&raw).map_err(|error| {
+                format!("Active config cannot be merged with the account profile: {error}")
+            })?;
         }
         let site = python_text_or_empty(profile.get("site").unwrap_or(&Value::Null))
             .trim()
@@ -410,6 +401,23 @@ mod tests {
     }
 
     #[test]
+    fn profile_run_rejects_a_missing_config_path() {
+        let (dir, store, vault) = setup("missing-config");
+        let id = store
+            .save_account(&json!({"name": "Profile", "site": "pixiv"}), None)
+            .expect("save profile");
+        let runtime = dir.join("runtime");
+        let mut manager = SecureConfigManager::new(&store, &vault, runtime.clone());
+        manager.set_config_path(Some(dir.join("gone.conf").to_string_lossy().into_owned()));
+        let error = manager
+            .prepare_active_account_config(Some(id), false, false)
+            .expect_err("missing configured file");
+        assert!(error.contains("Active config cannot be merged"));
+        assert!(!runtime.exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn account_profile_replaces_stale_auth_but_preserves_site_options() {
         let (dir, store, vault) = setup("merge");
         let config_path = dir.join("gallery-dl.conf");
@@ -608,8 +616,15 @@ mod tests {
             .with_active_account_profile_id(Some(account_id));
         assert_eq!(
             manager.prepare_active_account_config(None, true, false),
-            Err("Active config must contain a JSON object".to_owned())
+            Err("Active config cannot be merged with the account profile: Config root must be a JSON object.".to_owned())
         );
+        std::fs::write(&config_path, r#"{"extractor":{"pixiv":{}},"extractor":{}}"#)
+            .expect("write duplicate keys");
+        let error = manager
+            .prepare_active_account_config(None, true, false)
+            .expect_err("duplicate config keys");
+        assert!(error.contains("Duplicate settings keys"), "{error}");
+        assert!(!dir.join("runtime").exists());
         std::fs::write(&config_path, "{\"extractor\": 5}").expect("write");
         assert_eq!(
             manager.prepare_active_account_config(None, true, false),

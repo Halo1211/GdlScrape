@@ -174,6 +174,7 @@ export component AppWindow inherits Window {
 
     in-out property <int> manage-active-tab: 0;
     in-out property <[ManageRow]> manage-account-rows: [];
+    in property <bool> manage-db-busy: false;
     in-out property <int> manage-selected-account: -1;
     in-out property <string> manage-account-name: "";
     in-out property <string> manage-account-site: "pixiv";
@@ -375,6 +376,7 @@ export component AppWindow inherits Window {
         closed => { root.show-help-center = false; }
     }
     if root.show-manage : ManageDialog {
+        db-busy: root.manage-db-busy;
         width: root.width;
         height: root.height;
         indonesian: root.indonesian;

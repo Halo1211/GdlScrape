@@ -300,6 +300,7 @@ component TimeEdit inherits Rectangle {
 }
 
 export component ManageDialog inherits Rectangle {
+    in property <bool> db-busy: false;
     in property <bool> indonesian: false;
     in-out property <int> active-tab: 0;
     in-out property <[ManageRow]> account-rows: [];
@@ -384,7 +385,7 @@ export component ManageDialog inherits Rectangle {
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
         background: Theme.dialog-bg;
-        VerticalLayout {
+        if !root.db-busy : VerticalLayout {
             // Qt dialog layout margins: 17px to the intro label and
             // the Close button (x17 / right edge 962 at 980px wide);
             // the tab container below compensates with 0px so the
@@ -1194,6 +1195,14 @@ export component ManageDialog inherits Rectangle {
                 Rectangle { horizontal-stretch: 1; }
                 GdlButton { text: root.indonesian ? "Tutup" : "Close"; height: 36px; clicked => { root.closed(); } }
             }
+        }
+        if root.db-busy : Text {
+            text: root.indonesian ? "Memuat database…" : "Working with the database…";
+            color: Theme.foreground;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            width: parent.width;
+            height: parent.height;
         }
         CloseBadge { x: parent.width - 34px; y: 6px; clicked => { root.closed(); } }
     }

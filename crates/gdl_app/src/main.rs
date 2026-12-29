@@ -25,6 +25,7 @@
 
 mod app;
 mod pages;
+mod persistence;
 
 fn main() -> std::process::ExitCode {
     app::main()

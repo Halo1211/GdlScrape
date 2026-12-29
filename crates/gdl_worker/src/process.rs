@@ -147,7 +147,9 @@ impl ChildHolder {
             return Some(status);
         }
         let mut guard = lock(&self.inner);
-        let child = guard.as_mut()?;
+        let Some(child) = guard.as_mut() else {
+            return *lock(&self.status);
+        };
         match child.try_wait() {
             Ok(Some(status)) => {
                 *lock(&self.status) = Some(status);
@@ -359,6 +361,23 @@ fn force_kill_tree(pid: u32) -> io::Result<()> {
     }
 }
 
+/// Wait for the process even if it closed its pipes early, and keep checking
+/// cancellation during that wait.
+pub(crate) fn wait_for_child_or_stop(
+    holder: &ChildHolder,
+    interrupted: impl Fn() -> bool,
+) -> Option<ExitStatus> {
+    loop {
+        if interrupted() {
+            terminate_process(holder);
+            return holder.wait_timeout(Duration::from_secs(2));
+        }
+        if let Some(status) = holder.wait_timeout(Duration::from_millis(50)) {
+            return Some(status);
+        }
+    }
+}
+
 /// `_terminate_process`: graceful signal, `STOP_GRACE_SECONDS` of polling,
 /// then a force kill of the whole process tree with a direct-kill fallback
 /// -- exactly the Python sequence. Concurrent terminations of the same
@@ -450,7 +469,6 @@ impl<R: BufRead> BoundedLineReader<R> {
         }
         let mut text = String::new();
         let mut stored = 0_usize;
-        let mut total = 0_usize;
         let mut saw_any = false;
         let mut saw_terminator = false;
         let mut pending: Vec<u8> = Vec::new();
@@ -461,43 +479,43 @@ impl<R: BufRead> BoundedLineReader<R> {
                 break;
             }
             saw_any = true;
-            for ch in decode_byte(&mut pending, byte) {
-                total += 1;
+            if stored > MAX_LOG_LINE_CHARS {
+                continue;
+            }
+            decode_byte(&mut pending, byte, |ch| {
                 if stored <= MAX_LOG_LINE_CHARS {
                     text.push(ch);
                     stored += 1;
                 }
-            }
+            });
         }
-        if !pending.is_empty() {
-            saw_any = true;
-            for ch in String::from_utf8_lossy(&pending).chars() {
-                total += 1;
-                if stored <= MAX_LOG_LINE_CHARS {
-                    text.push(ch);
-                    stored += 1;
-                }
-            }
+        if !pending.is_empty() && stored <= MAX_LOG_LINE_CHARS {
+            // A pending prefix at EOF or a newline is one incomplete code point.
+            text.push('\u{fffd}');
+            stored += 1;
         }
         if !saw_any && !saw_terminator {
             return None;
         }
         Some(RawLogLine {
             text,
-            truncated: total > MAX_LOG_LINE_CHARS,
+            truncated: stored > MAX_LOG_LINE_CHARS,
         })
     }
 }
 
 /// Feed one byte into a UTF-8 decoder, returning any completed characters
 /// (invalid sequences yield U+FFFD, mirroring `errors="replace"`).
-fn decode_byte(pending: &mut Vec<u8>, byte: u8) -> Vec<char> {
+fn decode_byte(pending: &mut Vec<u8>, byte: u8, mut emit: impl FnMut(char)) {
+    if pending.is_empty() && byte.is_ascii() {
+        emit(char::from(byte));
+        return;
+    }
     pending.push(byte);
-    let mut out = Vec::new();
     loop {
         match std::str::from_utf8(pending) {
             Ok(valid) => {
-                out.extend(valid.chars());
+                valid.chars().for_each(&mut emit);
                 pending.clear();
                 break;
             }
@@ -507,13 +525,13 @@ fn decode_byte(pending: &mut Vec<u8>, byte: u8) -> Vec<char> {
                     // A valid prefix is at most 3 bytes, so reaching 4 here
                     // means the sequence can never complete.
                     if pending.len() >= 4 {
-                        out.push('\u{fffd}');
+                        emit('\u{fffd}');
                         pending.clear();
                     }
                     break;
                 }
                 Some(bad) => {
-                    out.push('\u{fffd}');
+                    emit('\u{fffd}');
                     let drop_count = bad.min(pending.len());
                     pending.drain(..drop_count);
                     if pending.is_empty() {
@@ -523,7 +541,6 @@ fn decode_byte(pending: &mut Vec<u8>, byte: u8) -> Vec<char> {
             },
         }
     }
-    out
 }
 
 /// Classification of one redacted log line, mirroring the worker's
@@ -606,9 +623,7 @@ pub(crate) fn spawn_pipe_collector<R: Read + Send + 'static>(
     sender: std::sync::mpsc::Sender<(bool, Vec<u8>)>,
 ) {
     thread::spawn(move || {
-        let mut reader = reader;
-        let mut buf = Vec::new();
-        let _ = reader.read_to_end(&mut buf);
+        let buf = gdl_core::capture_process_output(reader);
         let _ = sender.send((is_stdout, buf));
     });
 }
@@ -745,6 +760,20 @@ mod tests {
         let mut reader = BoundedLineReader::new(Cursor::new(vec![b'a', 0xff, b'b', b'\n']));
         let line = reader.next_line().expect("line");
         assert_eq!(line.text, "a\u{fffd}b");
+    }
+
+    #[test]
+    fn bounded_reader_counts_incomplete_utf8_at_the_character_limit() {
+        let mut payload = "é".repeat(MAX_LOG_LINE_CHARS).into_bytes();
+        payload.extend_from_slice(b"\xe2\x82\r\nnext\n");
+        let mut reader = BoundedLineReader::new(Cursor::new(payload));
+        let first = reader
+            .next_line()
+            .expect("line with an incomplete code point");
+        assert!(first.truncated);
+        assert_eq!(first.text.chars().count(), MAX_LOG_LINE_CHARS + 1);
+        assert!(first.text.ends_with('\u{fffd}'));
+        assert_eq!(reader.next_line().expect("next line").text, "next");
     }
 
     #[test]

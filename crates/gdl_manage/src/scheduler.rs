@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use gdl_core::REDACTED;
 use gdl_logic::next_schedule_time;
-use gdl_store::FeatureStore;
+use gdl_store::{FeatureStore, ScheduleClaim, ScheduledRun};
 use serde_json::Value;
 
 use crate::python_compat::{now_seconds, python_int_value, python_text, python_text_or_empty};
@@ -16,17 +16,103 @@ use crate::python_compat::{now_seconds, python_int_value, python_text, python_te
 /// Delay before retrying a schedule whose dispatch failed (5 minutes).
 pub const SCHEDULE_RETRY_SECONDS: f64 = 5.0 * 60.0;
 
+pub struct ClaimedSchedule {
+    pub run: ScheduledRun,
+    pub name: String,
+    pub command_text: String,
+    pub account_id: Option<i64>,
+}
+
+/// Database-side schedule polling. A valid reservation is handed to
+/// `begin_scheduled_run` for the atomic run-record and schedule commit.
+pub fn claim_next_schedule(
+    store: &FeatureStore,
+) -> Result<(Option<ClaimedSchedule>, Option<String>), String> {
+    let now = now_seconds();
+    let Some(schedule) = store
+        .next_due_schedule(now)
+        .map_err(|error| error.to_string())?
+    else {
+        return Ok((None, None));
+    };
+    let schedule_id = python_int_value(&schedule["id"]).ok_or("Schedule id is invalid")?;
+    let due_at =
+        gdl_store::feature_store::_finite_timestamp(&schedule["next_run_at"], "next_run_at")?;
+    let claim = ScheduleClaim {
+        claimed_at: now,
+        retry_at: now + SCHEDULE_RETRY_SECONDS,
+    };
+    if !ScheduleStore::claim_due_schedule(store, schedule_id, &schedule, claim)? {
+        return Ok((None, None));
+    }
+    let name = python_text(&schedule["name"]);
+    let command_text = python_text_or_empty(&schedule["command_text"])
+        .trim()
+        .to_owned();
+    let next_run_at = next_schedule_time(&schedule, Some(now));
+    if command_text.contains(REDACTED) {
+        ScheduleStore::finish_schedule_claim(
+            store,
+            schedule_id,
+            claim,
+            claim.retry_at,
+            None,
+            false,
+        )?;
+        return Ok((
+            None,
+            Some(format!(
+                "disabled schedule with removed credentials: {name}"
+            )),
+        ));
+    }
+    if command_text.is_empty() {
+        ScheduleStore::finish_schedule_claim(store, schedule_id, claim, next_run_at, None, true)?;
+        return Ok((None, Some(format!("skipped empty schedule: {name}"))));
+    }
+    let profile = &schedule["account_profile_id"];
+    let account_id = python_int_value(profile).filter(|id| *id > 0);
+    if !profile.is_null() && profile.as_str() != Some("") && account_id.is_none() {
+        return Ok((
+            None,
+            Some(format!(
+                "invalid account profile for {name}; retrying in 5 minutes"
+            )),
+        ));
+    }
+    Ok((
+        Some(ClaimedSchedule {
+            run: ScheduledRun {
+                schedule_id,
+                due_at,
+                claim,
+                next_run_at,
+            },
+            name,
+            command_text,
+            account_id,
+        }),
+        None,
+    ))
+}
+
 /// The schedule operations used by the poll loop.
 pub trait ScheduleStore {
     fn due_schedules(&self) -> Result<Vec<Value>, String>;
-    fn advance_schedule(
+    fn claim_due_schedule(
         &self,
         id: i64,
+        snapshot: &Value,
+        claim: ScheduleClaim,
+    ) -> Result<bool, String>;
+    fn finish_schedule_claim(
+        &self,
+        id: i64,
+        claim: ScheduleClaim,
         next_run_at: f64,
         ran_at: Option<f64>,
-    ) -> Result<(), String>;
-    fn defer_schedule(&self, id: i64, next_run_at: f64) -> Result<(), String>;
-    fn set_schedule_enabled(&self, id: i64, enabled: bool) -> Result<(), String>;
+        enabled: bool,
+    ) -> Result<bool, String>;
 }
 
 impl ScheduleStore for FeatureStore {
@@ -34,23 +120,38 @@ impl ScheduleStore for FeatureStore {
         FeatureStore::due_schedules(self, None).map_err(|error| error.to_string())
     }
 
-    fn advance_schedule(
+    fn claim_due_schedule(
         &self,
         id: i64,
-        next_run_at: f64,
-        ran_at: Option<f64>,
-    ) -> Result<(), String> {
-        FeatureStore::advance_schedule(self, id, next_run_at, ran_at)
+        snapshot: &Value,
+        claim: ScheduleClaim,
+    ) -> Result<bool, String> {
+        let due =
+            gdl_store::feature_store::_finite_timestamp(&snapshot["next_run_at"], "next_run_at")?;
+        let updated =
+            gdl_store::feature_store::_finite_timestamp(&snapshot["updated_at"], "updated_at")?;
+        FeatureStore::claim_due_schedule(self, id, due, updated, claim)
             .map_err(|error| error.to_string())
     }
 
-    fn defer_schedule(&self, id: i64, next_run_at: f64) -> Result<(), String> {
-        FeatureStore::defer_schedule(self, id, next_run_at).map_err(|error| error.to_string())
+    fn finish_schedule_claim(
+        &self,
+        id: i64,
+        claim: ScheduleClaim,
+        next_run_at: f64,
+        ran_at: Option<f64>,
+        enabled: bool,
+    ) -> Result<bool, String> {
+        FeatureStore::finish_schedule_claim(self, id, claim, next_run_at, ran_at, enabled)
+            .map_err(|error| error.to_string())
     }
+}
 
-    fn set_schedule_enabled(&self, id: i64, enabled: bool) -> Result<(), String> {
-        FeatureStore::set_schedule_enabled(self, id, enabled).map_err(|error| error.to_string())
-    }
+#[derive(Clone, Copy, Debug)]
+pub struct PendingScheduleAdvance {
+    claim: ScheduleClaim,
+    next_run_at: f64,
+    ran_at: f64,
 }
 
 /// Window callbacks and state the poll loop touches.
@@ -62,7 +163,7 @@ pub trait SchedulerHost {
     fn active_workers(&self) -> usize;
     fn delay_timer_active(&self) -> bool;
     fn management_closed(&self) -> bool;
-    fn pending_schedule_advances(&mut self) -> &mut BTreeMap<i64, (f64, f64)>;
+    fn pending_schedule_advances(&mut self) -> &mut BTreeMap<i64, PendingScheduleAdvance>;
     fn scheduled_queue_restore(&mut self) -> &mut Option<String>;
     fn scheduled_queue_state(&mut self) -> &mut Option<Self::QueueState>;
     fn queue_text(&self) -> String;
@@ -104,7 +205,7 @@ pub fn restore_queue_after_scheduled_run<H: SchedulerHost>(host: &mut H) -> Resu
 
 /// One due-schedule poll. Timer scheduling stays with the GUI loop.
 pub fn poll_schedules<H: SchedulerHost>(host: &mut H) {
-    if host.management_closed() || host.active_workers() > 0 || host.delay_timer_active() {
+    if host.management_closed() {
         return;
     }
     if let Err(error) = poll_schedules_inner(host) {
@@ -131,15 +232,23 @@ fn poll_schedules_inner<H: SchedulerHost>(host: &mut H) -> Result<(), String> {
     // Retry timestamp writes before selecting due jobs. If a run started while
     // SQLite was temporarily locked, its stale due time must not dispatch the
     // same download again after it finishes.
-    let pending: Vec<(i64, (f64, f64))> = host
+    let pending: Vec<_> = host
         .pending_schedule_advances()
         .iter()
         .map(|(id, value)| (*id, *value))
         .collect();
-    for (schedule_id, (next_run, ran_at)) in pending {
-        host.schedule_store()
-            .advance_schedule(schedule_id, next_run, Some(ran_at))?;
+    for (schedule_id, advance) in pending {
+        host.schedule_store().finish_schedule_claim(
+            schedule_id,
+            advance.claim,
+            advance.next_run_at,
+            Some(advance.ran_at),
+            true,
+        )?;
         host.pending_schedule_advances().remove(&schedule_id);
+    }
+    if host.active_workers() > 0 || host.delay_timer_active() {
+        return Ok(());
     }
     if host.scheduled_queue_restore().is_some() && !restore_queue_after_scheduled_run(host)? {
         return Ok(());
@@ -152,19 +261,39 @@ fn poll_schedules_inner<H: SchedulerHost>(host: &mut H) -> Result<(), String> {
     let command_text = command_text.trim().to_owned();
     let schedule_id = python_int_value(schedule.get("id").unwrap_or(&Value::Null))
         .ok_or_else(|| "schedule id is not an integer".to_owned())?;
+    let claimed_at = now_seconds();
+    let claim = ScheduleClaim {
+        claimed_at,
+        retry_at: claimed_at + SCHEDULE_RETRY_SECONDS,
+    };
+    if !host
+        .schedule_store()
+        .claim_due_schedule(schedule_id, &schedule, claim)?
+    {
+        return Ok(());
+    }
     let schedule_name = python_text(schedule.get("name").unwrap_or(&Value::Null));
     if command_text.contains(REDACTED) {
-        host.schedule_store()
-            .set_schedule_enabled(schedule_id, false)?;
+        host.schedule_store().finish_schedule_claim(
+            schedule_id,
+            claim,
+            claim.retry_at,
+            None,
+            false,
+        )?;
         host.append_log(&format!(
             "[scheduler] disabled schedule with removed credentials: {schedule_name}"
         ));
         return Ok(());
     }
-    let next_run = next_schedule_time(&schedule, None);
     if command_text.is_empty() {
-        host.schedule_store()
-            .advance_schedule(schedule_id, next_run, None)?;
+        host.schedule_store().finish_schedule_claim(
+            schedule_id,
+            claim,
+            next_schedule_time(&schedule, Some(claimed_at)),
+            None,
+            true,
+        )?;
         host.append_log(&format!(
             "[scheduler] skipped empty schedule: {schedule_name}"
         ));
@@ -180,16 +309,12 @@ fn poll_schedules_inner<H: SchedulerHost>(host: &mut H) -> Result<(), String> {
     };
     let raw_is_empty = raw_account_id.is_null() || raw_account_id.as_str() == Some("");
     if !raw_is_empty && account_id.is_none() {
-        host.schedule_store()
-            .defer_schedule(schedule_id, now_seconds() + SCHEDULE_RETRY_SECONDS)?;
         host.append_log(&format!(
             "[scheduler] invalid account profile for {schedule_name}; retrying in 5 minutes"
         ));
         return Ok(());
     }
     if !host.flush_pending_text_edits()? {
-        host.schedule_store()
-            .defer_schedule(schedule_id, now_seconds() + SCHEDULE_RETRY_SECONDS)?;
         host.append_log(
             "[scheduler] manual queue edits could not be parsed; retrying in 5 minutes",
         );
@@ -221,15 +346,26 @@ fn poll_schedules_inner<H: SchedulerHost>(host: &mut H) -> Result<(), String> {
             }
         };
     if started {
-        host.pending_schedule_advances()
-            .insert(schedule_id, (next_run, now_seconds()));
-        host.schedule_store()
-            .advance_schedule(schedule_id, next_run, None)?;
+        let ran_at = now_seconds();
+        let next_run_at = next_schedule_time(&schedule, Some(ran_at));
+        host.pending_schedule_advances().insert(
+            schedule_id,
+            PendingScheduleAdvance {
+                claim,
+                next_run_at,
+                ran_at,
+            },
+        );
+        host.schedule_store().finish_schedule_claim(
+            schedule_id,
+            claim,
+            next_run_at,
+            Some(ran_at),
+            true,
+        )?;
         host.pending_schedule_advances().remove(&schedule_id);
     } else {
         restore_queue_after_scheduled_run(host)?;
-        host.schedule_store()
-            .defer_schedule(schedule_id, now_seconds() + SCHEDULE_RETRY_SECONDS)?;
         host.append_log(&format!(
             "[scheduler] start failed; retrying in 5 minutes: {schedule_name}"
         ));
@@ -368,6 +504,8 @@ mod tests {
     struct RecordingStore {
         due: RefCell<Vec<Value>>,
         due_error: RefCell<Option<String>>,
+        claims: RefCell<Vec<(i64, ScheduleClaim)>>,
+        reject_claim: bool,
         advanced: RefCell<Vec<(i64, f64, Option<f64>)>>,
         deferred: RefCell<Vec<(i64, f64)>>,
         enabled: RefCell<Vec<(i64, bool)>>,
@@ -380,22 +518,34 @@ mod tests {
             }
             Ok(self.due.borrow().clone())
         }
-        fn advance_schedule(
+        fn claim_due_schedule(
             &self,
             id: i64,
+            _snapshot: &Value,
+            claim: ScheduleClaim,
+        ) -> Result<bool, String> {
+            if self.reject_claim {
+                return Ok(false);
+            }
+            self.claims.borrow_mut().push((id, claim));
+            Ok(true)
+        }
+        fn finish_schedule_claim(
+            &self,
+            id: i64,
+            _claim: ScheduleClaim,
             next_run_at: f64,
             ran_at: Option<f64>,
-        ) -> Result<(), String> {
-            self.advanced.borrow_mut().push((id, next_run_at, ran_at));
-            Ok(())
-        }
-        fn defer_schedule(&self, id: i64, next_run_at: f64) -> Result<(), String> {
-            self.deferred.borrow_mut().push((id, next_run_at));
-            Ok(())
-        }
-        fn set_schedule_enabled(&self, id: i64, enabled: bool) -> Result<(), String> {
-            self.enabled.borrow_mut().push((id, enabled));
-            Ok(())
+            enabled: bool,
+        ) -> Result<bool, String> {
+            if !enabled {
+                self.enabled.borrow_mut().push((id, false));
+            } else if ran_at.is_some() {
+                self.advanced.borrow_mut().push((id, next_run_at, ran_at));
+            } else {
+                self.deferred.borrow_mut().push((id, next_run_at));
+            }
+            Ok(true)
         }
     }
 
@@ -405,7 +555,7 @@ mod tests {
         worker_calls: RefCell<usize>,
         delay_timer: bool,
         closed: bool,
-        pending: BTreeMap<i64, (f64, f64)>,
+        pending: BTreeMap<i64, PendingScheduleAdvance>,
         restore_text: Option<String>,
         restore_state: Option<String>,
         queue: String,
@@ -464,7 +614,7 @@ mod tests {
         fn management_closed(&self) -> bool {
             self.closed
         }
-        fn pending_schedule_advances(&mut self) -> &mut BTreeMap<i64, (f64, f64)> {
+        fn pending_schedule_advances(&mut self) -> &mut BTreeMap<i64, PendingScheduleAdvance> {
             &mut self.pending
         }
         fn scheduled_queue_restore(&mut self) -> &mut Option<String> {
@@ -536,7 +686,7 @@ mod tests {
         poll_schedules(&mut host);
         assert!(host.starts.is_empty());
         assert!(host.store.advanced.borrow().is_empty());
-        assert_eq!(host.store.deferred.borrow().len(), 1);
+        assert_eq!(host.store.claims.borrow().len(), 1);
         assert_eq!(host.queue, "manual queue");
         assert!(
             host.logs
@@ -577,6 +727,20 @@ mod tests {
     }
 
     #[test]
+    fn losing_a_schedule_claim_leaves_the_manual_queue_untouched() {
+        let mut host = TestHost::default();
+        host.store.reject_claim = true;
+        host.store
+            .due
+            .borrow_mut()
+            .push(schedule(2, "https://example.com/a"));
+        poll_schedules(&mut host);
+        assert!(host.starts.is_empty());
+        assert!(!host.jobs_cleared);
+        assert_eq!(host.queue, "manual queue");
+    }
+
+    #[test]
     fn failed_schedule_start_is_deferred_instead_of_skipped() {
         let mut host = TestHost {
             start_result: Ok(false),
@@ -590,12 +754,12 @@ mod tests {
         poll_schedules(&mut host);
         let after = now_seconds();
         assert!(host.store.advanced.borrow().is_empty());
-        let deferred = host.store.deferred.borrow().clone();
-        assert_eq!(deferred.len(), 1);
-        let (schedule_id, retry_at) = deferred[0];
+        let claims = host.store.claims.borrow();
+        assert_eq!(claims.len(), 1);
+        let (schedule_id, claim) = claims[0];
         assert_eq!(schedule_id, 12);
-        assert!(retry_at >= before + SCHEDULE_RETRY_SECONDS);
-        assert!(retry_at <= after + SCHEDULE_RETRY_SECONDS);
+        assert!(claim.retry_at >= before + SCHEDULE_RETRY_SECONDS);
+        assert!(claim.retry_at <= after + SCHEDULE_RETRY_SECONDS);
         assert_eq!(host.queue, "manual queue", "queue restored");
         assert!(
             host.logs
@@ -616,7 +780,7 @@ mod tests {
             .push(schedule(13, "https://example.com/a"));
         poll_schedules(&mut host);
         assert!(host.store.advanced.borrow().is_empty());
-        assert_eq!(host.store.deferred.borrow().len(), 1);
+        assert_eq!(host.store.claims.borrow().len(), 1);
         assert_eq!(host.queue, "manual queue");
         assert!(
             host.logs
@@ -649,12 +813,13 @@ mod tests {
     }
 
     #[test]
-    fn empty_schedule_is_advanced_and_skipped() {
+    fn empty_schedule_is_rescheduled_without_recording_a_run() {
         let mut host = TestHost::default();
         host.store.due.borrow_mut().push(schedule(3, "   "));
         poll_schedules(&mut host);
         assert!(host.starts.is_empty());
-        assert_eq!(host.store.advanced.borrow().len(), 1);
+        assert!(host.store.advanced.borrow().is_empty());
+        assert_eq!(host.store.deferred.borrow().len(), 1);
         assert!(
             host.logs
                 .iter()
@@ -665,13 +830,53 @@ mod tests {
     #[test]
     fn pending_timestamp_write_is_retried_before_due_selection() {
         let mut host = TestHost::default();
-        host.pending.insert(5, (100.0, 50.0));
+        host.pending.insert(
+            5,
+            PendingScheduleAdvance {
+                claim: ScheduleClaim {
+                    claimed_at: 49.0,
+                    retry_at: 349.0,
+                },
+                next_run_at: 100.0,
+                ran_at: 50.0,
+            },
+        );
         poll_schedules(&mut host);
         assert_eq!(
             host.store.advanced.borrow().as_slice(),
             [(5, 100.0, Some(50.0))]
         );
         assert!(host.pending.is_empty());
+    }
+
+    #[test]
+    fn claimed_schedule_is_finalized_even_when_its_workers_are_still_running() {
+        let mut host = TestHost {
+            workers: vec![1],
+            ..TestHost::default()
+        };
+        host.pending.insert(
+            8,
+            PendingScheduleAdvance {
+                claim: ScheduleClaim {
+                    claimed_at: 49.0,
+                    retry_at: 349.0,
+                },
+                next_run_at: 100.0,
+                ran_at: 50.0,
+            },
+        );
+        host.store
+            .due
+            .borrow_mut()
+            .push(schedule(9, "https://example.com/a"));
+        poll_schedules(&mut host);
+        assert_eq!(
+            host.store.advanced.borrow().as_slice(),
+            [(8, 100.0, Some(50.0))]
+        );
+        assert!(host.pending.is_empty());
+        assert!(host.starts.is_empty());
     }
 
     #[test]
@@ -686,7 +891,7 @@ mod tests {
             .push(schedule(9, "https://example.com/a"));
         poll_schedules(&mut host);
         assert!(host.starts.is_empty());
-        assert_eq!(host.store.deferred.borrow().len(), 1);
+        assert_eq!(host.store.claims.borrow().len(), 1);
         assert_eq!(host.queue, "manual queue");
         assert!(
             host.logs

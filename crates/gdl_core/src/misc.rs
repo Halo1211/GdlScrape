@@ -304,11 +304,15 @@ pub fn classify_error(text: &str) -> &'static str {
 
 /// Neutralize CSV/spreadsheet formula injection by prefixing a quote.
 pub fn sanitize_spreadsheet_cell(value: &str) -> String {
-    if value.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+    if spreadsheet_formula_prefix(value.trim_start_matches('\'')) {
         format!("'{value}")
     } else {
         value.to_owned()
     }
+}
+
+pub(crate) fn spreadsheet_formula_prefix(value: &str) -> bool {
+    value.starts_with(['=', '+', '-', '@', '\t', '\r', '\n'])
 }
 
 /// Whether a line looks like a runnable database entry (URL or gallery-dl command).

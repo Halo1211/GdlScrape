@@ -326,103 +326,123 @@ pub fn jobs_to_database_text(jobs: &[DownloadJob]) -> String {
 /// Normalize one spreadsheet/CSV cell: strip Excel's formula escape, flatten
 /// embedded newlines and trim.
 fn normalize_cell_value(raw: Option<&str>) -> String {
-    let mut value = raw.unwrap_or("").to_owned();
-    let bytes = value.as_bytes();
-    if bytes.len() >= 2 && bytes[0] == b'\'' && b"=+-@\t\r".contains(&bytes[1]) {
-        value.remove(0);
-    }
-    collapse_line_breaks(&value).trim().to_owned()
-}
-
-/// Case-insensitive first non-empty value from a row for any of `names`.
-pub fn row_value(row: &BTreeMap<String, String>, names: &[&str]) -> String {
-    let lower: BTreeMap<String, String> = row
-        .iter()
-        .map(|(key, raw)| {
-            (
-                key.trim().to_lowercase(),
-                normalize_cell_value(Some(raw.as_str())),
-            )
+    let raw = raw.unwrap_or("");
+    let value = raw
+        .strip_prefix('\'')
+        .filter(|unquoted| {
+            crate::misc::spreadsheet_formula_prefix(unquoted.trim_start_matches('\''))
         })
-        .collect();
-    for name in names {
-        if let Some(value) = lower.get(&name.to_lowercase())
-            && !value.is_empty()
-        {
-            return value.clone();
-        }
-    }
-    String::new()
+        .unwrap_or(raw);
+    normalize_literal_cell(value)
 }
 
-/// Build a runnable command from a spreadsheet row of named columns.
-pub fn build_raw_command_from_columns(row: &BTreeMap<String, String>) -> Option<String> {
-    // Enabled is checked first so disabled CSV/XLSX rows are skipped even when
-    // they use a raw command column.
-    let enabled = row_value(row, &["enabled", "enable", "active", "run"]);
-    if !enabled.is_empty() && is_false_value(&enabled) {
-        return None;
+fn normalize_literal_cell(value: &str) -> String {
+    collapse_line_breaks(value).trim().to_owned()
+}
+
+/// Normalized columns in an imported record. CSV exports escape formula
+/// prefixes, while XLSX string cells and library records store literal text.
+pub struct ImportColumns(BTreeMap<String, String>);
+
+impl ImportColumns {
+    fn new(row: &BTreeMap<String, String>, normalize: impl Fn(&str) -> String) -> Self {
+        Self(
+            row.iter()
+                .map(|(key, value)| (key.trim().to_lowercase(), normalize(value)))
+                .collect(),
+        )
     }
 
-    let extra = row_value(row, &["extra args", "extra_args", "args", "options"]);
-    let raw_command = row_value(
-        row,
-        &[
+    pub fn from_csv(row: &BTreeMap<String, String>) -> Self {
+        Self::new(row, |value| normalize_cell_value(Some(value)))
+    }
+
+    pub fn from_literal(row: &BTreeMap<String, String>) -> Self {
+        Self::new(row, normalize_literal_cell)
+    }
+
+    /// Case-insensitive first non-empty value for any of `names`.
+    pub fn value(&self, names: &[&str]) -> &str {
+        names
+            .iter()
+            .filter_map(|name| self.0.get(&name.to_lowercase()))
+            .find(|value| !value.is_empty())
+            .map_or("", String::as_str)
+    }
+
+    /// Build a runnable command from the named columns.
+    pub fn command(&self) -> Option<String> {
+        // Enabled is checked first so disabled CSV/XLSX rows are skipped even when
+        // they use a raw command column.
+        let enabled = self.value(&["enabled", "enable", "active", "run"]);
+        if !enabled.is_empty() && is_false_value(enabled) {
+            return None;
+        }
+
+        let extra = self.value(&["extra args", "extra_args", "args", "options"]);
+        let raw_command = self.value(&[
             "command",
             "gallery-dl command",
             "gallery_dl_command",
             "raw",
             "cmd",
-        ],
-    );
-    if !raw_command.is_empty() {
-        return Some(if extra.is_empty() {
-            raw_command
-        } else {
-            append_extra_args_to_command(&raw_command, &extra)
-        });
-    }
+        ]);
+        if !raw_command.is_empty() {
+            return Some(if extra.is_empty() {
+                raw_command.to_owned()
+            } else {
+                append_extra_args_to_command(raw_command, extra)
+            });
+        }
 
-    let url = row_value(row, &["url", "link", "links", "source", "target"]);
-    if url.is_empty() {
-        return None;
-    }
+        let url = self.value(&["url", "link", "links", "source", "target"]);
+        if url.is_empty() {
+            return None;
+        }
 
-    // The URL column may itself contain a full command; respect it exactly.
-    if is_gallery_dl_invocation(&split_command(&url)) {
-        return Some(if extra.is_empty() {
-            url
-        } else {
-            append_extra_args_to_command(&url, &extra)
-        });
-    }
+        // The URL column may itself contain a full command; respect it exactly.
+        if is_gallery_dl_invocation(&split_command(url)) {
+            return Some(if extra.is_empty() {
+                url.to_owned()
+            } else {
+                append_extra_args_to_command(url, extra)
+            });
+        }
 
-    let dest = row_value(
-        row,
-        &[
+        let dest = self.value(&[
             "destination",
             "folder",
             "output",
             "output_dir",
             "output dir",
-        ],
-    );
-    let mut parts: Vec<String> = vec!["gallery-dl".to_owned()];
-    if !dest.is_empty() {
-        parts.push("-d".to_owned());
-        parts.push(dest);
+        ]);
+        let mut parts: Vec<String> = vec!["gallery-dl".to_owned()];
+        if !dest.is_empty() {
+            parts.push("-d".to_owned());
+            parts.push(dest.to_owned());
+        }
+        parts.push(url.to_owned());
+        if !extra.is_empty() {
+            parts.extend(split_command(extra));
+        }
+        Some(
+            parts
+                .iter()
+                .map(|part| quote_arg_for_preview(part))
+                .collect::<Vec<_>>()
+                .join(" "),
+        )
     }
-    parts.push(url);
-    if !extra.is_empty() {
-        parts.extend(split_command(&extra));
-    }
-    Some(
-        parts
-            .iter()
-            .map(|part| quote_arg_for_preview(part))
-            .collect::<Vec<_>>()
-            .join(" "),
-    )
+}
+
+/// Case-insensitive first non-empty value from a CSV row.
+pub fn row_value(row: &BTreeMap<String, String>, names: &[&str]) -> String {
+    ImportColumns::from_csv(row).value(names).to_owned()
+}
+
+/// Build a runnable command from CSV columns.
+pub fn build_raw_command_from_columns(row: &BTreeMap<String, String>) -> Option<String> {
+    ImportColumns::from_csv(row).command()
 }
 
 /// CSV reader configuration used by [`csv_rows_first_column_fallback`].
@@ -500,6 +520,15 @@ fn csv_rows_first_column_fallback_with_limits(
             ));
         }
         let record = record.map_err(|error| error.to_string())?;
+        if record
+            .iter()
+            .any(|value| value.chars().count() > max_line_chars)
+        {
+            return Err(format!(
+                "One CSV cell exceeds the {} KB safety limit.",
+                max_line_chars / 1024
+            ));
+        }
         // Flatten embedded newlines from quoted cells: one entry, one line.
         let first = normalize_cell_value(record.get(0));
         if first.is_empty() || first.starts_with('#') {
@@ -510,12 +539,6 @@ fn csv_rows_first_column_fallback_with_limits(
         }
         if skip_header && row_index == 0 && !looks_like_database_entry(&first) {
             continue;
-        }
-        if first.chars().count() > max_line_chars {
-            return Err(format!(
-                "One CSV command exceeds the {} KB safety limit.",
-                max_line_chars / 1024
-            ));
         }
         out.push(first);
     }
@@ -816,13 +839,22 @@ mod tests {
 
     #[test]
     fn columns_build_a_command_with_destination_and_extra_args() {
+        let command = build_raw_command_from_columns(&row(&[
+            ("url", "https://example.com/a"),
+            ("destination", "F:/My  Art"),
+            ("extra_args", "--range 1-2"),
+        ]))
+        .expect("command");
         assert_eq!(
-            build_raw_command_from_columns(&row(&[
-                ("url", "https://example.com/a"),
-                ("destination", "F:/My  Art"),
-                ("extra_args", "--range 1-2"),
-            ])),
-            Some("gallery-dl -d \"F:/My  Art\" https://example.com/a --range 1-2".to_owned())
+            split_command(&command),
+            [
+                "gallery-dl",
+                "-d",
+                "F:/My  Art",
+                "https://example.com/a",
+                "--range",
+                "1-2"
+            ]
         );
         assert_eq!(
             build_raw_command_from_columns(&row(&[("tag", "only")])),
@@ -897,6 +929,14 @@ mod tests {
         )
         .expect_err("line limit");
         assert!(error.contains("safety limit"));
+        let ignored_cell = csv_rows_first_column_fallback_with_limits(
+            "# note,123456789\n",
+            CsvDialect::csv(),
+            false,
+            100,
+            8,
+        );
+        assert!(ignored_cell.is_err());
     }
 
     #[test]

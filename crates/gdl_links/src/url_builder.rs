@@ -1197,7 +1197,24 @@ fn has_valid_http_shape(value: &str) -> bool {
         let Some(close) = bracketed.find(']') else {
             return false;
         };
-        if close == 0 {
+        let literal = &bracketed[..close];
+        let (address, zone) = literal
+            .split_once('%')
+            .map_or((literal, None), |(address, zone)| (address, Some(zone)));
+        let is_ipv6 = address.parse::<std::net::Ipv6Addr>().is_ok()
+            && zone.is_none_or(|zone| !zone.is_empty() && !zone.contains('%'));
+        let is_ipv_future = literal
+            .strip_prefix(['v', 'V'])
+            .and_then(|versioned| versioned.split_once('.'))
+            .is_some_and(|(version, value)| {
+                !version.is_empty()
+                    && version.bytes().all(|byte| byte.is_ascii_hexdigit())
+                    && !value.is_empty()
+                    && value.bytes().all(|byte| {
+                        byte.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=:".contains(&byte)
+                    })
+            });
+        if !is_ipv6 && !is_ipv_future {
             return false;
         }
         let after = &bracketed[close + 1..];
@@ -1213,7 +1230,7 @@ fn has_valid_http_shape(value: &str) -> bool {
         Some((host, port)) => (host, Some(port)),
         None => (hostport, None),
     };
-    !host.is_empty() && !host.contains(':') && port.is_none_or(is_valid_port)
+    !host.is_empty() && !host.contains([':', '[', ']', '\\']) && port.is_none_or(is_valid_port)
 }
 
 #[cfg(test)]
@@ -1876,6 +1893,9 @@ mod tests {
             Ok("HTTPS://x.com/artist".to_string())
         );
         assert!(validate_url_shape("https://x.com:8080/a").is_ok());
+        assert!(validate_url_shape("https://[2001:db8::1]:8080/a").is_ok());
+        assert!(validate_url_shape("https://[fe80::1%25eth0]/a").is_ok());
+        assert!(validate_url_shape("https://[v1.future]/a").is_ok());
         assert!(validate_url_shape("https://example.com:80:90/file.jpg").is_err());
         // Python rewraps its internal port error into the website message.
         for invalid in [
@@ -1885,6 +1905,11 @@ mod tests {
             "https://x.com:99999/a",
             "https:///a",
             "https://:pass@x.com/a",
+            "https://[example.com]/a",
+            "https://[127.0.0.1]/a",
+            "https://[::1]suffix/a",
+            "https://example.com]/a",
+            r"https://example.com\oops/a",
             "//x.com/a",
         ] {
             assert_eq!(

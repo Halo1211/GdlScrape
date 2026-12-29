@@ -12,6 +12,22 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub const FEATURE_DB: &str = "library.sqlite3";
 const SQLITE_MAX_INTEGER: i64 = i64::MAX;
 
+/// A temporary reservation of a due schedule, identified by the timestamps
+/// stored in its `next_run_at` and `updated_at` columns.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScheduleClaim {
+    pub claimed_at: f64,
+    pub retry_at: f64,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ScheduledRun {
+    pub schedule_id: i64,
+    pub due_at: f64,
+    pub claim: ScheduleClaim,
+    pub next_run_at: f64,
+}
+
 pub fn _finite_timestamp(value: &Value, field: &str) -> Result<f64, String> {
     let number = value.as_f64().or_else(|| value.as_str()?.parse().ok());
     match number.filter(|v| v.is_finite()) {
@@ -474,6 +490,12 @@ impl FeatureStore {
         Self::migrate_column(&tx, "run_items", "tag", "tag TEXT NOT NULL DEFAULT ''")?;
         Self::migrate_column(&tx, "run_items", "notes", "notes TEXT NOT NULL DEFAULT ''")?;
         Self::migrate_column(&tx, "runs", "owner_pid", "owner_pid INTEGER")?;
+        Self::migrate_column(&tx, "runs", "schedule_id", "schedule_id INTEGER")?;
+        Self::migrate_column(&tx, "runs", "schedule_due_at", "schedule_due_at REAL")?;
+        tx.execute_batch(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_schedule_occurrence
+            ON runs(schedule_id, schedule_due_at) WHERE schedule_id IS NOT NULL;",
+        )?;
         Self::migrate_column(
             &tx,
             "schedules",
@@ -536,6 +558,10 @@ impl FeatureStore {
 
     pub fn record_history(&self, record: &Value) -> rusqlite::Result<()> {
         let db = self.connect()?;
+        Self::insert_history(&db, record)
+    }
+
+    fn insert_history(db: &Connection, record: &Value) -> rusqlite::Result<()> {
         // Mirrors Python: str(record.get(k) or fallback), with a local-time
         // stamp when `time` is missing/falsy (time.strftime local time).
         let occurred_at = match record.get("time").filter(|v| json_python_truthy(v)) {
@@ -607,11 +633,12 @@ impl FeatureStore {
     }
 
     pub fn delete_library_entries(&self, ids: &[i64]) -> rusqlite::Result<()> {
-        let db = self.connect()?;
+        let mut db = self.connect()?;
+        let tx = db.transaction()?;
         for id in ids {
-            db.execute("DELETE FROM library_entries WHERE id=?1", [id])?;
+            tx.execute("DELETE FROM library_entries WHERE id=?1", [id])?;
         }
-        Ok(())
+        tx.commit()
     }
 
     pub fn update_library_result(
@@ -620,7 +647,16 @@ impl FeatureStore {
         status: &str,
         downloaded: i64,
     ) -> rusqlite::Result<()> {
-        self.connect()?.execute("UPDATE library_entries SET last_run_at=unixepoch('subsec'),last_status=?1,last_downloaded=?2,updated_at=unixepoch('subsec') WHERE url=?3",params![status,downloaded.max(0),gdl_core::redact_sensitive_text(url)])?;
+        Self::set_library_result(&self.connect()?, url, status, downloaded)
+    }
+
+    fn set_library_result(
+        db: &Connection,
+        url: &str,
+        status: &str,
+        downloaded: i64,
+    ) -> rusqlite::Result<()> {
+        db.execute("UPDATE library_entries SET last_run_at=unixepoch('subsec'),last_status=?1,last_downloaded=?2,updated_at=unixepoch('subsec') WHERE url=?3",params![status,downloaded.max(0),gdl_core::redact_sensitive_text(url)])?;
         Ok(())
     }
 
@@ -630,17 +666,17 @@ impl FeatureStore {
 
     pub fn migrate_jsonl_history(&self, source: impl AsRef<Path>) -> rusqlite::Result<usize> {
         let path = source.as_ref();
-        if path.exists() && !path.is_file() {
+        match std::fs::metadata(path) {
+            Ok(metadata) if metadata.is_file() => {}
+            Ok(_) => return Ok(0),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+            Err(error) => return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(error))),
+        };
+        if self.meta("jsonl_history_migrated")?.as_deref() == Some("1") {
             return Ok(0);
         }
-        let lines = if path.is_file() {
-            match _recent_bounded_jsonl_lines(path, 5 * 1024 * 1024, 64 * 1024) {
-                Ok(lines) => lines,
-                Err(_) => return Ok(0),
-            }
-        } else {
-            Vec::new()
-        };
+        let lines = _recent_bounded_jsonl_lines(path, 5 * 1024 * 1024, 64 * 1024)
+            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
         let mut db = self.connect()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let migrated: Option<String> = tx
@@ -712,12 +748,64 @@ impl FeatureStore {
         indices: &[usize],
         source: &str,
     ) -> rusqlite::Result<i64> {
-        let now = epoch_seconds();
+        self.begin_run_inner(jobs, indices, source, None)
+    }
+
+    /// Commit the run record and advancement of its reserved occurrence
+    /// together, before callers can launch a download process.
+    pub fn begin_scheduled_run(
+        &self,
+        jobs: &[Value],
+        indices: &[usize],
+        scheduled: ScheduledRun,
+    ) -> rusqlite::Result<i64> {
+        self.begin_run_inner(
+            jobs,
+            indices,
+            &format!("schedule:{}", scheduled.schedule_id),
+            Some(scheduled),
+        )
+    }
+
+    fn begin_run_inner(
+        &self,
+        jobs: &[Value],
+        indices: &[usize],
+        source: &str,
+        scheduled: Option<ScheduledRun>,
+    ) -> rusqlite::Result<i64> {
         let mut db = self.connect()?;
-        let tx = db.transaction()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let now = epoch_seconds();
+        if let Some(run) = scheduled {
+            let changed = tx.execute(
+                "UPDATE schedules SET next_run_at=?1,last_run_at=?2,updated_at=?2
+                 WHERE id=?3 AND enabled=1 AND next_run_at=?4 AND updated_at=?5
+                 AND ?2 < ?4 AND ?1 > ?2",
+                params![
+                    run.next_run_at,
+                    now,
+                    run.schedule_id,
+                    run.claim.retry_at,
+                    run.claim.claimed_at
+                ],
+            )?;
+            if changed == 0 {
+                return Err(rusqlite::Error::InvalidParameterName(
+                    "Schedule reservation expired or the schedule changed".into(),
+                ));
+            }
+        }
         tx.execute(
-            "INSERT INTO runs(started_at,status,source,owner_pid) VALUES(?,'running',?,?)",
-            params![now, source, std::process::id() as i64],
+            "INSERT INTO runs(started_at,status,source,owner_pid,schedule_id,schedule_due_at)
+             VALUES(?,'running',?,?,?,?)",
+            params![
+                now,
+                source,
+                std::process::id() as i64,
+                scheduled.map(|run| run.schedule_id),
+                scheduled.map(|run| run.due_at)
+            ],
         )?;
         let id = tx.last_insert_rowid();
         for &index in indices {
@@ -744,20 +832,112 @@ impl FeatureStore {
         message: &str,
     ) -> rusqlite::Result<()> {
         if let Some(id) = run_id.filter(|id| *id != 0) {
-            self.connect()?.execute("UPDATE run_items SET status=?,downloaded=?,skipped=?,return_code=?,message=?,updated_at=? WHERE run_id=? AND job_index=?",
-                params![status,downloaded.max(0),skipped.max(0),return_code,gdl_core::redact_sensitive_text(message),epoch_seconds(),id,job_index])?;
+            Self::set_run_item(
+                &self.connect()?,
+                id,
+                job_index,
+                status,
+                downloaded,
+                skipped,
+                return_code,
+                message,
+            )?;
         }
         Ok(())
     }
 
-    pub fn finish_run(&self, run_id: Option<i64>, status: &str) -> rusqlite::Result<()> {
-        if let Some(id) = run_id.filter(|id| *id != 0) {
-            self.connect()?.execute(
-                "UPDATE runs SET status=?,finished_at=? WHERE id=?",
-                params![status, epoch_seconds(), id],
-            )?;
+    #[allow(clippy::too_many_arguments)]
+    fn set_run_item(
+        db: &Connection,
+        id: i64,
+        job_index: i64,
+        status: &str,
+        downloaded: i64,
+        skipped: i64,
+        return_code: Option<i64>,
+        message: &str,
+    ) -> rusqlite::Result<()> {
+        let updated = db.execute("UPDATE run_items SET status=?,downloaded=?,skipped=?,return_code=?,message=?,updated_at=? WHERE run_id=? AND job_index=?",
+            params![status,downloaded.max(0),skipped.max(0),return_code,gdl_core::redact_sensitive_text(message),epoch_seconds(),id,job_index])?;
+        if updated != 1 {
+            return Err(rusqlite::Error::QueryReturnedNoRows);
         }
         Ok(())
+    }
+
+    pub fn write_job_outcome(
+        &self,
+        run_id: Option<i64>,
+        url: Option<&str>,
+        result: &gdl_core::JobResult,
+        history: Option<&Value>,
+    ) -> rusqlite::Result<()> {
+        let mut db = self.connect()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some(id) = run_id.filter(|id| *id != 0) {
+            Self::set_run_item(
+                &tx,
+                id,
+                result.idx as i64,
+                &result.status,
+                result.downloaded as i64,
+                result.skipped as i64,
+                result.rc.map(i64::from),
+                &result.message,
+            )?;
+        }
+        if let Some(history) = history {
+            Self::insert_history(&tx, history)?;
+        }
+        if let Some(url) = url {
+            Self::set_library_result(&tx, url, &result.status, result.downloaded as i64)?;
+        }
+        tx.commit()
+    }
+
+    pub fn finish_run(&self, run_id: Option<i64>, status: &str) -> rusqlite::Result<()> {
+        if let Some(id) = run_id.filter(|id| *id != 0) {
+            Self::set_run_finished(&self.connect()?, id, status)?;
+        }
+        Ok(())
+    }
+
+    fn set_run_finished(db: &Connection, id: i64, status: &str) -> rusqlite::Result<()> {
+        let updated = db.execute(
+            "UPDATE runs SET status=?1,finished_at=?2 WHERE id=?3 AND status='running'
+             AND (?1='start_cancelled' OR NOT EXISTS(
+               SELECT 1 FROM run_items WHERE run_id=?3 AND status IN ('queued','running')
+             ))",
+            params![status, epoch_seconds(), id],
+        )?;
+        if updated == 0 {
+            return Err(rusqlite::Error::InvalidParameterName(
+                "Run could not be finalized; its queued items remain available for recovery".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Retry a scheduled start that rolled back before workers could take
+    /// jobs, provided its schedule is still at the committed revision.
+    pub fn fail_run_start(&self, run_id: Option<i64>, retry_at: f64) -> rusqlite::Result<()> {
+        let Some(id) = run_id.filter(|id| *id != 0) else {
+            return Ok(());
+        };
+        let retry_at = _finite_timestamp(&Value::from(retry_at), "retry_at")
+            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
+        let mut db = self.connect()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        Self::set_run_finished(&tx, id, "start_failed")?;
+        tx.execute(
+            "UPDATE schedules SET next_run_at=?1,updated_at=?2
+             WHERE enabled=1 AND EXISTS (
+                SELECT 1 FROM runs WHERE id=?3 AND schedule_id=schedules.id
+                AND started_at=schedules.updated_at AND started_at=schedules.last_run_at
+             )",
+            params![retry_at, epoch_seconds(), id],
+        )?;
+        tx.commit()
     }
 
     pub fn interrupted_runs(&self) -> rusqlite::Result<Vec<Value>> {
@@ -824,6 +1004,69 @@ impl FeatureStore {
         let db = self.connect()?;
         json_rows(db.prepare("SELECT * FROM schedules WHERE enabled=1 AND next_run_at<=? ORDER BY next_run_at,id")?.query([now.unwrap_or_else(epoch_seconds)])?)
     }
+
+    pub fn next_due_schedule(&self, now: f64) -> rusqlite::Result<Option<Value>> {
+        let db = self.connect()?;
+        let mut statement = db.prepare(
+            "SELECT * FROM schedules WHERE enabled=1 AND next_run_at<=?
+             ORDER BY next_run_at,id LIMIT 1",
+        )?;
+        let mut rows = statement.query([now])?;
+        rows.next()?.map(row_to_json).transpose()
+    }
+    /// Reserve this exact revision before starting workers. If the process
+    /// crashes before starting, the reserved schedule becomes due again.
+    pub fn claim_due_schedule(
+        &self,
+        id: i64,
+        expected_due: f64,
+        expected_updated: f64,
+        claim: ScheduleClaim,
+    ) -> rusqlite::Result<bool> {
+        let changed = self.connect()?.execute(
+            "UPDATE schedules SET next_run_at=?1,updated_at=?2
+             WHERE id=?3 AND enabled=1 AND next_run_at=?4 AND updated_at=?5
+               AND next_run_at<=?2 AND ?1>?2",
+            params![
+                claim.retry_at,
+                claim.claimed_at,
+                id,
+                expected_due,
+                expected_updated
+            ],
+        )?;
+        Ok(changed == 1)
+    }
+
+    /// Complete only the reservation we own. Edits and toggles made by a
+    /// different instance after the reservation take precedence.
+    pub fn finish_schedule_claim(
+        &self,
+        id: i64,
+        claim: ScheduleClaim,
+        next_run_at: f64,
+        ran_at: Option<f64>,
+        enabled: bool,
+    ) -> rusqlite::Result<bool> {
+        let next_run_at = _finite_timestamp(&Value::from(next_run_at), "next_run_at")
+            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
+        let changed = self.connect()?.execute(
+            "UPDATE schedules
+             SET next_run_at=?1,last_run_at=COALESCE(?2,last_run_at),enabled=?3,updated_at=?4
+             WHERE id=?5 AND enabled=1 AND next_run_at=?6 AND updated_at=?7",
+            params![
+                next_run_at,
+                ran_at,
+                enabled,
+                epoch_seconds(),
+                id,
+                claim.retry_at,
+                claim.claimed_at
+            ],
+        )?;
+        Ok(changed == 1)
+    }
+
     pub fn advance_schedule(&self, id: i64, next: f64, ran: Option<f64>) -> rusqlite::Result<()> {
         let n = _finite_timestamp(&Value::from(next), "next_run_at")
             .map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
@@ -838,25 +1081,38 @@ impl FeatureStore {
     pub fn defer_schedule(&self, id: i64, next: f64) -> rusqlite::Result<()> {
         let n = _finite_timestamp(&Value::from(next), "next_run_at")
             .map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
-        self.connect()?.execute(
+        let changed = self.connect()?.execute(
             "UPDATE schedules SET next_run_at=?,updated_at=? WHERE id=?",
             params![n, epoch_seconds(), id],
         )?;
+        if changed == 0 {
+            return Err(rusqlite::Error::QueryReturnedNoRows);
+        }
         Ok(())
     }
     pub fn set_schedule_enabled(&self, id: i64, enabled: bool) -> rusqlite::Result<()> {
-        self.connect()?.execute(
-            "UPDATE schedules SET enabled=?,updated_at=? WHERE id=?",
-            params![enabled as i64, epoch_seconds(), id],
+        let updated = self.connect()?.execute(
+            "UPDATE schedules SET enabled=?1,updated_at=?2
+             WHERE id=?3 AND (?1=0 OR instr(command_text,?4)=0)",
+            params![enabled, epoch_seconds(), id, gdl_core::REDACTED],
         )?;
+        if updated == 0 {
+            let message = if enabled {
+                "Could not enable the schedule. Reload the list and remove any redacted credentials."
+            } else {
+                "Schedule no longer exists; reload the schedule list."
+            };
+            return Err(rusqlite::Error::ToSqlConversionFailure(message.into()));
+        }
         Ok(())
     }
     pub fn delete_schedules(&self, ids: &[i64]) -> rusqlite::Result<()> {
-        let db = self.connect()?;
+        let mut db = self.connect()?;
+        let tx = db.transaction()?;
         for id in ids {
-            db.execute("DELETE FROM schedules WHERE id=?", [id])?;
+            tx.execute("DELETE FROM schedules WHERE id=?", [id])?;
         }
-        Ok(())
+        tx.commit()
     }
     pub fn save_account(&self, values: &Value, id: Option<i64>) -> Result<i64, String> {
         let trim = |k: &str, default: &str| {
@@ -915,17 +1171,18 @@ impl FeatureStore {
         let marks = std::iter::repeat_n("?", unique.len())
             .collect::<Vec<_>>()
             .join(",");
-        let db = self.connect()?;
+        let mut db = self.connect()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let refs = {
-            let mut st = db.prepare(&format!(
-                "SELECT secret_ref FROM account_profiles WHERE id IN ({marks})"
+            let mut st = tx.prepare(&format!(
+                "SELECT DISTINCT secret_ref FROM account_profiles
+                 WHERE id IN ({marks}) AND secret_ref <> ''"
             ))?;
             st.query_map(rusqlite::params_from_iter(unique.iter()), |r| {
                 r.get::<_, String>(0)
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?
         };
-        let tx = db.unchecked_transaction()?;
         let now = epoch_seconds();
         let mut update_params = vec![rusqlite::types::Value::Real(now)];
         update_params.extend(unique.iter().copied().map(rusqlite::types::Value::Integer));
@@ -937,8 +1194,18 @@ impl FeatureStore {
             &format!("DELETE FROM account_profiles WHERE id IN ({marks})"),
             rusqlite::params_from_iter(unique.iter()),
         )?;
+        let mut unused_refs = Vec::new();
+        {
+            let mut remaining =
+                tx.prepare("SELECT EXISTS(SELECT 1 FROM account_profiles WHERE secret_ref=?1)")?;
+            for reference in refs {
+                if !remaining.query_row([&reference], |row| row.get::<_, bool>(0))? {
+                    unused_refs.push(reference);
+                }
+            }
+        }
         tx.commit()?;
-        Ok(refs.into_iter().filter(|s| !s.is_empty()).collect())
+        Ok(unused_refs)
     }
 }
 
@@ -951,6 +1218,114 @@ fn epoch_seconds() -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn schedule_and_recoverable_run_commit_as_one_occurrence() {
+        let path = temp_db();
+        let store = FeatureStore::new(&path).expect("store");
+        let now = epoch_seconds();
+        let due_at = now - 5.0;
+        let id = store
+            .save_schedule(
+                &serde_json::json!({
+                    "command_text": "https://example.com/a", "next_run_at": due_at
+                }),
+                None,
+            )
+            .expect("schedule");
+        let snapshot = store
+            .next_due_schedule(now)
+            .expect("check")
+            .expect("due schedule");
+        let revision = snapshot["updated_at"].as_f64().expect("revision");
+        let claim = ScheduleClaim {
+            claimed_at: now,
+            retry_at: now + 300.0,
+        };
+        assert!(
+            store
+                .claim_due_schedule(id, due_at, revision, claim)
+                .expect("claim")
+        );
+        let scheduled = ScheduledRun {
+            schedule_id: id,
+            due_at,
+            claim,
+            next_run_at: now + 600.0,
+        };
+        assert!(store.begin_scheduled_run(&[], &[0], scheduled).is_err());
+        let after_failure = store.list_schedules().expect("schedules");
+        assert_eq!(after_failure[0]["next_run_at"], claim.retry_at);
+        assert!(
+            store
+                .interrupted_runs()
+                .expect("recovery records")
+                .is_empty()
+        );
+        let jobs =
+            [serde_json::json!({"raw": "https://example.com/a", "url": "https://example.com/a"})];
+        let run_id = store
+            .begin_scheduled_run(&jobs, &[0], scheduled)
+            .expect("atomic start");
+        let reopened = FeatureStore::new(&path).expect("reopen after start");
+        assert!(
+            reopened
+                .begin_scheduled_run(&jobs, &[0], scheduled)
+                .is_err()
+        );
+        assert!(
+            reopened
+                .next_due_schedule(now + 350.0)
+                .expect("poll")
+                .is_none()
+        );
+        let rows = reopened.interrupted_runs().expect("recovery records");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["run_id"], run_id);
+        assert!(reopened.finish_run(Some(run_id), "finished").is_err());
+        reopened
+            .mark_run_item(Some(run_id), 0, "failed", 0, 0, Some(-1), "")
+            .expect("settle");
+        reopened
+            .fail_run_start(Some(run_id), claim.retry_at)
+            .expect("retry unlaunched run");
+        assert!(
+            reopened
+                .next_due_schedule(now + 350.0)
+                .expect("retry poll")
+                .is_some()
+        );
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn job_outcome_rolls_back_history_if_run_item_cannot_be_written() {
+        let path = temp_db();
+        let store = FeatureStore::new(&path).expect("store");
+        let jobs = [serde_json::json!({"url": "https://example.com/a"})];
+        let id = store.begin_run(&jobs, &[0], "manual").expect("run");
+        let record = serde_json::json!({"url":"https://example.com/a","status":"done"});
+        let absent = gdl_core::JobResult::new(1, "done");
+        assert!(
+            store
+                .write_job_outcome(
+                    Some(id),
+                    Some("https://example.com/a"),
+                    &absent,
+                    Some(&record)
+                )
+                .is_err()
+        );
+        assert!(store.list_history(10, "").expect("history").is_empty());
+        let result = gdl_core::JobResult::new(0, "done");
+        store
+            .write_job_outcome(Some(id), None, &result, Some(&record))
+            .expect("complete item");
+        store.finish_run(Some(id), "finished").expect("finalize");
+        assert_eq!(store.list_history(10, "").expect("history").len(), 1);
+        assert!(store.interrupted_runs().expect("recovery").is_empty());
+        let _ = std::fs::remove_file(path);
+    }
 
     fn temp_db() -> PathBuf {
         // The timestamp alone can repeat within one clock tick, which made
@@ -1054,12 +1429,84 @@ mod tests {
         store.save_schedule(&serde_json::json!({"command_text":"gallery-dl --password secret https://x", "enabled":true}), None).expect("save");
         let schedule = &store.list_schedules().expect("list")[0];
         assert_eq!(schedule["enabled"], 0);
+        let id = schedule["id"].as_i64().expect("schedule id");
+        assert!(store.set_schedule_enabled(id, true).is_err());
         assert!(
             schedule["command_text"]
                 .as_str()
                 .unwrap_or("")
                 .contains(gdl_core::REDACTED)
         );
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn only_one_connection_can_claim_a_due_schedule_revision() {
+        let path = temp_db();
+        let store = FeatureStore::new(&path).expect("store");
+        let id = store
+            .save_schedule(
+                &serde_json::json!({"command_text":"https://example.com/a","next_run_at":10}),
+                None,
+            )
+            .expect("schedule");
+        let snapshot = &store.due_schedules(Some(20.0)).expect("due")[0];
+        let revision = _finite_timestamp(&snapshot["updated_at"], "updated_at").expect("revision");
+        let claim = ScheduleClaim {
+            claimed_at: 20.0,
+            retry_at: 320.0,
+        };
+        let competing = ScheduleClaim {
+            claimed_at: 21.0,
+            retry_at: 321.0,
+        };
+        let other = FeatureStore::new(&path).expect("second store");
+        let (first, second) = std::thread::scope(|scope| {
+            let first = scope.spawn(|| {
+                store
+                    .claim_due_schedule(id, 10.0, revision, claim)
+                    .expect("first claim")
+            });
+            let second = scope.spawn(|| {
+                other
+                    .claim_due_schedule(id, 10.0, revision, competing)
+                    .expect("second claim")
+            });
+            (
+                first.join().expect("first thread"),
+                second.join().expect("second thread"),
+            )
+        });
+        assert_ne!(first, second);
+        let winner = if first { claim } else { competing };
+        assert!(
+            store
+                .due_schedules(Some(winner.retry_at - 1.0))
+                .expect("before lease expires")
+                .is_empty()
+        );
+        assert_eq!(
+            store
+                .due_schedules(Some(winner.retry_at))
+                .expect("after lease expires")
+                .len(),
+            1
+        );
+        store
+            .save_schedule(
+                &serde_json::json!({"command_text":"https://example.com/edit","next_run_at":900}),
+                Some(id),
+            )
+            .expect("edit schedule");
+        assert!(
+            !store
+                .finish_schedule_claim(id, winner, 600.0, Some(23.0), true)
+                .expect("complete stale claim")
+        );
+        let edited = &store.list_schedules().expect("saved schedule")[0];
+        assert_eq!(edited["command_text"], "https://example.com/edit");
+        assert_eq!(edited["next_run_at"].as_f64(), Some(900.0));
+        assert!(edited["last_run_at"].is_null());
         let _ = std::fs::remove_file(path);
     }
 
@@ -1224,11 +1671,69 @@ mod tests {
         let path = temp_db();
         let store = FeatureStore::new(&path).expect("initialize");
         let source = path.with_extension("jsonl");
+        assert_eq!(
+            store.migrate_jsonl_history(&source).expect("absent source"),
+            0
+        );
+        assert_eq!(
+            store
+                .meta("jsonl_history_migrated")
+                .expect("migration marker"),
+            None
+        );
         std::fs::write(&source, "{\"url\":\"https://example.org/a\"}\nnot-json\n").expect("source");
         assert_eq!(store.migrate_jsonl_history(&source).expect("migrate"), 1);
         assert_eq!(store.migrate_jsonl_history(&source).expect("once"), 0);
         assert_eq!(store.list_history(10, "").expect("history").len(), 1);
         let _ = std::fs::remove_file(source);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn deleting_one_account_keeps_references_used_by_other_profiles() {
+        let path = temp_db();
+        let store = FeatureStore::new(&path).expect("initialize");
+        let mut profile = serde_json::json!({
+            "name": "first", "site": "pixiv", "secret_ref": "account:shared"
+        });
+        let first = store.save_account(&profile, None).expect("first profile");
+        profile["name"] = serde_json::json!("second");
+        let second = store.save_account(&profile, None).expect("second profile");
+        assert!(
+            store
+                .delete_accounts(&[first])
+                .expect("delete first")
+                .is_empty()
+        );
+        assert_eq!(
+            store.delete_accounts(&[second]).expect("delete last"),
+            ["account:shared"]
+        );
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn batch_deletion_rolls_back_if_a_later_row_fails() {
+        let path = temp_db();
+        let store = FeatureStore::new(&path).expect("initialize");
+        let db = store.connect().expect("connection");
+        db.execute_batch(
+            "INSERT INTO library_entries(id,url,created_at,updated_at)
+             VALUES(1,'https://example.com/a',1,1),(2,'https://example.com/b',1,1);
+             INSERT INTO schedules(id,name,command_text,next_run_at,created_at,updated_at)
+             VALUES(1,'first','https://example.com/a',1,1,1),
+                   (2,'second','https://example.com/b',1,1,1);
+             CREATE TRIGGER reject_library_delete BEFORE DELETE ON library_entries
+             WHEN old.id=2 BEGIN SELECT RAISE(ABORT,'blocked'); END;
+             CREATE TRIGGER reject_schedule_delete BEFORE DELETE ON schedules
+             WHEN old.id=2 BEGIN SELECT RAISE(ABORT,'blocked'); END;",
+        )
+        .expect("fixture");
+        assert!(store.delete_library_entries(&[1, 2]).is_err());
+        assert!(store.delete_schedules(&[1, 2]).is_err());
+        assert_eq!(store.list_library("").expect("library").len(), 2);
+        assert_eq!(store.list_schedules().expect("schedules").len(), 2);
+        drop(db);
         let _ = std::fs::remove_file(path);
     }
 
@@ -1304,7 +1809,21 @@ mod tests {
             .nth(2)
             .unwrap_or_else(|| Path::new("."))
             .join("old");
-        let script = "import sys; sys.path.insert(0,sys.argv[1]); from gallery_dl_app.feature_store import FeatureStore; s=FeatureStore(sys.argv[2]); s.record_history({'time':'now','status':'done','url':'https://example.org/x'})";
+        // The legacy package initializer imports Qt. Load the actual storage
+        // module and its relative imports without initializing the GUI.
+        let script = r#"
+import sys
+from pathlib import Path
+from types import ModuleType
+
+package = ModuleType('gallery_dl_app')
+package.__path__ = [str(Path(sys.argv[1]) / 'gallery_dl_app')]
+sys.modules[package.__name__] = package
+from gallery_dl_app.feature_store import FeatureStore
+
+store = FeatureStore(sys.argv[2])
+store.record_history({'time': 'now', 'status': 'done', 'url': 'https://example.org/x'})
+"#;
         let result = std::process::Command::new(python)
             .args(["-I", "-c", script])
             .arg(root)

@@ -4,15 +4,17 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 use std::time::{Duration, Instant};
 
 use gdl_core::{DownloadJob, JobResult};
+use gdl_queue::services::{PreparedRun, RunPreparation};
 use gdl_queue::{QueueController, QueueServices};
-use gdl_store::FeatureStore;
+use gdl_store::{FeatureStore, ScheduledRun};
 use slint::{Color, Timer, TimerMode};
 
 use crate::pages;
+use crate::persistence::PersistenceWorker;
 
 #[allow(clippy::unwrap_used)]
 mod generated {
@@ -212,8 +214,7 @@ pub(crate) const SCHEDULE_CONFIRM_CONTEXT: &str = "schedule-start";
 
 pub(crate) struct GuiServices {
     messages: Arc<Mutex<Vec<(String, String, String)>>>,
-    store: Option<Arc<FeatureStore>>,
-    jobs_snapshot: Arc<Mutex<Vec<DownloadJob>>>,
+    persistence: Arc<Mutex<Option<PersistenceWorker>>>,
     confirm: Arc<Mutex<ConfirmState>>,
     account_context: Arc<Mutex<AccountConfigContext>>,
     secret_vault: Arc<gdl_store::SecretVault>,
@@ -225,6 +226,8 @@ struct AccountConfigContext {
     active_account_profile_id: Option<i64>,
     runtime_dir: PathBuf,
     run_config_path: Option<PathBuf>,
+    scheduled: Option<ScheduledRun>,
+    store_initializing: bool,
 }
 
 impl GuiServices {
@@ -236,6 +239,45 @@ impl GuiServices {
             level.to_owned(),
         ));
     }
+
+    fn write_db(
+        &self,
+        operation: &'static str,
+        write: impl FnOnce(&FeatureStore) -> Result<(), String> + Send + 'static,
+    ) -> Result<(), String> {
+        let Some(worker) = lock(&self.persistence).clone() else {
+            return Ok(());
+        };
+        let messages = Arc::clone(&self.messages);
+        worker.submit(move |store| {
+            if let Err(error) = write(store) {
+                let title = format!("Database error {operation}");
+                let mut messages = lock(&messages);
+                if !messages.iter().any(|(existing, ..)| existing == &title) {
+                    messages.push((
+                        title,
+                        gdl_core::redact_sensitive_text(&error),
+                        "error".into(),
+                    ));
+                }
+            }
+        })
+    }
+}
+
+fn job_history_record(job: &DownloadJob, result: &JobResult) -> serde_json::Value {
+    serde_json::json!({
+        "time": format_utc_timestamp(result.finished_at),
+        "status": result.status,
+        "service": job.service,
+        "id": job.ident,
+        "url": job.url,
+        "rc": result.rc,
+        "error_type": gdl_core::classify_error(&result.message),
+        "downloaded": result.downloaded,
+        "skipped": result.skipped,
+        "message": result.message,
+    })
 }
 
 impl QueueServices for GuiServices {
@@ -269,26 +311,88 @@ impl QueueServices for GuiServices {
         state.request(title, prompt)
     }
 
-    fn begin_run(
+    fn prepare_run(
         &mut self,
         jobs: &[DownloadJob],
         indices: &[usize],
         source: &str,
-    ) -> Result<i64, String> {
-        let Some(store) = &self.store else {
-            return Ok(0);
+        account_profile_id: Option<i64>,
+        use_active_default: bool,
+    ) -> RunPreparation {
+        let (config_path, runtime_dir, account_id, scheduled) = {
+            let mut context = lock(&self.account_context);
+            if context.store_initializing {
+                return RunPreparation::Ready(Err(
+                    "The feature store is still opening. Try again when it is ready.".into(),
+                ));
+            }
+            let account_id = if use_active_default {
+                context.active_account_profile_id
+            } else {
+                account_profile_id
+            };
+            (
+                context.config_path.clone(),
+                context.runtime_dir.clone(),
+                account_id,
+                context.scheduled.take(),
+            )
         };
-        let values: Vec<serde_json::Value> = jobs
-            .iter()
-            .map(|job| {
-                serde_json::json!({
-                    "raw": job.raw, "url": job.url, "tag": job.tag, "notes": job.notes,
+        let Some(worker) = lock(&self.persistence).clone() else {
+            return RunPreparation::Ready(if account_id.is_some() || scheduled.is_some() {
+                Err("The feature store is unavailable.".into())
+            } else {
+                Ok(PreparedRun {
+                    id: 0,
+                    account_config: None,
                 })
-            })
+            });
+        };
+        let source = source.to_owned();
+        let selected: Vec<_> = indices
+            .iter()
+            .map(|&index| (index, jobs[index].clone()))
             .collect();
-        store
-            .begin_run(&values, indices, source)
-            .map_err(|e| e.to_string())
+        let vault = Arc::clone(&self.secret_vault);
+        let context = Arc::clone(&self.account_context);
+        match worker.request(move |store| {
+            let mut manager = gdl_manage::SecureConfigManager::new(store, &vault, runtime_dir)
+                .with_config_path(config_path);
+            let path = manager.prepare_active_account_config(account_id, false, false)?;
+            let row_count = selected
+                .iter()
+                .map(|(index, _)| *index)
+                .max()
+                .map_or(0, |index| index + 1);
+            let mut values = vec![serde_json::Value::Null; row_count];
+            let mut indices = Vec::with_capacity(selected.len());
+            for (index, job) in selected {
+                indices.push(index);
+                values[index] = serde_json::json!({
+                    "raw": job.raw, "url": job.url, "tag": job.tag, "notes": job.notes,
+                });
+            }
+            let result = match scheduled {
+                Some(scheduled) => store.begin_scheduled_run(&values, &indices, scheduled),
+                None => store.begin_run(&values, &indices, &source),
+            };
+            match result {
+                Ok(id) => {
+                    lock(&context).run_config_path.clone_from(&path);
+                    Ok(PreparedRun {
+                        id,
+                        account_config: path.map(|path| path.to_string_lossy().into_owned()),
+                    })
+                }
+                Err(error) => {
+                    manager.cleanup_run_account_config();
+                    Err(format!("Could not create the run record: {error}"))
+                }
+            }
+        }) {
+            Ok(receiver) => RunPreparation::Pending(receiver),
+            Err(error) => RunPreparation::Ready(Err(error)),
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -302,27 +406,38 @@ impl QueueServices for GuiServices {
         return_code: Option<i32>,
         message: &str,
     ) -> Result<(), String> {
-        let Some(store) = &self.store else {
-            return Ok(());
-        };
-        store
-            .mark_run_item(
-                run_id,
-                index as i64,
-                status,
-                downloaded as i64,
-                skipped as i64,
-                return_code.map(i64::from),
-                message,
-            )
-            .map_err(|e| e.to_string())
+        let (status, message) = (status.to_owned(), message.to_owned());
+        self.write_db("saving run item", move |store| {
+            store
+                .mark_run_item(
+                    run_id,
+                    index as i64,
+                    &status,
+                    downloaded as i64,
+                    skipped as i64,
+                    return_code.map(i64::from),
+                    &message,
+                )
+                .map_err(|e| e.to_string())
+        })
     }
 
     fn finish_run(&mut self, run_id: Option<i64>, status: &str) -> Result<(), String> {
-        let Some(store) = &self.store else {
-            return Ok(());
-        };
-        store.finish_run(run_id, status).map_err(|e| e.to_string())
+        let status = status.to_owned();
+        self.write_db("finalizing run", move |store| {
+            store.finish_run(run_id, &status).map_err(|e| e.to_string())
+        })
+    }
+
+    fn fail_run_start(&mut self, run_id: Option<i64>) -> Result<(), String> {
+        self.write_db("recording failed start", move |store| {
+            store
+                .fail_run_start(
+                    run_id,
+                    gdl_queue::now_seconds() + gdl_manage::scheduler::SCHEDULE_RETRY_SECONDS,
+                )
+                .map_err(|error| error.to_string())
+        })
     }
 
     fn update_library_result(
@@ -331,35 +446,38 @@ impl QueueServices for GuiServices {
         status: &str,
         downloaded: usize,
     ) -> Result<(), String> {
-        let Some(store) = &self.store else {
-            return Ok(());
-        };
-        store
-            .update_library_result(url, status, downloaded as i64)
-            .map_err(|e| e.to_string())
+        let (url, status) = (url.to_owned(), status.to_owned());
+        self.write_db("updating library", move |store| {
+            store
+                .update_library_result(&url, &status, downloaded as i64)
+                .map_err(|e| e.to_string())
+        })
     }
 
-    fn write_history(&mut self, index: usize, result: &JobResult) -> Result<(), String> {
-        let Some(store) = &self.store else {
-            return Ok(());
-        };
-        let jobs = lock(&self.jobs_snapshot);
-        let Some(job) = jobs.get(index) else {
-            return Ok(());
-        };
-        let record = serde_json::json!({
-            "time": format_utc_timestamp(result.finished_at),
-            "status": result.status,
-            "service": job.service,
-            "id": job.ident,
-            "url": job.url,
-            "rc": result.rc,
-            "error_type": gdl_core::classify_error(&result.message),
-            "downloaded": result.downloaded,
-            "skipped": result.skipped,
-            "message": result.message,
-        });
-        store.record_history(&record).map_err(|e| e.to_string())
+    fn write_history(&mut self, job: &DownloadJob, result: &JobResult) -> Result<(), String> {
+        let record = job_history_record(job, result);
+        self.write_db("saving history", move |store| {
+            store.record_history(&record).map_err(|e| e.to_string())
+        })
+    }
+
+    fn write_job_outcome(
+        &mut self,
+        run_id: Option<i64>,
+        job: Option<&DownloadJob>,
+        result: &JobResult,
+        record_history: bool,
+    ) -> Result<(), String> {
+        let history = job
+            .filter(|_| record_history)
+            .map(|job| job_history_record(job, result));
+        let url = job.map(|job| job.url.clone());
+        let result = result.clone();
+        self.write_db("saving job outcome", move |store| {
+            store
+                .write_job_outcome(run_id, url.as_deref(), &result, history.as_ref())
+                .map_err(|error| error.to_string())
+        })
     }
 
     fn prepare_active_account_config(
@@ -367,27 +485,13 @@ impl QueueServices for GuiServices {
         account_profile_id: Option<i64>,
         use_active_default: bool,
     ) -> Result<Option<String>, String> {
-        let Some(store) = &self.store else {
-            let context = lock(&self.account_context);
-            if (use_active_default && context.active_account_profile_id.is_some())
-                || (!use_active_default && account_profile_id.is_some())
-            {
-                return Err("Account profiles are unavailable because the feature store could not be opened.".to_owned());
-            }
-            return Ok(None);
-        };
-        let mut context = lock(&self.account_context);
-        let mut manager = gdl_manage::SecureConfigManager::new(
-            store,
-            &self.secret_vault,
-            context.runtime_dir.clone(),
-        )
-        .with_config_path(context.config_path.clone())
-        .with_active_account_profile_id(context.active_account_profile_id);
-        let path =
-            manager.prepare_active_account_config(account_profile_id, use_active_default, false)?;
-        context.run_config_path = path.clone();
-        Ok(path.map(|path| path.to_string_lossy().into_owned()))
+        let context = lock(&self.account_context);
+        if (use_active_default && context.active_account_profile_id.is_some())
+            || (!use_active_default && account_profile_id.is_some())
+        {
+            return Err("Use background run preparation to apply an account profile.".to_owned());
+        }
+        Ok(None)
     }
 
     fn cleanup_run_account_config(&mut self) {
@@ -410,12 +514,16 @@ pub(crate) struct App {
     pub controller: QueueController,
     pub messages: Arc<Mutex<Vec<(String, String, String)>>>,
     pub store: Option<Arc<FeatureStore>>,
-    pub jobs_snapshot: Arc<Mutex<Vec<DownloadJob>>>,
+    pub(crate) persistence: Option<PersistenceWorker>,
+    persistence_slot: Arc<Mutex<Option<PersistenceWorker>>>,
+    database_startup: Option<mpsc::Receiver<Result<DatabaseStartup, String>>>,
+    recovery_pending: Vec<i64>,
+    pub history_requests: pages::history::HistoryRequests,
     pub app_dir: PathBuf,
     pub confirm_state: Arc<Mutex<ConfirmState>>,
     /// UI action to re-run when the confirmation popup is confirmed.
     pub pending_resume: Option<String>,
-    pub pending_output_by_tag: Option<String>,
+    pub pending_output_by_tag: Option<(String, String)>,
     pub clipboard_inbox: gdl_manage::ClipboardInbox,
     /// Visible queue row -> real job index (after filtering).
     pub visible_map: Vec<usize>,
@@ -458,46 +566,33 @@ pub(crate) struct App {
     /// Cached cookies.txt validation keyed by path plus file stamp, so typing
     /// in the composer does not re-read the file on every keystroke.
     pub composer_cookies_check: Option<((String, String), Option<String>)>,
-    pub pending_schedule_advances: BTreeMap<i64, (f64, f64)>,
+    schedule_poll: Option<mpsc::Receiver<SchedulePollResult>>,
+    manage_db: Option<mpsc::Receiver<ManageDbResult>>,
+    closing_requested: bool,
     pub last_schedule_poll: Instant,
     pub last_clipboard_poll: Instant,
     last_session_autosave: Instant,
     account_context: Arc<Mutex<AccountConfigContext>>,
-    /// Warning to show once the window exists (e.g. a recovered corrupt
-    /// database); `run_gui` opens it as the message dialog.
-    startup_notice: Option<(String, String)>,
 }
 
 impl App {
     fn new() -> Self {
         let app_dir = app_dir_path();
-        let store_path = app_dir.join(gdl_store::FEATURE_DB);
-        let store = FeatureStore::new(&store_path)
-            .map(Arc::new)
-            .inspect_err(|error| {
-                eprintln!("feature store unavailable: {error}");
+        let (startup_sender, startup_receiver) = mpsc::channel();
+        let startup_dir = app_dir.clone();
+        let database_startup = std::thread::Builder::new()
+            .name("gdlscrape-database-startup".to_owned())
+            .spawn(move || {
+                let _ = startup_sender.send(DatabaseStartup::open(&startup_dir));
             })
-            .ok();
-        let mut recovered_notice = None;
-        if let Some(store) = &store {
-            match gdl_manage::legacy_history_path() {
-                Ok(path) => {
-                    if let Err(error) = migrate_legacy_history(store, &path) {
-                        eprintln!("legacy history migration failed: {error}");
-                    }
-                }
-                Err(error) => eprintln!("legacy history path unavailable: {error}"),
-            }
-            recovered_notice = gdl_manage::start_management_services(
-                store,
-                &gdl_manage::secure_runtime_dir_in(&app_dir),
-            );
-        }
+            .inspect_err(|error| eprintln!("feature store startup unavailable: {error}"))
+            .ok()
+            .map(|_| startup_receiver);
         let messages = Arc::new(Mutex::new(Vec::new()));
-        let jobs_snapshot = Arc::new(Mutex::new(Vec::new()));
         let confirm_state = Arc::new(Mutex::new(ConfirmState::new()));
         let account_context = Arc::new(Mutex::new(AccountConfigContext {
             runtime_dir: gdl_manage::secure_runtime_dir_in(&app_dir),
+            store_initializing: database_startup.is_some(),
             ..AccountConfigContext::default()
         }));
         let secret_vault = Arc::new(gdl_store::SecretVault::new(
@@ -505,10 +600,10 @@ impl App {
                 .unwrap_or_else(|_| std::path::PathBuf::from("."))
                 .join(gdl_store::VAULT_FILE),
         ));
+        let persistence_slot = Arc::new(Mutex::new(None));
         let services = GuiServices {
             messages: Arc::clone(&messages),
-            store: store.clone(),
-            jobs_snapshot: Arc::clone(&jobs_snapshot),
+            persistence: Arc::clone(&persistence_slot),
             confirm: Arc::clone(&confirm_state),
             account_context: Arc::clone(&account_context),
             secret_vault: Arc::clone(&secret_vault),
@@ -535,22 +630,18 @@ impl App {
         // The queue crate's minimal autosave contains a raw executable path;
         // the GUI writes the full, redacted session payload on its timer.
         controller.autosave_path = None;
-        // Replay the Python `AppWindow.__init__` order: env probe, then
-        // counts.  (`_load_autosave_silently` runs on a worker thread from
-        // `run_gui` and posts the editor text back to the GUI thread.)
+        // Replay the Python `AppWindow.__init__` order: env probe, then counts.
         let _ = controller.refresh_env();
         let _ = controller.update_counts();
-        // Surface a recovered corrupt database instead of silently showing an
-        // empty library (Python logs it and opens a warning dialog).
-        let startup_notice = recovered_notice.map(|notice| {
-            controller.append_log(&notice.log_line);
-            (notice.title, notice.message)
-        });
         Self {
             controller,
             messages,
-            store,
-            jobs_snapshot,
+            store: None,
+            persistence: None,
+            persistence_slot,
+            database_startup,
+            recovery_pending: Vec::new(),
+            history_requests: pages::history::HistoryRequests::default(),
             app_dir,
             confirm_state,
             pending_resume: None,
@@ -581,18 +672,14 @@ impl App {
             composer_stage2: pages::composer::Stage2State::default(),
             composer_last_oauth_index: None,
             composer_cookies_check: None,
-            pending_schedule_advances: BTreeMap::new(),
+            schedule_poll: None,
+            manage_db: None,
+            closing_requested: false,
             last_schedule_poll: Instant::now(),
             last_clipboard_poll: Instant::now(),
             last_session_autosave: Instant::now(),
             account_context,
-            startup_notice,
         }
-    }
-
-    fn sync_jobs_snapshot(&self) {
-        let mut snapshot = lock(&self.jobs_snapshot);
-        *snapshot = self.controller.jobs.clone();
     }
 
     pub(crate) fn sync_account_context(&self) {
@@ -624,7 +711,7 @@ impl App {
 pub(crate) fn refresh(window: &AppWindow, app: &mut App, rebuild_models: bool) {
     let controller = &mut app.controller;
     let counts = controller.update_counts();
-    let running = controller.active_workers > 0;
+    let running = controller.is_busy();
     let flags = controller.running_ui_flags(running);
     let indonesian = controller.ui_is_indonesian();
 
@@ -725,11 +812,6 @@ pub(crate) fn refresh(window: &AppWindow, app: &mut App, rebuild_models: bool) {
         window.set_log_text(log_text.into());
     }
 
-    {
-        let mut snapshot = lock(&app.jobs_snapshot);
-        *snapshot = controller.jobs.clone();
-    }
-
     if rebuild_models || app.models_dirty {
         pages::transfers::build_queue_model(window, app);
         pages::workers::build_worker_model(window, app);
@@ -738,43 +820,209 @@ pub(crate) fn refresh(window: &AppWindow, app: &mut App, rebuild_models: bool) {
 }
 
 /// Poll the controller (debounce, delayed start, worker events) — the
-/// Slint equivalent of the Python QTimer/eta timers.  Runs on the GUI
-/// thread but only touches in-memory state; all blocking work is spawned.
+/// Slint equivalent of the Python QTimer/ETA timers. The GUI thread
+/// owns controller updates and the scheduler dispatch.
+fn begin_close(app: &mut App) {
+    if app.closing_requested {
+        return;
+    }
+    app.closing_requested = true;
+    app.controller.delayed_start_at = None;
+    app.controller.stop_download();
+    pages::composer::stop_oauth_process(app);
+    app.controller
+        .append_log("[app] closing after worker and database cleanup");
+}
+
+fn ready_to_close(app: &App) -> bool {
+    app.closing_requested
+        && !app.controller.is_busy()
+        && app.schedule_poll.is_none()
+        && app.manage_db.is_none()
+        && !app.history_requests.is_clearing()
+        && app
+            .persistence
+            .as_ref()
+            .is_none_or(|worker| !worker.is_busy())
+}
+
+struct DatabaseStartup {
+    store: Arc<FeatureStore>,
+    worker: PersistenceWorker,
+    notice: Option<gdl_manage::state::RecoveredDatabaseNotice>,
+    history: Result<Vec<serde_json::Value>, String>,
+    interrupted: Result<Vec<serde_json::Value>, String>,
+    gallery_dl: Option<String>,
+}
+
+impl DatabaseStartup {
+    fn open(app_dir: &Path) -> Result<Self, String> {
+        let store = Arc::new(
+            FeatureStore::new(app_dir.join(gdl_store::FEATURE_DB))
+                .map_err(|error| error.to_string())?,
+        );
+        if let Err(error) = migrate_legacy_history(&store, &app_dir.join("job_history.jsonl")) {
+            eprintln!("legacy history migration failed: {error}");
+        }
+        let notice = gdl_manage::start_management_services(
+            &store,
+            &gdl_manage::secure_runtime_dir_in(app_dir),
+        );
+        let history = store
+            .list_history(500, "")
+            .map_err(|error| error.to_string());
+        let interrupted = store.interrupted_runs().map_err(|error| error.to_string());
+        let gallery_dl = if interrupted.as_ref().is_ok_and(|rows| !rows.is_empty()) {
+            gdl_core::find_gallery_dl_external()
+        } else {
+            None
+        };
+        let worker =
+            PersistenceWorker::new(Arc::clone(&store)).map_err(|error| error.to_string())?;
+        Ok(Self {
+            store,
+            worker,
+            notice,
+            history,
+            interrupted,
+            gallery_dl,
+        })
+    }
+}
+
+fn submit_recovery_resolution(
+    worker: &PersistenceWorker,
+    messages: Arc<Mutex<Vec<(String, String, String)>>>,
+    ids: Vec<i64>,
+) -> Result<(), String> {
+    worker.submit(move |store| {
+        if let Err(error) = store.resolve_interrupted_runs(&ids) {
+            lock(&messages).push((
+                "Recovery database".into(),
+                gdl_core::redact_sensitive_text(&error.to_string()),
+                "error".into(),
+            ));
+        }
+    })
+}
+
+struct StartupRecovery {
+    interrupted: Result<Vec<serde_json::Value>, String>,
+    worker: PersistenceWorker,
+    messages: Arc<Mutex<Vec<(String, String, String)>>>,
+}
+
+impl gdl_manage::RecoveryStore for StartupRecovery {
+    fn interrupted_runs(&self) -> Result<Vec<serde_json::Value>, String> {
+        self.interrupted.clone()
+    }
+
+    fn resolve_interrupted_runs(&self, ids: &[i64]) -> Result<(), String> {
+        submit_recovery_resolution(&self.worker, Arc::clone(&self.messages), ids.to_vec())
+    }
+}
+
+fn poll_database_startup(window: &AppWindow, app: &mut App) {
+    let Some(receiver) = app.database_startup.take() else {
+        return;
+    };
+    let result = match receiver.try_recv() {
+        Ok(result) => result,
+        Err(mpsc::TryRecvError::Empty) => {
+            app.database_startup = Some(receiver);
+            return;
+        }
+        Err(mpsc::TryRecvError::Disconnected) => {
+            Err("Database initialization stopped unexpectedly.".into())
+        }
+    };
+    lock(&app.account_context).store_initializing = false;
+    let startup = match result {
+        Ok(startup) => startup,
+        Err(error) => {
+            app.controller
+                .append_log(&format!("[database] opening feature store failed: {error}"));
+            return;
+        }
+    };
+    *lock(&app.persistence_slot) = Some(startup.worker.clone());
+    app.persistence = Some(startup.worker.clone());
+    app.store = Some(startup.store);
+    if app.closing_requested {
+        return;
+    }
+    if let Some(notice) = startup.notice {
+        app.controller.append_log(&notice.log_line);
+        window.set_message_title(notice.title.into());
+        window.set_message_text(notice.message.into());
+        window.set_show_message(true);
+    }
+    match startup.history {
+        Ok(history) => pages::history::show_history_records(window, &history),
+        Err(error) => app
+            .controller
+            .append_log(&format!("[history] startup refresh failed: {error}")),
+    }
+    if app.controller.gdl_cmd.is_empty()
+        && window.get_gdl_cmd_text().is_empty()
+        && let Some(command) = startup.gallery_dl
+    {
+        window.set_gdl_cmd_text(command.as_str().into());
+        app.controller.gdl_cmd = command;
+    }
+    let store = StartupRecovery {
+        interrupted: startup.interrupted,
+        worker: startup.worker,
+        messages: Arc::clone(&app.messages),
+    };
+    let mut ui = GuiRecoveryUi { window, app };
+    if let Err(error) = gdl_manage::offer_crash_recovery(&store, &mut ui, 0, false) {
+        ui.app.controller.append_log(&format!("[recovery] {error}"));
+    }
+    if window.get_show_manage() {
+        submit_manage_db(window, ui.app, "manage");
+    }
+}
+
 pub(crate) fn poll(window: &AppWindow, app_arc: &Arc<Mutex<App>>) {
     let mut autosave_due = false;
+    let close;
     {
         let Ok(mut app) = app_arc.lock() else {
             return;
         };
+        poll_database_startup(window, &mut app);
         let debounced = app.controller.poll_debounce();
         lock(&app.confirm_state).context = Some(DELAYED_START_RESUME_ACTION.to_owned());
         // The delayed start can fire long after the last manual action.
         app.sync_account_context();
         let delayed = app.controller.poll_delayed_start();
         lock(&app.confirm_state).context = None;
-        let drained = app.controller.drain_worker_events();
-        if app.last_schedule_poll.elapsed() >= SCHEDULE_POLL_INTERVAL {
-            app.last_schedule_poll = Instant::now();
-            if let Some(store) = app.store.clone() {
-                lock(&app.confirm_state).context = Some(SCHEDULE_CONFIRM_CONTEXT.to_owned());
-                {
-                    let mut host = GuiSchedulerHost {
-                        window,
-                        app: &mut app,
-                        store: &store,
-                    };
-                    gdl_manage::poll_schedules(&mut host);
-                }
-                lock(&app.confirm_state).context = None;
+        let had_scheduled_queue = app.controller.scheduled_queue_restore.is_some();
+        let prepared = app.controller.poll_pending_start();
+        if let Some(started) = prepared {
+            let ids = std::mem::take(&mut app.recovery_pending);
+            if started
+                && !ids.is_empty()
+                && let Some(worker) = app.persistence.as_ref()
+            {
+                let _ = submit_recovery_resolution(worker, Arc::clone(&app.messages), ids);
             }
         }
+        let (_, worker_models_changed) = app.controller.drain_worker_events_up_to(256);
+        if had_scheduled_queue && app.controller.scheduled_queue_restore.is_none() {
+            window.set_commands_text(app.controller.editor_text.as_str().into());
+        }
+        poll_manage_db(window, &mut app);
+        poll_schedule(window, &mut app);
         if app.last_session_autosave.elapsed() >= SESSION_AUTOSAVE_INTERVAL {
             app.last_session_autosave = Instant::now();
             autosave_due = true;
         }
-        let rebuild = debounced.is_some() || delayed.is_some() || drained > 0;
+        let rebuild =
+            debounced.is_some() || delayed.is_some() || prepared.is_some() || worker_models_changed;
         if window.get_show_manage()
-            && app.controller.active_workers == 0
+            && !app.controller.is_busy()
             && app.clipboard_inbox.enabled
             && app.last_clipboard_poll.elapsed() >= CLIPBOARD_POLL_INTERVAL
         {
@@ -801,14 +1049,17 @@ pub(crate) fn poll(window: &AppWindow, app_arc: &Arc<Mutex<App>>) {
                 }
             }
         }
-        if drained > 0 {
-            app.models_dirty = true;
-        }
         refresh(window, &mut app, rebuild);
         // Worker events and delayed/scheduled starts queue service messages
         // during the poll itself; surface them now instead of leaving them
         // stale until the next click.
         show_first_message(window, &mut app);
+        close = ready_to_close(&app);
+    }
+    if close {
+        pages::run::autosave_full_session_sync(window, app_arc);
+        let _ = window.hide();
+        return;
     }
     if autosave_due {
         pages::run::autosave_full_session(window, app_arc);
@@ -921,6 +1172,7 @@ pub(crate) fn handle_confirm_approved(window: &AppWindow, app_arc: &Arc<Mutex<Ap
 pub(crate) fn handle_confirm_cancelled(window: &AppWindow, app_arc: &Arc<Mutex<App>>) {
     if let Ok(mut app) = app_arc.lock() {
         app.pending_resume = None;
+        app.pending_output_by_tag = None;
         lock(&app.confirm_state).cancel();
     }
     window.set_show_confirm(false);
@@ -1040,7 +1292,6 @@ pub(crate) fn sync_settings_from_window(window: &AppWindow, app: &mut App) {
         "English".to_owned()
     };
     app.sync_account_context();
-    app.sync_jobs_snapshot();
 }
 
 // ---------------------------------------------------------------------------
@@ -1166,22 +1417,7 @@ fn pull_link_builder(window: &AppWindow, app: &mut App) {
 }
 
 fn push_manage(window: &AppWindow, app: &mut App) {
-    let store = app.store.clone();
     let active_id = app.active_account_profile_id;
-    if let Some(store) = store.as_ref() {
-        if app.manage.accounts.is_empty() {
-            pages::manage::refresh_accounts(&mut app.manage, store);
-        }
-        if app.manage.schedules.is_empty() {
-            pages::manage::refresh_schedules(&mut app.manage, store);
-        }
-        if app.manage.library.is_empty() {
-            pages::manage::refresh_library(&mut app.manage, store);
-        }
-        if app.manage.history.is_empty() {
-            pages::manage::refresh_history(&mut app.manage, store);
-        }
-    }
     window.set_manage_active_tab(app.manage.active_tab);
     let account_rows = pages::manage::account_rows(&app.manage, active_id);
     window.set_manage_account_rows(slint::ModelRc::new(slint::VecModel::from(account_rows)));
@@ -1395,13 +1631,172 @@ fn run_manage_cache_action(
     }
 }
 
+struct ManageDbResult {
+    action: String,
+    state: pages::manage::ManageState,
+    active: Option<Option<i64>>,
+    confirmation: Option<PendingConfirm>,
+}
+
+fn submit_manage_db(window: &AppWindow, app: &mut App, action: &str) {
+    if app.manage_db.is_some() || app.closing_requested {
+        return;
+    }
+    let Some(worker) = app.persistence.clone() else {
+        app.controller
+            .append_log("[manage] feature store unavailable");
+        return;
+    };
+    let jobs = if action == "manage-library-add-queue" {
+        if !app
+            .controller
+            .replace_editor_text(window.get_commands_text().to_string())
+        {
+            show_first_message(window, app);
+            return;
+        }
+        app.models_dirty = true;
+        app.controller.jobs.clone()
+    } else {
+        Vec::new()
+    };
+    let mut state = app.manage.clone();
+    let active = app.active_account_profile_id;
+    let vault = Arc::clone(&app.secret_vault);
+    let action = action.to_owned();
+    let search = action == "manage-library-search";
+    let mut approved = std::mem::take(&mut lock(&app.confirm_state).approved);
+    match worker.request(move |store| {
+        let mut confirmation = None;
+        let mut confirm = |title: &str, prompt: &str| {
+            if std::mem::take(&mut approved) {
+                return true;
+            }
+            confirmation = Some(PendingConfirm {
+                title: title.to_owned(),
+                prompt: prompt.to_owned(),
+                resume_action: Some(action.clone()),
+            });
+            false
+        };
+        let mut account_change = None;
+        use pages::manage;
+        match action.as_str() {
+            "manage" => {
+                manage::refresh_accounts(&mut state, store);
+                manage::refresh_schedules(&mut state, store);
+                manage::refresh_library(&mut state, store);
+                manage::refresh_history(&mut state, store);
+            }
+            "manage-account-save" => manage::save_account(&mut state, store, &vault, &mut confirm),
+            "manage-account-use" => {
+                account_change = manage::activate_account(&mut state, store, &vault).map(Some)
+            }
+            "manage-account-forget-secret" => {
+                manage::forget_account_secret(&mut state, store, &vault, &mut confirm)
+            }
+            "manage-account-delete" => {
+                let mut next = active;
+                manage::delete_account(&mut state, store, &vault, &mut next, &mut confirm);
+                if next != active {
+                    account_change = Some(next);
+                }
+            }
+            "manage-tab-4" => manage::refresh_accounts(&mut state, store),
+            "manage-tab-2" => manage::refresh_schedules(&mut state, store),
+            "manage-schedule-save" => manage::save_schedule(&mut state, store, &mut confirm),
+            "manage-schedule-toggle" => manage::toggle_schedule(&mut state, store),
+            "manage-schedule-delete" => manage::delete_schedule(&mut state, store),
+            "manage-schedule-advance" => manage::advance_schedule(&mut state, store),
+            "manage-schedule-defer" => manage::defer_schedule(&mut state, store),
+            "manage-tab-1" | "manage-library-refresh" | "manage-library-search" => {
+                manage::refresh_library(&mut state, store)
+            }
+            "manage-library-add-queue" => {
+                manage::add_library_from_queue(&mut state, store, &jobs, active)
+            }
+            "manage-library-delete" => manage::delete_selected_library(&mut state, store),
+            "manage-history-refresh" => manage::refresh_history(&mut state, store),
+            _ => {}
+        }
+        ManageDbResult {
+            action,
+            state,
+            active: account_change,
+            confirmation,
+        }
+    }) {
+        Ok(receiver) => {
+            app.manage_db = Some(receiver);
+            window.set_manage_db_busy(!search);
+        }
+        Err(error) => app.controller.append_log(&format!("[manage] {error}")),
+    }
+}
+
+fn poll_manage_db(window: &AppWindow, app: &mut App) {
+    let Some(receiver) = app.manage_db.take() else {
+        return;
+    };
+    match receiver.try_recv() {
+        Ok(result) => {
+            window.set_manage_db_busy(false);
+            if let Some(confirmation) = result.confirmation {
+                if window.get_show_manage() && !app.closing_requested {
+                    lock(&app.confirm_state).pending.push_back(confirmation);
+                }
+                return;
+            }
+            if result.action == "manage-library-search" {
+                let latest = window.get_manage_library_search().to_string();
+                if result.state.library_search != latest {
+                    app.manage.library_search = latest;
+                    if window.get_show_manage() {
+                        submit_manage_db(window, app, "manage-library-search");
+                    }
+                    return;
+                }
+                pull_manage_account_form(window, app);
+                pull_manage_schedule_form(window, app);
+                let selected = app.manage.selected_library_id();
+                app.manage.library = result.state.library;
+                app.manage.library_status = result.state.library_status;
+                app.manage.selected_library = app
+                    .manage
+                    .library
+                    .iter()
+                    .position(|record| {
+                        record.get("id").and_then(serde_json::Value::as_i64) == selected
+                    })
+                    .map_or(-1, |index| index as i32);
+            } else {
+                app.manage = result.state;
+            }
+            if let Some(active) = result.active {
+                app.active_account_profile_id = active;
+                app.controller.active_account_profile_id = active;
+                app.sync_account_context();
+            }
+            push_manage(window, app);
+        }
+        Err(mpsc::TryRecvError::Empty) => app.manage_db = Some(receiver),
+        Err(mpsc::TryRecvError::Disconnected) => {
+            window.set_manage_db_busy(false);
+            app.controller
+                .append_log("[manage] database request stopped unexpectedly");
+        }
+    }
+}
+
 fn handle_manage_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &str) {
     let Ok(mut app) = app_arc.lock() else {
         return;
     };
+    if app.manage_db.is_some() || app.closing_requested {
+        return;
+    }
     pull_manage_account_form(window, &mut app);
     pull_manage_schedule_form(window, &mut app);
-    let store = app.store.clone();
     let confirmation = Arc::clone(&app.confirm_state);
     let mut confirm = |title: &str, prompt: &str| lock(&confirmation).request(title, prompt);
     match action {
@@ -1413,13 +1808,8 @@ fn handle_manage_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &
             {
                 app.manage.active_tab = tab;
             }
-            if let Some(store) = store.as_ref() {
-                match app.manage.active_tab {
-                    1 => pages::manage::refresh_library(&mut app.manage, store),
-                    2 => pages::manage::refresh_schedules(&mut app.manage, store),
-                    4 => pages::manage::refresh_accounts(&mut app.manage, store),
-                    _ => {}
-                }
+            if matches!(app.manage.active_tab, 1 | 2 | 4) {
+                submit_manage_db(window, &mut app, action);
             }
         }
         "manage-account-new" => pages::manage::new_account(&mut app.manage),
@@ -1475,23 +1865,6 @@ fn handle_manage_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &
                 }
             }
         }
-        "manage-account-save" => {
-            if let Some(store) = store.as_ref() {
-                let vault = Arc::clone(&app.secret_vault);
-                pages::manage::save_account(&mut app.manage, store, &vault, &mut confirm);
-            } else {
-                app.manage.account_status = "Store unavailable.".to_owned();
-            }
-        }
-        "manage-account-use" => {
-            if let Some(store) = store.as_ref() {
-                let vault = Arc::clone(&app.secret_vault);
-                if let Some(id) = pages::manage::activate_account(&mut app.manage, store, &vault) {
-                    app.active_account_profile_id = Some(id);
-                    app.controller.active_account_profile_id = Some(id);
-                }
-            }
-        }
         "manage-account-oauth" => {
             use gdl_manage::accounts::{AccountActionOutcome, prepare_account_action};
             let Some(record) = usize::try_from(app.manage.selected_account)
@@ -1528,77 +1901,23 @@ fn handle_manage_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &
         "manage-account-clear-site-cache" => {
             run_manage_cache_action(window, app_arc, &mut app, "clear_site", &mut confirm);
         }
-        "manage-account-forget-secret" => {
-            if let Some(store) = store.as_ref() {
-                let vault = Arc::clone(&app.secret_vault);
-                pages::manage::forget_account_secret(&mut app.manage, store, &vault, &mut confirm);
-            }
-        }
-        "manage-account-delete" => {
-            if let Some(store) = store.as_ref() {
-                let mut active = app.active_account_profile_id;
-                let vault = Arc::clone(&app.secret_vault);
-                pages::manage::delete_account(
-                    &mut app.manage,
-                    store,
-                    &vault,
-                    &mut active,
-                    &mut confirm,
-                );
-                app.active_account_profile_id = active;
-                app.controller.active_account_profile_id = active;
-            }
-        }
         "manage-schedule-new" => pages::manage::new_schedule(&mut app.manage),
-        "manage-schedule-save" => {
-            if let Some(store) = store.as_ref() {
-                pages::manage::save_schedule(&mut app.manage, store, &mut confirm);
-            }
-        }
-        "manage-schedule-toggle" => {
-            if let Some(store) = store.as_ref() {
-                pages::manage::toggle_schedule(&mut app.manage, store);
-            }
-        }
-        "manage-schedule-delete" => {
-            if let Some(store) = store.as_ref() {
-                pages::manage::delete_schedule(&mut app.manage, store);
-            }
-        }
-        "manage-schedule-advance" => {
-            if let Some(store) = store.as_ref() {
-                pages::manage::advance_schedule(&mut app.manage, store);
-            }
-        }
-        "manage-schedule-defer" => {
-            if let Some(store) = store.as_ref() {
-                pages::manage::defer_schedule(&mut app.manage, store);
-            }
-        }
-        "manage-library-refresh" | "manage-library-search" => {
-            if let Some(store) = store.as_ref() {
-                pages::manage::refresh_library(&mut app.manage, store);
-            }
-        }
-        "manage-library-add-queue" => {
-            if let Some(store) = store.as_ref() {
-                if app.controller.active_workers > 0 {
-                    app.manage.library_status =
-                        "Wait for the current download to finish before importing the queue."
-                            .to_owned();
-                } else {
-                    app.controller.editor_text = window.get_commands_text().to_string();
-                    app.controller.rebuild_from_text();
-                    let jobs = app.controller.jobs.clone();
-                    let profile_id = app.active_account_profile_id;
-                    pages::manage::add_library_from_queue(
-                        &mut app.manage,
-                        store,
-                        &jobs,
-                        profile_id,
-                    );
-                }
-            }
+        "manage-account-save"
+        | "manage-account-use"
+        | "manage-account-forget-secret"
+        | "manage-account-delete"
+        | "manage-schedule-save"
+        | "manage-schedule-toggle"
+        | "manage-schedule-delete"
+        | "manage-schedule-advance"
+        | "manage-schedule-defer"
+        | "manage-library-refresh"
+        | "manage-library-search"
+        | "manage-library-add-queue"
+        | "manage-library-delete"
+        | "manage-history-refresh" => {
+            submit_manage_db(window, &mut app, action);
+            return;
         }
         "manage-library-queue" => {
             let (added, account) = {
@@ -1613,33 +1932,6 @@ fn handle_manage_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &
                 window.set_commands_text(app.controller.editor_text.clone().into());
                 window.set_show_manage(false);
                 app.models_dirty = true;
-            }
-        }
-        "manage-library-delete" => {
-            if let Some(store) = store.as_ref() {
-                pages::manage::delete_selected_library(&mut app.manage, store);
-            }
-        }
-        "manage-history-refresh" => {
-            if let Some(store) = store.as_ref() {
-                pages::manage::refresh_history(&mut app.manage, store);
-            }
-        }
-        "manage-history-clear" => {
-            if confirm(
-                if window.get_indonesian() {
-                    "Hapus riwayat"
-                } else {
-                    "Clear history"
-                },
-                if window.get_indonesian() {
-                    "Hapus seluruh riwayat pekerjaan tersimpan?"
-                } else {
-                    "Delete all saved job history?"
-                },
-            ) && let Some(store) = store.as_ref()
-            {
-                pages::manage::clear_history(&mut app.manage, store);
             }
         }
         "manage-schedule-use-current" => {
@@ -1806,7 +2098,7 @@ fn handle_link_builder_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
             }
         }
         "link-add" => {
-            if app.controller.active_workers > 0 {
+            if app.controller.is_busy() {
                 app.link_builder.note = if indonesian {
                     "Hentikan unduhan yang berjalan sebelum menambah tautan.".to_owned()
                 } else {
@@ -1832,9 +2124,16 @@ fn handle_link_builder_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
                     }
                 }
                 let new_text = lines.join("\n");
-                app.controller.editor_text = new_text.clone();
+                if !app.controller.replace_editor_text(new_text.clone()) {
+                    app.link_builder.note = if indonesian {
+                        "Antrean tidak bisa diperbarui. Periksa batas antrean.".to_owned()
+                    } else {
+                        "Could not update the queue. Check the queue limits.".to_owned()
+                    };
+                    push_link_builder(window, &mut app);
+                    return;
+                }
                 window.set_commands_text(new_text.into());
-                app.controller.rebuild_from_text();
                 app.models_dirty = true;
                 app.link_builder.note = if indonesian {
                     format!(
@@ -1858,10 +2157,7 @@ fn handle_link_builder_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
                     let path = rfd::FileDialog::new()
                         .add_filter("Text", &["txt"])
                         .pick_file()?;
-                    Some(
-                        std::fs::read_to_string(&path)
-                            .map_err(|error| gdl_core::redact_sensitive_text(&error.to_string())),
-                    )
+                    Some(gdl_core::read_text_safely(&path))
                 },
                 move |window, app, result| {
                     let Some(read) = result else {
@@ -1876,6 +2172,7 @@ fn handle_link_builder_action(window: &AppWindow, app_arc: &Arc<Mutex<App>>, act
                                     let v = line.trim();
                                     (!v.is_empty()).then(|| (i + 1, v.to_owned()))
                                 })
+                                .take(201)
                                 .collect();
                             if rows.is_empty() {
                                 app.link_builder.note = if indonesian {
@@ -2069,41 +2366,31 @@ fn handle_action_inner(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &s
         }
     }
     if action == "exit-app" {
-        let closed = if let Ok(mut app) = app_arc.lock() {
-            // An OAuth helper waiting for input must not outlive the window.
-            pages::composer::stop_oauth_process(&mut app);
-            let closed = app.controller.shutdown_active_run();
-            app.controller.autosave_session();
-            closed
-        } else {
-            true
-        };
-        if !closed {
-            if let Ok(mut app) = app_arc.lock() {
-                let message = if app.controller.ui_is_indonesian() {
-                    "Tutup ditunda: masih ada worker yang menyelesaikan pemrosesan akhir. Coba tutup lagi sebentar lagi."
-                } else {
-                    "Close delayed: a worker is still finishing its final processing. Try closing again in a moment."
-                };
-                app.controller
-                    .append_log("[app] close delayed: a worker is still running");
-                window.set_message_title("Close delayed".into());
-                window.set_message_text(message.into());
-                window.set_show_message(true);
-                refresh(window, &mut app, false);
-            }
-            return;
+        if let Ok(mut app) = app_arc.lock() {
+            begin_close(&mut app);
         }
-        pages::run::autosave_full_session(window, app_arc);
-        let _ = window.hide();
+        return;
+    }
+    if app_arc.lock().is_ok_and(|app| app.closing_requested) {
         return;
     }
     if action == "apply-output-by-tag" {
         if let Ok(mut app) = app_arc.lock()
-            && let Some(text) = app.pending_output_by_tag.take()
+            && let Some((original, text)) = app.pending_output_by_tag.take()
         {
-            app.controller.editor_text = text.clone();
-            let _ = app.controller.rebuild_from_text();
+            if !pages::tools::output_by_tag_queue_is_current(window, &app, &original) {
+                pages::tools::show_output_by_tag_conflict(window);
+                return;
+            }
+            let enabled: Vec<bool> = app.controller.jobs.iter().map(|job| job.enabled).collect();
+            if !app.controller.replace_editor_text(text.clone()) {
+                show_first_message(window, &mut app);
+                return;
+            }
+            for (job, enabled) in app.controller.jobs.iter_mut().zip(enabled) {
+                job.enabled = enabled;
+            }
+            app.controller.update_counts();
             window.set_commands_text(text.into());
             app.controller.append_log("[queue] output-by-tag applied");
             app.models_dirty = true;
@@ -2134,18 +2421,15 @@ fn handle_action_inner(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &s
         let _labels = pages::manage::management_tabs(window.get_indonesian());
         let _site_validation = pages::manage::validate_account_site("", &[]);
         if let Ok(mut app) = app_arc.lock() {
-            if let Some(store) = app.store.clone() {
-                pages::manage::refresh_accounts(&mut app.manage, &store);
-                pages::manage::refresh_schedules(&mut app.manage, &store);
-                pages::manage::refresh_library(&mut app.manage, &store);
-                pages::manage::refresh_history(&mut app.manage, &store);
-            }
+            pull_manage_account_form(window, &mut app);
+            pull_manage_schedule_form(window, &mut app);
+            submit_manage_db(window, &mut app, "manage");
             push_manage(window, &mut app);
         }
         window.set_show_manage(true);
         return;
     }
-    if action.starts_with("manage-") {
+    if action.starts_with("manage-") && action != "manage-history-clear" {
         handle_manage_action(window, app_arc, action);
         return;
     }
@@ -2180,7 +2464,7 @@ fn handle_action_inner(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &s
     }
     if action == "queue-options" {
         if let Ok(app) = app_arc.lock() {
-            if app.controller.active_workers != 0 {
+            if app.controller.is_busy() {
                 window.set_message_title("Queue busy".into());
                 window.set_message_text(
                     "Queue options cannot be changed while downloads are running.".into(),
@@ -2204,7 +2488,7 @@ fn handle_action_inner(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &s
         let value = window.get_queue_option_value().to_string();
         let filter = window.get_queue_filter_expression().to_string();
         if let Ok(mut app) = app_arc.lock() {
-            if app.controller.active_workers != 0 {
+            if app.controller.is_busy() {
                 window.set_message_title("Queue busy".into());
                 window.set_message_text(
                     "Queue options cannot be changed while downloads are running.".into(),
@@ -2236,9 +2520,11 @@ fn handle_action_inner(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &s
             let extra = args.join(" ");
             match gdl_manage::apply_queue_arguments(&window.get_commands_text(), &extra) {
                 Ok(candidate) => {
-                    window.set_commands_text(candidate.clone().into());
-                    app.controller.editor_text = candidate;
-                    app.controller.rebuild_from_text();
+                    if !app.controller.replace_editor_text(candidate.clone()) {
+                        show_first_message(window, &mut app);
+                        return;
+                    }
+                    window.set_commands_text(candidate.into());
                     app.models_dirty = true;
                     refresh(window, &mut app, true);
                     window.set_show_queue_options(false);
@@ -2361,7 +2647,7 @@ fn handle_action_inner(window: &AppWindow, app_arc: &Arc<Mutex<App>>, action: &s
                 app_dir.clone(),
             );
         }
-        "history-refresh" | "history-clear" => {
+        "history-refresh" | "history-clear" | "manage-history-clear" => {
             pages::history::handle_history_action(window, app_arc, action, store.clone());
         }
         _ => {
@@ -2406,15 +2692,13 @@ fn handle_controller_action(
     sync_settings_from_window(window, &mut app);
     // The editor is the source of truth outside a run (Python parses the
     // widget text on start/rebuild); keep the controller in step.
-    if app.controller.active_workers == 0 {
+    if !app.controller.is_busy() {
         app.controller.editor_text = snapshot.editor_text.clone();
     }
     match action {
         "download" | "pause" | "cancel-row" | "retry" | "stop" => {
             pages::run::run_controller_action(window, &mut app, action, snapshot);
-            if action == "download" {
-                app.sync_jobs_snapshot();
-            }
+            if action == "download" {}
         }
         "clear-input" => pages::dashboard::clear_input_controller_action(window, &mut app),
         "toggle-audit" => {
@@ -2434,8 +2718,8 @@ fn handle_controller_action(
             pages::transfers::queue_context_controller_action(window, &mut app, action, snapshot);
         }
         "resume-unfinished" | "dry-run" | "group-sort" | "sort-service" | "sort-tag"
-        | "retry-strategy" | "rate-policy" | "output-by-tag" => {
-            pages::tools::tools_controller_action(window, &mut app, action, snapshot);
+        | "retry-strategy" | "rate-policy" => {
+            pages::tools::tools_controller_action(window, &mut app, action);
         }
         _ => {}
     }
@@ -2633,85 +2917,98 @@ fn composer_screen(name: &str) -> Option<(bool, i32, i32)> {
     Some((config, tab, preview))
 }
 
-struct GuiSchedulerHost<'a> {
-    window: &'a AppWindow,
-    app: &'a mut App,
-    store: &'a FeatureStore,
+type SchedulePollResult = Result<
+    (
+        Option<gdl_manage::scheduler::ClaimedSchedule>,
+        Option<String>,
+    ),
+    String,
+>;
+
+fn poll_schedule(window: &AppWindow, app: &mut App) {
+    if let Some(receiver) = app.schedule_poll.take() {
+        match receiver.try_recv() {
+            Ok(Ok((schedule, notice))) => {
+                if let Some(notice) = notice {
+                    app.controller.append_log(&format!("[scheduler] {notice}"));
+                }
+                if let Some(schedule) = schedule {
+                    apply_claimed_schedule(window, app, schedule);
+                }
+            }
+            Err(mpsc::TryRecvError::Empty) => {
+                app.schedule_poll = Some(receiver);
+                return;
+            }
+            Ok(Err(error)) => app.controller.append_log(&format!("[scheduler] {error}")),
+            Err(mpsc::TryRecvError::Disconnected) => {
+                app.controller
+                    .append_log("[scheduler] background schedule check stopped");
+            }
+        }
+    }
+    if !app.closing_requested
+        && !app.controller.is_busy()
+        && app.controller.delayed_start_at.is_none()
+        && app.last_schedule_poll.elapsed() >= SCHEDULE_POLL_INTERVAL
+        && let Some(worker) = &app.persistence
+    {
+        app.last_schedule_poll = Instant::now();
+        match worker.request(gdl_manage::scheduler::claim_next_schedule) {
+            Ok(receiver) => app.schedule_poll = Some(receiver),
+            Err(error) => app.controller.append_log(&format!("[scheduler] {error}")),
+        }
+    }
 }
 
-impl gdl_manage::SchedulerHost for GuiSchedulerHost<'_> {
-    type QueueState = gdl_queue::QueueSnapshot;
-
-    fn schedule_store(&self) -> &dyn gdl_manage::ScheduleStore {
-        self.store
-    }
-    fn active_workers(&self) -> usize {
-        self.app.controller.active_workers
-    }
-    fn delay_timer_active(&self) -> bool {
-        self.app.controller.delayed_start_at.is_some()
-    }
-    fn management_closed(&self) -> bool {
-        false
-    }
-    fn pending_schedule_advances(&mut self) -> &mut BTreeMap<i64, (f64, f64)> {
-        &mut self.app.pending_schedule_advances
-    }
-    fn scheduled_queue_restore(&mut self) -> &mut Option<String> {
-        &mut self.app.controller.scheduled_queue_restore
-    }
-    fn scheduled_queue_state(&mut self) -> &mut Option<Self::QueueState> {
-        &mut self.app.controller.scheduled_queue_state
-    }
-    fn queue_text(&self) -> String {
-        self.app.controller.editor_text.clone()
-    }
-    fn set_queue_text(&mut self, text: &str) -> Result<(), String> {
-        self.app.controller.editor_text = text.to_owned();
-        self.window.set_commands_text(text.into());
-        Ok(())
-    }
-    fn flush_pending_text_edits(&mut self) -> Result<bool, String> {
-        if self.app.controller.debounce_pending {
-            self.app.controller.poll_debounce();
+fn apply_claimed_schedule(
+    window: &AppWindow,
+    app: &mut App,
+    schedule: gdl_manage::scheduler::ClaimedSchedule,
+) {
+    let run = schedule.run;
+    if app.closing_requested
+        || app.controller.is_busy()
+        || app.controller.delayed_start_at.is_some()
+        || window.get_show_confirm()
+    {
+        if let Some(worker) = &app.persistence {
+            let _ = worker.submit(move |store| {
+                let _ =
+                    store.finish_schedule_claim(run.schedule_id, run.claim, run.due_at, None, true);
+            });
         }
-        Ok(!self.app.controller.debounce_pending)
+        return;
     }
-    fn capture_queue_state(&mut self) -> Result<Self::QueueState, String> {
-        Ok(self.app.controller.capture_queue_state())
+    if !app.controller.flush_pending_text_edits() {
+        app.controller
+            .append_log("[scheduler] manual queue could not be parsed; retrying in 5 minutes");
+        return;
     }
-    fn restore_queue_state(&mut self, state: &Self::QueueState) -> Result<bool, String> {
-        Ok(self.app.controller.restore_queue_state(state.clone()))
+    let controller = &mut app.controller;
+    controller.scheduled_queue_state = Some(controller.capture_queue_state());
+    controller.scheduled_queue_restore = Some(controller.editor_text.clone());
+    controller.jobs.clear();
+    controller.editor_text = schedule.command_text;
+    window.set_commands_text(controller.editor_text.as_str().into());
+    controller.append_log(&format!("[scheduler] starting: {}", schedule.name));
+    app.sync_account_context();
+    lock(&app.account_context).scheduled = Some(run);
+    lock(&app.confirm_state).context = Some(SCHEDULE_CONFIRM_CONTEXT.to_owned());
+    let started = app.controller.start_download_now_with(
+        &format!("schedule:{}", run.schedule_id),
+        schedule.account_id,
+        true,
+    );
+    lock(&app.confirm_state).context = None;
+    lock(&app.account_context).scheduled = None;
+    if !started {
+        app.controller.restore_queue_after_scheduled_run();
+        window.set_commands_text(app.controller.editor_text.as_str().into());
+        app.controller
+            .append_log("[scheduler] start failed; retrying in 5 minutes");
     }
-    fn rebuild_from_text(&mut self) -> Result<bool, String> {
-        Ok(self.app.controller.rebuild_from_text())
-    }
-    fn clear_jobs(&mut self) {
-        self.app.controller.jobs.clear();
-        self.app.controller.results.clear();
-        self.app.controller.populate_queue_table();
-    }
-    fn start_download_now(
-        &mut self,
-        source: &str,
-        account_profile_id: Option<i64>,
-        use_account_override: bool,
-    ) -> Result<bool, String> {
-        // A scheduled or delayed start must use the current config path and
-        // account, not the context captured at the last manual action.
-        self.app.sync_account_context();
-        let started = self.app.controller.start_download_now_with(
-            source,
-            account_profile_id,
-            use_account_override,
-        );
-        self.app.sync_jobs_snapshot();
-        self.app.models_dirty = true;
-        Ok(started)
-    }
-    fn append_log(&mut self, message: &str) {
-        self.app.controller.append_log(message);
-    }
+    app.models_dirty = true;
 }
 
 fn run_gui(screen: Option<&str>, screenshot: Option<&Path>) -> Result<(), slint::PlatformError> {
@@ -2721,7 +3018,7 @@ fn run_gui(screen: Option<&str>, screenshot: Option<&Path>) -> Result<(), slint:
     }
     // Dark first, like Python (`application.py` sets the dark palette/QSS
     // before the window exists); a theme saved in the autosave overrides
-    // this when `apply_session_json` runs on the startup thread post.
+    // this during session restoration.
     window.global::<Theme>().set_dark(true);
     window.set_version_text(format!("v{}", env!("CARGO_PKG_VERSION")).into());
 
@@ -2748,29 +3045,27 @@ fn run_gui(screen: Option<&str>, screenshot: Option<&Path>) -> Result<(), slint:
             app.controller
                 .append_log(&format!("[shortcuts] {}", shortcut_bindings_text()));
         }
-        if let Some((title, text)) = app.startup_notice.take() {
-            window.set_message_title(title.into());
-            window.set_message_text(text.into());
-            window.set_show_message(true);
+        if let Some(path) = QueueController::default_autosave_path() {
+            // Establish the initial settings before recovery or UI callbacks
+            // can replace the queue. The file read is size-bounded.
+            let mut logs = Vec::new();
+            gdl_reports::load_autosave_silently(
+                &path,
+                &mut |value| {
+                    if pages::run::apply_session_json(&window, &mut app, &value.to_string()) {
+                        app.models_dirty = true;
+                        Ok(())
+                    } else {
+                        Err("invalid session data".to_owned())
+                    }
+                },
+                &mut |line| logs.push(line.to_owned()),
+            );
+            for line in logs {
+                app.controller.append_log(&line);
+            }
         }
         refresh(&window, &mut app, true);
-    }
-
-    if let Ok(mut app) = app_arc.lock()
-        && let Some(store) = app.store.clone()
-    {
-        let mut recovery_ui = GuiRecoveryUi {
-            window: &window,
-            app: &mut app,
-        };
-        if let Err(error) =
-            gdl_manage::offer_crash_recovery(store.as_ref(), &mut recovery_ui, 0, false)
-        {
-            recovery_ui
-                .app
-                .controller
-                .append_log(&format!("[recovery] {error}"));
-        }
     }
 
     // Discover gallery-dl without delaying window creation. Apply the result
@@ -2790,6 +3085,8 @@ fn run_gui(screen: Option<&str>, screenshot: Option<&Path>) -> Result<(), slint:
                 {
                     app.controller.gdl_cmd = discovered.clone();
                     window.set_gdl_cmd_text(discovered.into());
+                    app.controller.refresh_env();
+                    refresh(&window, &mut app, false);
                 }
             });
         });
@@ -2814,51 +3111,6 @@ fn run_gui(screen: Option<&str>, screenshot: Option<&Path>) -> Result<(), slint:
         });
     }
 
-    // History + autosave load on worker threads (blocking reads).
-    if let Ok(app) = app_arc.lock() {
-        if let Some(store) = app.store.clone() {
-            let weak = window.as_weak();
-            let done_app = Arc::clone(&app_arc);
-            std::thread::spawn(move || {
-                let rows = pages::history::history_rows_from_store(&store);
-                let _post = slint::invoke_from_event_loop(move || {
-                    if let (Some(window), Ok(app)) = (weak.upgrade(), done_app.lock()) {
-                        pages::history::set_history_model(&window, &app, rows);
-                    }
-                });
-            });
-        }
-        if let Some(autosave_path) = QueueController::default_autosave_path() {
-            spawn_and_post(
-                &window,
-                &app_arc,
-                move || {
-                    let extracted: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
-                    let apply_target = Arc::clone(&extracted);
-                    let mut logs: Vec<String> = Vec::new();
-                    let _outcome = gdl_reports::load_autosave_silently(
-                        &autosave_path,
-                        &mut |value: &serde_json::Value| {
-                            *lock(&apply_target) = Some(value.to_string());
-                            Ok(())
-                        },
-                        &mut |line: &str| logs.push(line.to_owned()),
-                    );
-                    (lock(&extracted).clone(), logs)
-                },
-                |window, app, (commands, logs)| {
-                    for line in logs {
-                        app.controller.append_log(&line);
-                    }
-                    if let Some(session) = commands {
-                        pages::run::apply_session_json(window, app, &session);
-                        app.models_dirty = true;
-                    }
-                },
-            );
-        }
-    }
-
     // Callbacks -------------------------------------------------------------
     {
         let app_cb = Arc::clone(&app_arc);
@@ -2873,7 +3125,7 @@ fn run_gui(screen: Option<&str>, screenshot: Option<&Path>) -> Result<(), slint:
         let app_cb = Arc::clone(&app_arc);
         window.on_editor_edited(move |text| {
             if let Ok(mut app) = app_cb.lock()
-                && app.controller.active_workers == 0
+                && !app.controller.is_busy()
             {
                 app.controller.editor_text = text.to_string();
                 app.controller.debounce_pending = true;
@@ -2968,7 +3220,6 @@ fn run_gui(screen: Option<&str>, screenshot: Option<&Path>) -> Result<(), slint:
                     "delay" => app.controller.delay_minutes = i64::from(value),
                     _ => {}
                 }
-                app.sync_jobs_snapshot();
             }
         });
     }
@@ -3081,6 +3332,9 @@ fn run_gui(screen: Option<&str>, screenshot: Option<&Path>) -> Result<(), slint:
             if let Some(window) = weak.upgrade()
                 && let Ok(mut app) = app_cb.lock()
             {
+                if app.manage_db.is_some() {
+                    return;
+                }
                 pages::manage::select_account(&mut app.manage, index);
                 push_manage(&window, &mut app);
             }
@@ -3093,6 +3347,9 @@ fn run_gui(screen: Option<&str>, screenshot: Option<&Path>) -> Result<(), slint:
             if let Some(window) = weak.upgrade()
                 && let Ok(mut app) = app_cb.lock()
             {
+                if app.manage_db.is_some() {
+                    return;
+                }
                 pages::manage::select_schedule(&mut app.manage, index);
                 push_manage(&window, &mut app);
             }
@@ -3105,6 +3362,9 @@ fn run_gui(screen: Option<&str>, screenshot: Option<&Path>) -> Result<(), slint:
             if let Some(window) = weak.upgrade()
                 && let Ok(mut app) = app_cb.lock()
             {
+                if app.manage_db.is_some() {
+                    return;
+                }
                 app.manage.selected_library = index;
                 push_manage(&window, &mut app);
             }
@@ -3142,6 +3402,9 @@ fn run_gui(screen: Option<&str>, screenshot: Option<&Path>) -> Result<(), slint:
             };
             let mut should_close = true;
             if let Ok(mut app) = close_app.lock() {
+                if app.closing_requested {
+                    return slint::CloseRequestResponse::KeepWindowShown;
+                }
                 app.controller.autosave_session();
                 // "Keep application running in the system tray": the Slint
                 // port has no tray icon, so honour the setting by minimizing
@@ -3151,7 +3414,7 @@ fn run_gui(screen: Option<&str>, screenshot: Option<&Path>) -> Result<(), slint:
                     window.window().set_minimized(true);
                     return slint::CloseRequestResponse::KeepWindowShown;
                 }
-                if pages::reports::should_confirm_close(app.controller.active_workers) {
+                if pages::reports::should_confirm_close(usize::from(app.controller.is_busy())) {
                     if window.get_show_confirm() {
                         // A confirmation (dedupe, clear, delayed start) is
                         // already active: never replace its prompt or resume
@@ -3167,14 +3430,24 @@ fn run_gui(screen: Option<&str>, screenshot: Option<&Path>) -> Result<(), slint:
                         should_close = false;
                     }
                 }
+                if should_close
+                    && (app
+                        .persistence
+                        .as_ref()
+                        .is_some_and(PersistenceWorker::is_busy)
+                        || app.history_requests.is_clearing())
+                {
+                    begin_close(&mut app);
+                    should_close = false;
+                }
                 if should_close {
                     // The event loop ends after this close; an OAuth helper
                     // waiting for input must not outlive the window.
                     pages::composer::stop_oauth_process(&mut app);
                 }
             }
-            pages::run::autosave_full_session_sync(&window, &close_app);
             if should_close {
+                pages::run::autosave_full_session_sync(&window, &close_app);
                 slint::CloseRequestResponse::HideWindow
             } else {
                 slint::CloseRequestResponse::KeepWindowShown
@@ -3438,16 +3711,34 @@ impl gdl_manage::RecoveryUi for GuiRecoveryUi<'_> {
     }
 
     fn set_queue_text(&mut self, text: &str) -> Result<(), String> {
-        self.app.controller.editor_text = text.to_owned();
-        self.app.controller.rebuild_from_text();
+        if !self.app.controller.replace_editor_text(text.to_owned()) {
+            return Err("could not load the recovery queue".to_owned());
+        }
         self.window.set_commands_text(text.into());
+        self.app.models_dirty = true;
         Ok(())
     }
 
-    fn start_download(&mut self) {
-        self.app.controller.start_download_now();
-        self.app.sync_jobs_snapshot();
+    fn start_download(&mut self) -> bool {
+        self.app.sync_account_context();
+        let started = self.app.controller.start_download_now();
         self.app.models_dirty = true;
+        started
+    }
+
+    fn start_recovery(&mut self, run_ids: &[i64]) -> gdl_manage::recovery::RecoveryStart {
+        use gdl_manage::recovery::RecoveryStart;
+        if !self.start_download() {
+            return RecoveryStart::Failed;
+        }
+        if self.app.controller.is_preparing_run() {
+            self.app.recovery_pending = run_ids.to_vec();
+            RecoveryStart::Pending
+        } else if self.app.controller.current_run_id.is_some_and(|id| id > 0) {
+            RecoveryStart::Started
+        } else {
+            RecoveryStart::Failed
+        }
     }
 }
 
@@ -3658,8 +3949,7 @@ mod tests {
         let state = Arc::new(Mutex::new(ConfirmState::new()));
         let mut services = GuiServices {
             messages: Arc::new(Mutex::new(Vec::new())),
-            store: None,
-            jobs_snapshot: Arc::new(Mutex::new(Vec::new())),
+            persistence: Arc::new(Mutex::new(None)),
             confirm: Arc::clone(&state),
             account_context: Arc::new(Mutex::new(AccountConfigContext::default())),
             secret_vault: Arc::new(gdl_store::SecretVault::new(
@@ -3752,7 +4042,7 @@ mod tests {
     fn management_services_are_wired_into_startup_and_the_30_second_poll() {
         let source = include_str!("app.rs");
         assert!(source.contains("gdl_manage::offer_crash_recovery"));
-        assert!(source.contains("gdl_manage::poll_schedules(&mut host)"));
+        assert!(source.contains("worker.request(gdl_manage::scheduler::claim_next_schedule)"));
         assert!(source.contains(
             "SCHEDULE_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30)"
         ));
@@ -3760,14 +4050,14 @@ mod tests {
     }
 
     #[test]
-    fn history_writer_uses_the_refreshed_jobs_snapshot() {
+    fn history_writer_uses_the_result_job_metadata() {
         let dir =
             std::env::temp_dir().join(format!("gdl-app-history-snapshot-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp directory");
         let store =
             Arc::new(FeatureStore::new(dir.join("library.sqlite3")).expect("feature store"));
-        let jobs_snapshot = Arc::new(Mutex::new(vec![DownloadJob {
+        let job = DownloadJob {
             raw: "https://example.com/a".to_owned(),
             is_command: false,
             url: "https://example.com/a".to_owned(),
@@ -3777,19 +4067,27 @@ mod tests {
             tag: String::new(),
             notes: String::new(),
             enabled: true,
-        }]));
+        };
         let mut services = GuiServices {
             messages: Arc::new(Mutex::new(Vec::new())),
-            store: Some(Arc::clone(&store)),
-            jobs_snapshot,
+            persistence: Arc::new(Mutex::new(Some(
+                PersistenceWorker::new(Arc::clone(&store)).expect("database worker"),
+            ))),
             confirm: Arc::new(Mutex::new(ConfirmState::new())),
             account_context: Arc::new(Mutex::new(AccountConfigContext::default())),
             secret_vault: Arc::new(gdl_store::SecretVault::new(dir.join("vault.json"))),
         };
         services
-            .write_history(0, &JobResult::new(0, "done"))
+            .write_history(&job, &JobResult::new(0, "done"))
             .expect("history write");
-        let rows = store.list_history(10, "").expect("history rows");
+        let rows = lock(&services.persistence)
+            .as_ref()
+            .expect("database worker")
+            .request(|store| store.list_history(10, ""))
+            .expect("history request")
+            .recv_timeout(Duration::from_secs(5))
+            .expect("history response")
+            .expect("history rows");
         assert_eq!(rows[0]["service"], "pixiv");
         assert_eq!(rows[0]["item_id"], "12345");
         assert_eq!(rows[0]["url"], "https://example.com/a");

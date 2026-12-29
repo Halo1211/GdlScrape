@@ -10,24 +10,42 @@
 //! Nothing here spawns a shell: workers receive argument-ready settings
 //! in `WorkerContext` and execute subprocesses by argument list.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gdl_core::{REDACTED, classify_error, command_executable_available, redact_sensitive_text};
 
 use crate::controller::{QueueController, chars_take, make_result, now_seconds};
+use crate::services::{PreparedRun, RunPreparation};
 use crate::task_queue::SharedTaskQueue;
-use crate::worker::{QueueWorkerEvent, WorkerContext};
+use crate::worker::{QueueWorkerEvent, WorkerContext, worker_event_channel};
+
+pub(crate) struct PendingRunStart {
+    indices: Vec<usize>,
+    reset_result_sets: bool,
+    selected_account_id: Option<i64>,
+    config_path: Option<String>,
+    cancelled: bool,
+    result: std::sync::mpsc::Receiver<Result<PreparedRun, String>>,
+}
 
 impl QueueController {
+    pub fn is_busy(&self) -> bool {
+        self.active_workers > 0 || self.pending_start.is_some()
+    }
+
+    pub fn is_preparing_run(&self) -> bool {
+        self.pending_start.is_some()
+    }
+
     // -- delayed / immediate start -------------------------------------------
 
     /// `start_download` slot: guard against an active run, offer to cancel
     /// an already-scheduled delayed start, schedule a new delayed start
     /// when the delay spin is positive, otherwise start now.
     pub fn start_download(&mut self) {
-        if self.active_workers > 0 {
+        if self.is_busy() {
             self.services
                 .show_message("Start", "A download is already running.", "info");
             return;
@@ -152,7 +170,7 @@ impl QueueController {
         account_profile_id: Option<i64>,
         use_account_override: bool,
     ) -> bool {
-        if self.active_workers > 0 {
+        if self.is_busy() {
             self.services.show_message(
                 "Queue",
                 "Wait until the current run finishes before starting another run.",
@@ -160,10 +178,11 @@ impl QueueController {
             );
             return false;
         }
+        let mut seen = BTreeSet::new();
         let indices: Vec<usize> = indices
             .iter()
             .copied()
-            .filter(|index| *index < self.jobs.len())
+            .filter(|index| *index < self.jobs.len() && seen.insert(*index))
             .collect();
         if indices.is_empty() {
             self.services
@@ -182,20 +201,6 @@ impl QueueController {
             );
             return false;
         }
-        let prepared = match self
-            .services
-            .prepare_active_account_config(account_profile_id, !use_account_override)
-        {
-            Ok(prepared) => prepared,
-            Err(error) => {
-                self.services
-                    .show_message("Account profile", &error, "error");
-                return false;
-            }
-        };
-        let effective_config_path = prepared
-            .filter(|value| !value.is_empty())
-            .or_else(|| self.config_path.clone().filter(|value| !value.is_empty()));
         let selected_account_id = if use_account_override {
             account_profile_id
         } else {
@@ -206,15 +211,98 @@ impl QueueController {
         } else {
             run_source
         };
-        match self.services.begin_run(&self.jobs, &indices, source) {
-            Ok(run_id) => self.current_run_id = Some(run_id),
-            Err(error) => {
-                self.services.cleanup_run_account_config();
-                let detail = format!("Could not create the run record:\n{error}");
-                self.services.show_message("Run database", &detail, "error");
-                return false;
+        let config_path = self.config_path.clone().filter(|value| !value.is_empty());
+        match self.services.prepare_run(
+            &self.jobs,
+            &indices,
+            source,
+            account_profile_id,
+            !use_account_override,
+        ) {
+            RunPreparation::Ready(result) => self.complete_run_preparation(
+                indices,
+                reset_result_sets,
+                selected_account_id,
+                config_path,
+                result,
+            ),
+            RunPreparation::Pending(result) => {
+                self.pending_start = Some(PendingRunStart {
+                    indices,
+                    reset_result_sets,
+                    selected_account_id,
+                    config_path,
+                    cancelled: false,
+                    result,
+                });
+                self.set_running_ui(true);
+                self.append_log("[queue] preparing download run");
+                true
             }
         }
+    }
+
+    /// Finish a background preparation without waiting on its receiver.
+    pub fn poll_pending_start(&mut self) -> Option<bool> {
+        let pending = self.pending_start.take()?;
+        let result = match pending.result.try_recv() {
+            Ok(result) => result,
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                self.pending_start = Some(pending);
+                return None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                Err("Run preparation stopped unexpectedly.".into())
+            }
+        };
+        let started = if pending.cancelled {
+            if let Ok(prepared) = result
+                && let Err(error) = self
+                    .services
+                    .finish_run(Some(prepared.id), "start_cancelled")
+            {
+                self.report_persistence_failure("cancelling run preparation", &error);
+            }
+            self.services.cleanup_run_account_config();
+            self.set_running_ui(false);
+            false
+        } else {
+            self.complete_run_preparation(
+                pending.indices,
+                pending.reset_result_sets,
+                pending.selected_account_id,
+                pending.config_path,
+                result,
+            )
+        };
+        if !started {
+            self.restore_queue_after_scheduled_run();
+        }
+        Some(started)
+    }
+
+    fn complete_run_preparation(
+        &mut self,
+        indices: Vec<usize>,
+        reset_result_sets: bool,
+        selected_account_id: Option<i64>,
+        config_path: Option<String>,
+        result: Result<PreparedRun, String>,
+    ) -> bool {
+        let prepared = match result {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                self.services.cleanup_run_account_config();
+                self.set_running_ui(false);
+                self.services.show_message("Start failed", &error, "error");
+                return false;
+            }
+        };
+        self.current_run_id = Some(prepared.id);
+        let effective_config_path = prepared
+            .account_config
+            .filter(|value| !value.is_empty())
+            .or(config_path);
         let task_queue = Arc::new(SharedTaskQueue::new());
         for &index in &indices {
             task_queue.put((index, self.jobs[index].clone()));
@@ -225,6 +313,9 @@ impl QueueController {
         self.running_indices = indices.iter().copied().collect();
         self.active_job_indices.clear();
         self.flags.reset_for_run();
+        // Release tasks after every worker thread has been started. A
+        // partially constructed batch can then roll back without taking jobs.
+        self.flags.set_paused(true);
         self.prepare_result_sets_for_run(&indices, reset_result_sets);
         self.total_run = indices.len();
         self.processed_run = 0;
@@ -232,13 +323,13 @@ impl QueueController {
         self.history_pending_indices.clear();
         self.persistence_failures_reported.clear();
         self.started_at = Some(now_seconds());
-        let worker_count = self.worker_count_setting.min(indices.len());
+        let worker_count = self.worker_count_setting.clamp(1, 32).min(indices.len());
         self.setup_worker_table(worker_count);
         // Dispose the previous batch (QThread.deleteLater equivalent).
         // Give this run a fresh event channel. A worker that outlived a failed
         // rollback can only send into the discarded previous receiver, never
         // mutate the state of this run.
-        let (event_sender, event_receiver) = std::sync::mpsc::channel();
+        let (event_sender, event_receiver) = worker_event_channel();
         self.event_sender = event_sender;
         self.event_receiver = event_receiver;
         // The previous channel is discarded, so a worker retained by a
@@ -247,6 +338,9 @@ impl QueueController {
         self.rolling_back_worker_start = false;
         self.rollback_pending_finishes = 0;
         self.workers.clear();
+        self.worker_jobs.clear();
+        self.finished_workers.clear();
+        self.observed_worker_exits.clear();
         self.active_workers = 0;
         let service_limits = self.service_worker_limits();
         let cookies_browser = if selected_account_id.is_some_and(|id| id != 0) {
@@ -299,6 +393,7 @@ impl QueueController {
                 }
             }
         }
+        self.flags.set_paused(false);
         self.append_log(&format!(
             "=== Started: {} job(s), {worker_count} worker(s) ===",
             indices.len()
@@ -324,19 +419,6 @@ impl QueueController {
         for &position in started {
             if let Some(worker) = self.workers.get(position) {
                 worker.stop();
-            }
-        }
-        for &position in started {
-            if let Some(worker) = self.workers.get(position) {
-                worker.wait(Duration::from_millis(3_000));
-            }
-        }
-        for &position in started {
-            if let Some(worker) = self.workers.get(position)
-                && worker.is_running()
-            {
-                worker.terminate_current_process();
-                worker.wait(Duration::from_millis(2_000));
             }
         }
         // Deliver terminal events from workers that did start (the Qt
@@ -380,22 +462,25 @@ impl QueueController {
         self.processed_run = self.processed_in_run.len().min(self.total_run);
         if self.current_run_id.is_some_and(|id| id != 0) {
             let run_id = self.current_run_id;
-            if let Err(failure) = self.services.finish_run(run_id, "start_failed") {
+            if let Err(failure) = self.services.fail_run_start(run_id) {
                 self.report_persistence_failure("finalizing worker startup failure", &failure);
             }
         }
         self.current_run_id = None;
         self.active_workers = 0;
+        self.flags.set_paused(false);
         self.running_indices.clear();
         self.active_job_indices.clear();
         self.discard_pending_queue_items();
         self.services.cleanup_run_account_config();
         self.workers.retain(|worker| worker.is_running());
-        // A worker that refused to exit still owns the old event channel.
-        // Keep suppressing run finalization while any of its terminal
-        // events is still pending, otherwise a late FinishedAll would
-        // finalize the already-failed run a second time.
-        self.rolling_back_worker_start = self.rollback_pending_finishes > 0;
+        // A worker can outlive the rollback. Disconnect its channel before
+        // the editor can be changed so late results cannot update new rows.
+        let (event_sender, event_receiver) = worker_event_channel();
+        self.event_sender = event_sender;
+        self.event_receiver = event_receiver;
+        self.rolling_back_worker_start = false;
+        self.rollback_pending_finishes = 0;
         self.set_running_ui(false);
         self.update_counts();
         self.append_log(&format!("[ERROR] {message}"));
@@ -500,8 +585,20 @@ impl QueueController {
     /// not-yet-started index as stopped/cancelled (keyed on the per-run
     /// processed set, never on stale results).
     pub fn stop_download(&mut self) -> bool {
+        if let Some(pending) = &mut self.pending_start {
+            if pending.cancelled {
+                return false;
+            }
+            pending.cancelled = true;
+            self.stop_button_disabled = true;
+            self.append_log("[queue] run preparation cancelled");
+            return true;
+        }
         if self.active_workers == 0 {
             return false;
+        }
+        if self.flags.stop_requested() {
+            return true;
         }
         self.flags.set_stop();
         for worker in &self.workers {
@@ -568,6 +665,10 @@ impl QueueController {
     /// (e.g. a large ZIP/WebP postprocess that cannot be interrupted): the
     /// caller must then keep the window open instead of finalizing the run.
     pub fn shutdown_active_run(&mut self) -> bool {
+        if self.pending_start.is_some() {
+            self.stop_download();
+            return false;
+        }
         if self.active_workers == 0 {
             return true;
         }
@@ -588,35 +689,39 @@ impl QueueController {
             self.append_log("=== Close delayed: a worker is still running ===");
             return false;
         }
-        let active: Vec<usize> = self.active_job_indices.iter().copied().collect();
+        // Workers can finish while the UI is waiting and still have results in
+        // the event channel. Keep those results and finalize the run here.
+        while let Ok(event) = self.event_receiver.try_recv() {
+            if !matches!(
+                event,
+                QueueWorkerEvent::FinishedAll { .. } | QueueWorkerEvent::ThreadExited { .. }
+            ) {
+                self.handle_worker_event(event);
+            }
+        }
+        let active: Vec<usize> = self
+            .running_indices
+            .difference(&self.processed_in_run)
+            .copied()
+            .collect();
         for index in active {
-            let result = make_result(
-                index,
-                "stopped",
-                Some(-1),
+            self.on_job_done(
                 0,
-                0,
-                0,
-                0,
-                "stopped on application exit",
-                now_seconds(),
-            );
-            self.results.insert(index, result.clone());
-            self.stopped_indices.insert(index);
-            self.set_queue_status(index, "stopped");
-            self.write_history_reported(index, &result);
-            let _ = self.services.mark_run_item(
-                self.current_run_id,
                 index,
                 "stopped",
                 0,
                 0,
-                Some(-1),
+                0,
+                0,
+                -1,
                 "stopped on application exit",
             );
         }
+        self.discard_pending_queue_items_inner();
         self.flush_pending_history();
-        let _ = self.services.finish_run(self.current_run_id, "stopped");
+        if let Err(error) = self.services.finish_run(self.current_run_id, "stopped") {
+            self.report_persistence_failure("finalizing run", &error);
+        }
         // The run's merged account config holds plaintext credentials; like
         // Python's closeEvent, never leave it behind on exit.
         self.services.cleanup_run_account_config();
@@ -626,6 +731,7 @@ impl QueueController {
         self.active_job_indices.clear();
         self.flags.set_paused(false);
         self.set_running_ui(false);
+        self.restore_queue_after_scheduled_run();
         self.autosave_session();
         true
     }
@@ -633,7 +739,7 @@ impl QueueController {
     /// `retry_failed`: candidates are the failed/stopped/cancelled union,
     /// filtered through the per-error-type retry strategy.
     pub fn retry_failed(&mut self) -> bool {
-        if self.active_workers > 0 || !self.flush_pending_text_edits() {
+        if self.is_busy() || !self.flush_pending_text_edits() {
             return false;
         }
         let candidates: Vec<usize> = self
@@ -694,7 +800,7 @@ impl QueueController {
 
     /// `retry_selected`.
     pub fn retry_selected(&mut self) -> bool {
-        if self.active_workers > 0 {
+        if self.is_busy() {
             self.services.show_message(
                 "Retry",
                 "Wait until the current run finishes before retrying selected rows.",
@@ -744,6 +850,17 @@ impl QueueController {
             self.set_queue_status(index, "cancelled");
             for worker in &self.workers {
                 worker.cancel_job(index);
+            }
+            if let Err(error) = self.services.mark_run_item(
+                self.current_run_id,
+                index,
+                "cancelled",
+                0,
+                0,
+                None,
+                "cancellation requested by user",
+            ) {
+                self.report_persistence_failure("saving cancellation", &error);
             }
         }
         if valid.is_empty() {
@@ -804,18 +921,55 @@ impl QueueController {
             QueueWorkerEvent::FinishedAll { worker_id } => {
                 self.on_worker_finished(worker_id);
             }
+            QueueWorkerEvent::ThreadExited { worker_id } => {
+                if self.active_workers > 0 && !self.finished_workers.contains(&worker_id) {
+                    self.append_log(&format!(
+                        "[worker] Worker {} exited without reporting completion.",
+                        worker_id + 1
+                    ));
+                    self.on_worker_finished(worker_id);
+                }
+            }
         }
     }
 
     /// Drain all pending worker events (the GUI event-loop pump; GUI,
     /// nanti). Returns how many events were handled.
     pub fn drain_worker_events(&mut self) -> usize {
+        self.drain_worker_events_up_to(usize::MAX).0
+    }
+
+    /// Return the number drained and whether the queue or worker models need refreshing.
+    pub fn drain_worker_events_up_to(&mut self, limit: usize) -> (usize, bool) {
+        if self.active_workers > 0 && !self.rolling_back_worker_start {
+            for (worker_id, worker) in self.workers.iter().enumerate() {
+                if !self.finished_workers.contains(&worker_id)
+                    && !worker.is_running()
+                    && self.observed_worker_exits.insert(worker_id)
+                {
+                    // FIFO puts this after the thread's real terminal events.
+                    let _ = self
+                        .event_sender
+                        .send(QueueWorkerEvent::ThreadExited { worker_id });
+                }
+            }
+        }
+        let dropped = self.event_receiver.take_dropped_logs();
+        if dropped > 0 {
+            self.append_log(&format!(
+                "[worker] Omitted {dropped} log line(s) while the display was busy."
+            ));
+        }
         let mut handled = 0_usize;
-        while let Ok(event) = self.event_receiver.try_recv() {
+        let mut models_changed = false;
+        while handled < limit
+            && let Ok(event) = self.event_receiver.try_recv()
+        {
+            models_changed |= !matches!(&event, QueueWorkerEvent::Log { .. });
             self.handle_worker_event(event);
             handled += 1;
         }
-        handled
+        (handled, models_changed)
     }
 
     /// `on_worker_log`.
@@ -824,8 +978,12 @@ impl QueueController {
     }
 
     /// `on_job_started`.
-    pub fn on_job_started(&mut self, _worker_id: usize, index: usize, _url: &str) {
+    pub fn on_job_started(&mut self, worker_id: usize, index: usize, _url: &str) {
+        self.worker_jobs.insert(worker_id, index);
         self.active_job_indices.insert(index);
+        if self.cancelled_indices.contains(&index) || self.processed_in_run.contains(&index) {
+            return;
+        }
         self.set_queue_status(index, "running");
         self.update_counts();
         let run_id = self.current_run_id;
@@ -859,7 +1017,7 @@ impl QueueController {
     #[allow(clippy::too_many_arguments)]
     pub fn on_job_done(
         &mut self,
-        _worker_id: usize,
+        worker_id: usize,
         index: usize,
         status: &str,
         downloaded: usize,
@@ -869,6 +1027,9 @@ impl QueueController {
         rc: i32,
         message: &str,
     ) {
+        if self.worker_jobs.get(&worker_id) == Some(&index) {
+            self.worker_jobs.remove(&worker_id);
+        }
         let message = redact_sensitive_text(message);
         let result = make_result(
             index,
@@ -883,6 +1044,9 @@ impl QueueController {
         );
         let counted_this_run = self.processed_in_run.contains(&index);
         let was_pending_history = self.history_pending_indices.remove(&index);
+        if counted_this_run && !was_pending_history {
+            return;
+        }
         self.results.insert(index, result.clone());
         self.active_job_indices.remove(&index);
         self.done_indices.remove(&index);
@@ -910,33 +1074,12 @@ impl QueueController {
             self.processed_in_run.insert(index);
             self.processed_run = (self.processed_run + 1).min(self.total_run);
         }
-        if !counted_this_run || was_pending_history {
-            self.write_history_reported(index, &result);
-        }
-        let run_id = self.current_run_id;
-        let mark_result = self.services.mark_run_item(
-            run_id,
-            index,
-            status,
-            downloaded,
-            skipped,
-            Some(rc),
-            &message,
-        );
-        let failure = match mark_result {
-            Err(error) => Some(error),
-            Ok(()) => {
-                if index < self.jobs.len() {
-                    let url = self.jobs[index].url.clone();
-                    self.services
-                        .update_library_result(&url, status, downloaded)
-                        .err()
-                } else {
-                    None
-                }
-            }
-        };
-        if let Some(error) = failure {
+        if let Err(error) = self.services.write_job_outcome(
+            self.current_run_id,
+            self.jobs.get(index),
+            &result,
+            !counted_this_run || was_pending_history,
+        ) {
             self.report_persistence_failure("saving item result", &error);
         }
         self.update_counts();
@@ -947,6 +1090,26 @@ impl QueueController {
     /// clear pause, refresh env, finish the run record, notify, restore
     /// any scheduled manual queue, autosave).
     pub fn on_worker_finished(&mut self, worker_id: usize) {
+        if !self.rolling_back_worker_start {
+            if self.active_workers == 0
+                || worker_id >= self.worker_rows.len()
+                || !self.finished_workers.insert(worker_id)
+            {
+                return;
+            }
+            let claimed = self
+                .task_queue
+                .as_ref()
+                .and_then(|queue| queue.settle_worker(worker_id));
+            let announced = self.worker_jobs.remove(&worker_id);
+            for index in [claimed, announced].into_iter().flatten() {
+                if !self.processed_in_run.contains(&index)
+                    || self.history_pending_indices.contains(&index)
+                {
+                    self.finish_unreported_job(worker_id, index);
+                }
+            }
+        }
         self.active_workers = self.active_workers.saturating_sub(1);
         if let Some(row) = self.worker_rows.get_mut(worker_id) {
             row.status = "idle".to_owned();
@@ -961,7 +1124,14 @@ impl QueueController {
             return;
         }
         if self.active_workers == 0 {
-            self.active_workers = 0;
+            let remaining: Vec<_> = self
+                .running_indices
+                .difference(&self.processed_in_run)
+                .copied()
+                .collect();
+            for index in remaining {
+                self.finish_unreported_job(worker_id, index);
+            }
             self.discard_pending_queue_items_inner();
             self.flush_pending_history();
             self.flags.set_paused(false);
@@ -970,7 +1140,11 @@ impl QueueController {
             self.refresh_env();
             self.set_running_ui(false);
             self.append_log("=== All workers finished ===");
-            let run_status = if self.current_run_has_errors() {
+            let run_status = if self.flags.stop_requested()
+                && !self.processed_in_run.is_disjoint(&self.stopped_indices)
+            {
+                "stopped"
+            } else if self.current_run_has_errors() {
                 "finished_with_errors"
             } else {
                 "finished"
@@ -986,6 +1160,21 @@ impl QueueController {
             self.autosave_session();
             self.update_counts();
         }
+    }
+
+    fn finish_unreported_job(&mut self, worker_id: usize, index: usize) {
+        let (status, errors, message) = if self.flags.is_cancelled(index) {
+            (
+                "cancelled",
+                0,
+                "cancelled before the worker reported a result",
+            )
+        } else if self.flags.stop_requested() {
+            ("stopped", 0, "stopped before the worker reported a result")
+        } else {
+            ("failed", 1, "worker exited before reporting a result")
+        };
+        self.on_job_done(worker_id, index, status, 0, 0, errors, 0, -1, message);
     }
 }
 
@@ -1014,6 +1203,232 @@ mod tests {
 
     fn controller() -> QueueController {
         controller_with_factory(None, None)
+    }
+
+    struct SilentWorker(WorkerContext);
+
+    impl crate::worker::QueueWorker for SilentWorker {
+        fn start(&mut self) -> Result<(), String> {
+            self.0
+                .task_queue
+                .take_for_worker(self.0.worker_id)
+                .expect("claimed job");
+            Ok(())
+        }
+        fn stop(&self) {}
+        fn cancel_job(&self, _: usize) {}
+        fn is_running(&self) -> bool {
+            false
+        }
+        fn wait(&self, _: Duration) {}
+    }
+
+    #[test]
+    fn a_silent_worker_exit_fails_its_claim_and_settles_the_rest_of_the_run() {
+        let mut c = controller();
+        c.factory = Box::new(|context| {
+            Ok(Box::new(SilentWorker(context)) as Box<dyn crate::worker::QueueWorker>)
+        });
+        c.worker_count_setting = 1;
+        load_jobs(&mut c, "https://example.com/a\nhttps://example.com/b");
+        assert!(c.start_download_now());
+        assert_eq!(c.drain_worker_events(), 1);
+        assert_eq!(c.active_workers, 0);
+        assert_eq!(c.processed_run, 2);
+        assert_eq!(c.failed_indices, BTreeSet::from([0, 1]));
+        assert_eq!(c.task_queue.as_ref().expect("queue").unfinished_tasks(), 0);
+        assert!(c.current_run_id.is_none());
+        c.on_worker_finished(0);
+        assert_eq!(c.drain_worker_events(), 0);
+    }
+
+    #[test]
+    fn worker_exit_sentinel_follows_queued_terminal_results() {
+        let mut c = controller();
+        c.factory = Box::new(|context| {
+            Ok(Box::new(SilentWorker(context)) as Box<dyn crate::worker::QueueWorker>)
+        });
+        load_jobs(&mut c, "https://example.com/a");
+        assert!(c.start_download_now());
+        c.event_sender
+            .send(QueueWorkerEvent::JobDone {
+                worker_id: 0,
+                index: 0,
+                status: "done".into(),
+                downloaded: 3,
+                skipped: 0,
+                errors: 0,
+                warnings: 0,
+                rc: 0,
+                message: "completed".into(),
+            })
+            .expect("terminal result");
+        assert_eq!(c.drain_worker_events_up_to(1), (1, true));
+        assert_eq!(c.active_workers, 1);
+        assert_eq!(c.drain_worker_events_up_to(1), (1, true));
+        assert_eq!(c.active_workers, 0);
+        assert_eq!(c.results[&0].downloaded, 3);
+        assert_eq!(c.row_status(0), Some("done"));
+    }
+
+    #[test]
+    fn stopping_pending_preparation_keeps_workers_and_queue_unchanged() {
+        struct Deferred(Option<std::sync::mpsc::Receiver<Result<PreparedRun, String>>>);
+        impl crate::QueueServices for Deferred {
+            fn prepare_run(
+                &mut self,
+                _: &[gdl_core::DownloadJob],
+                _: &[usize],
+                _: &str,
+                _: Option<i64>,
+                _: bool,
+            ) -> RunPreparation {
+                RunPreparation::Pending(self.0.take().expect("one preparation"))
+            }
+        }
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let mut c = controller();
+        c.services = Box::new(Deferred(Some(receiver)));
+        load_jobs(&mut c, "https://example.com/a");
+        assert!(c.start_download_now());
+        assert!(c.is_busy());
+        assert!(c.poll_pending_start().is_none());
+        assert!(!c.replace_editor_text("https://example.com/b".into()));
+        assert!(c.stop_download());
+        sender
+            .send(Ok(PreparedRun {
+                id: 10,
+                account_config: None,
+            }))
+            .expect("prepared");
+        assert_eq!(c.poll_pending_start(), Some(false));
+        assert!(!c.is_busy());
+        assert!(c.workers.is_empty());
+        assert_eq!(c.jobs[0].url, "https://example.com/a");
+    }
+
+    #[test]
+    fn start_indices_queues_each_job_once_with_at_least_one_worker() {
+        let mut c = controller();
+        load_jobs(&mut c, "https://example.com/a\nhttps://example.com/b");
+        c.worker_count_setting = 0;
+        assert!(c.start_indices(&[1, 9, 1, 0], true, "manual", None, false));
+        assert_eq!(c.total_run, 2);
+        assert_eq!(c.active_workers, 1);
+        let queue = c.task_queue.as_ref().expect("task queue");
+        assert_eq!(queue.get_nowait().expect("first job").0, 1);
+        assert_eq!(queue.get_nowait().expect("second job").0, 0);
+        assert!(queue.get_nowait().is_none());
+    }
+
+    #[test]
+    fn job_started_event_does_not_overwrite_user_cancellation() {
+        let mut c = controller();
+        load_jobs(&mut c, "https://example.com/a");
+        assert!(c.start_download_now());
+        c.selection.insert(0);
+        assert!(c.cancel_selected());
+        c.on_job_started(0, 0, "");
+        assert_eq!(c.row_status(0), Some("cancelled"));
+        assert!(c.active_job_indices.contains(&0));
+    }
+
+    #[test]
+    fn worker_event_drain_honors_batch_limit() {
+        let mut c = controller();
+        for text in ["one", "two", "three"] {
+            c.event_sender
+                .send(QueueWorkerEvent::Log {
+                    worker_id: 0,
+                    text: text.into(),
+                })
+                .expect("queue log");
+        }
+        c.event_sender
+            .send(QueueWorkerEvent::Status {
+                worker_id: 0,
+                status: "running".into(),
+                detail: String::new(),
+            })
+            .expect("queue status");
+        assert_eq!(c.drain_worker_events_up_to(2), (2, false));
+        assert_eq!(c.drain_worker_events_up_to(2), (2, true));
+        assert_eq!(c.drain_worker_events_up_to(2), (0, false));
+    }
+
+    #[test]
+    fn rollback_disconnects_old_worker_events() {
+        let mut c = controller();
+        load_jobs(&mut c, "https://example.com/a");
+        let old_sender = c.event_sender.clone();
+        c.rollback_failed_worker_start(&[0], &[], "failed to start");
+        assert!(
+            old_sender
+                .send(QueueWorkerEvent::FinishedAll { worker_id: 0 })
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn shutdown_keeps_completed_results_waiting_in_the_event_channel() {
+        let mut c = controller();
+        load_jobs(&mut c, "https://example.com/a\nhttps://example.com/b");
+        c.worker_count_setting = 1;
+        assert!(c.start_download_now());
+        // The instant test worker doesn't process jobs; inject the outcome
+        // that a real worker could have sent just before the window closes.
+        let finished = c
+            .event_receiver
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("test worker finished");
+        c.workers.clear();
+        c.on_job_started(0, 0, "https://example.com/a");
+        c.event_sender
+            .send(QueueWorkerEvent::JobDone {
+                worker_id: 0,
+                index: 0,
+                status: "done".to_owned(),
+                downloaded: 3,
+                skipped: 1,
+                errors: 0,
+                warnings: 0,
+                rc: 0,
+                message: "completed before exit".to_owned(),
+            })
+            .expect("queue result");
+        c.event_sender.send(finished).expect("queue finish");
+
+        assert!(c.shutdown_active_run());
+        assert_eq!(c.drain_worker_events(), 0);
+        assert_eq!(c.results[&0].status, "done");
+        assert_eq!(c.results[&0].downloaded, 3);
+        assert_eq!(c.results[&1].status, "stopped");
+        assert_eq!(c.task_queue.as_ref().expect("queue").unfinished_tasks(), 0);
+    }
+
+    #[test]
+    fn scheduled_completion_restores_manual_text_and_job_flags() {
+        let mut c = controller();
+        let manual = "https://example.com/manual";
+        load_jobs(&mut c, manual);
+        c.jobs[0].enabled = false;
+        c.scheduled_queue_state = Some(c.capture_queue_state());
+        c.scheduled_queue_restore = Some(manual.to_owned());
+        let scheduled = "https://example.com/scheduled";
+        load_jobs(&mut c, scheduled);
+        c.worker_count_setting = 1;
+        assert!(c.start_download_now_with("schedule:1", None, true));
+
+        let finished = c
+            .event_receiver
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("test worker finished");
+        c.handle_worker_event(finished);
+
+        assert_eq!(c.editor_text, manual);
+        assert_eq!(c.jobs[0].url, manual);
+        assert!(!c.jobs[0].enabled);
+        assert!(c.scheduled_queue_restore.is_none());
     }
 
     #[test]

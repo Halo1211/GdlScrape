@@ -1,6 +1,7 @@
 //! System page: gallery-dl/config system actions, health/version/config
 //! probes and the starter config template.
 
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -67,26 +68,44 @@ pub(crate) fn health_report_text(
     output_dir: &str,
 ) -> String {
     let deps = gdl_core::dependency_status();
-    let mut lines = vec![
-        "Health Check".to_owned(),
-        "=================".to_owned(),
-        format!(
-            "gallery-dl: {}",
-            if gdl_cmd.is_empty() {
-                "(not detected)".to_owned()
-            } else {
-                gdl_cmd.to_owned()
+    let mut lines = vec!["Health Check".to_owned(), "=================".to_owned()];
+    lines.push(if gdl_core::command_executable_available(Some(gdl_cmd)) {
+        format!("[OK] gallery-dl command: {gdl_cmd}")
+    } else if gdl_cmd.trim().is_empty() {
+        "[ERROR] gallery-dl command not found".to_owned()
+    } else {
+        format!("[ERROR] gallery-dl command is unavailable: {gdl_cmd}")
+    });
+    lines.push(match config_path.filter(|path| !path.is_empty()) {
+        Some(path) => {
+            let config = gdl_core::safe_expand_path(path);
+            match gdl_core::read_text_safely(&config)
+                .and_then(|text| gdl_config::parse_config_json(&text))
+            {
+                Ok(_) => format!("[OK] config JSON: {}", config.display()),
+                Err(error) => format!(
+                    "[WARNING] config could not be used: {} | {error}",
+                    config.display()
+                ),
             }
-        ),
-        format!("config: {}", config_path.unwrap_or("(not detected)")),
-        format!("output dir: {output_dir}"),
+        }
+        None => "[WARNING] config path not selected".to_owned(),
+    });
+    let output = gdl_core::safe_expand_path(output_dir);
+    lines.push(if output.is_dir() {
+        format!("[OK] output folder: {}", output.display())
+    } else if output.exists() {
         format!(
-            "output exists: {}",
-            gdl_core::safe_expand_path(output_dir).exists()
-        ),
-        String::new(),
-        "Dependencies:".to_owned(),
-    ];
+            "[ERROR] output path is not a directory: {}",
+            output.display()
+        )
+    } else {
+        format!(
+            "[INFO] output folder does not exist yet: {}",
+            output.display()
+        )
+    });
+    lines.push("\nDependencies:".to_owned());
     for (name, ok) in &deps {
         lines.push(format!("- {name}: {}", if *ok { "OK" } else { "MISSING" }));
     }
@@ -102,8 +121,8 @@ pub(crate) fn gallery_dl_version_text(gdl_cmd: &str) -> String {
     // Bounded probe (no shell): a hanging executable must not leak a
     // blocked worker thread on every click.
     let result = gdl_worker::CommandProbeWorker::new(
-        format!("{command} --version"),
-        Vec::new(),
+        command.to_owned(),
+        vec!["--version".to_owned()],
         std::time::Duration::from_secs(12),
     )
     .run();
@@ -154,18 +173,30 @@ pub(crate) fn open_or_create_config(config_path: Option<&str>) -> String {
         return "No config path is selected/detected.".to_owned();
     };
     let expanded = gdl_core::safe_expand_path(path);
-    if !expanded.exists() {
-        if let Some(parent) = expanded.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        if let Err(error) = gdl_core::atomic_write_text(&expanded, "{}\n") {
-            return format!("Could not create config:\n{error}");
-        }
+    if let Err(error) = ensure_config_file(&expanded) {
+        return format!("Could not create config:\n{error}");
     }
     if gdl_core::open_path(&expanded) {
         format!("Opened config:\n{}", expanded.display())
     } else {
         format!("Could not open config:\n{}", expanded.display())
+    }
+}
+
+fn ensure_config_file(path: &Path) -> io::Result<()> {
+    if path.is_file() {
+        return Ok(());
+    }
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        std::fs::create_dir_all(parent)?;
+    }
+    match std::fs::File::create_new(path) {
+        Ok(mut file) => file.write_all(b"{}\n"),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists && path.is_file() => Ok(()),
+        Err(error) => Err(error),
     }
 }
 
@@ -264,12 +295,17 @@ pub(crate) fn handle_system_action(
             );
         }
         "set-gdl" => {
+            let original = snapshot.gdl_cmd.clone();
             spawn_and_post(
                 window,
                 app_arc,
                 move || rfd::FileDialog::new().pick_file(),
-                |window, app, picked| {
+                move |window, app, picked| {
                     if let Some(path) = picked {
+                        if window.get_gdl_cmd_text().as_str() != original {
+                            app.controller.append_log("[system] skipped file selection because the gallery-dl command changed.");
+                            return;
+                        }
                         let text = path.display().to_string();
                         app.controller.gdl_cmd = text.clone();
                         window.set_gdl_cmd_text(text.into());
@@ -281,6 +317,7 @@ pub(crate) fn handle_system_action(
             );
         }
         "choose-config" => {
+            let original = window.get_config_path_text().to_string();
             spawn_and_post(
                 window,
                 app_arc,
@@ -289,8 +326,14 @@ pub(crate) fn handle_system_action(
                         .add_filter("gallery-dl config", &["json", "conf"])
                         .pick_file()
                 },
-                |window, app, picked| {
+                move |window, app, picked| {
                     if let Some(path) = picked {
+                        if window.get_config_path_text().as_str() != original {
+                            app.controller.append_log(
+                                "[system] skipped file selection because the config path changed.",
+                            );
+                            return;
+                        }
                         let text = path.display().to_string();
                         app.controller.config_path = Some(text.clone());
                         window.set_config_path_text(text.into());
@@ -354,6 +397,41 @@ pub(crate) fn handle_system_action(
 mod tests {
     use super::*;
 
+    #[test]
+    fn config_creation_preserves_existing_files_and_refuses_directories() {
+        let dir =
+            std::env::temp_dir().join(format!("gdl-app-create-config-{}", std::process::id()));
+        let path = dir.join("new").join("gallery-dl.conf");
+        ensure_config_file(&path).expect("create config");
+        assert_eq!(std::fs::read_to_string(&path).expect("read config"), "{}\n");
+        std::fs::write(&path, "{\"extractor\": {}}").expect("user config");
+        ensure_config_file(&path).expect("existing config");
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("read config"),
+            "{\"extractor\": {}}"
+        );
+        assert!(ensure_config_file(&dir).is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn health_check_detects_invalid_configs_and_output_paths_that_are_files() {
+        let dir = std::env::temp_dir().join(format!("gdl-app-health-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("directory");
+        let path = dir.join("gallery-dl.conf");
+        std::fs::write(&path, r#"{"extractor":{},"extractor":{}}"#).expect("duplicate config");
+        let path_text = path.to_string_lossy();
+        let report =
+            health_report_text("missing-test-gallery-dl-xyz", Some(&path_text), &path_text);
+        assert!(report.contains("[ERROR] gallery-dl command is unavailable"));
+        assert!(report.contains("Duplicate settings keys"));
+        assert!(report.contains("[ERROR] output path is not a directory"));
+        std::fs::write(&path, "{}").expect("valid conf");
+        let report = health_report_text("", Some(&path_text), &dir.to_string_lossy());
+        assert!(report.contains("[OK] config JSON"));
+        assert!(report.contains("[OK] output folder"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
     #[test]
     fn config_template_has_base_directory_and_browser_cookies() {
         let text = build_config_template_text("./downloads", 2, "firefox");

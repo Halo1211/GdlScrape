@@ -12,7 +12,7 @@ pub fn check_version(executable: &str) -> Result<String, String> {
     if argv.is_empty() {
         return Err("program not found".into());
     }
-    argv.push("--version".into());
+    argv = gdl_core::insert_gallery_dl_arguments(&argv, &["--version".to_owned()]);
     let program = argv.remove(0);
     let mut child = Command::new(program)
         .args(argv)
@@ -25,18 +25,14 @@ pub fn check_version(executable: &str) -> Result<String, String> {
     // inheriting the handles must not keep us blocked after it exits.
     let (stdout_tx, stdout_rx) = std::sync::mpsc::channel();
     let (stderr_tx, stderr_rx) = std::sync::mpsc::channel();
-    if let Some(mut reader) = child.stdout.take() {
+    if let Some(reader) = child.stdout.take() {
         std::thread::spawn(move || {
-            let mut bytes = Vec::new();
-            let _ = std::io::Read::read_to_end(&mut reader, &mut bytes);
-            let _ = stdout_tx.send(bytes);
+            let _ = stdout_tx.send(gdl_core::capture_process_output(reader));
         });
     }
-    if let Some(mut reader) = child.stderr.take() {
+    if let Some(reader) = child.stderr.take() {
         std::thread::spawn(move || {
-            let mut bytes = Vec::new();
-            let _ = std::io::Read::read_to_end(&mut reader, &mut bytes);
-            let _ = stderr_tx.send(bytes);
+            let _ = stderr_tx.send(gdl_core::capture_process_output(reader));
         });
     }
     // Python's CommandProbeWorker uses communicate(timeout=12) and kills the
@@ -59,13 +55,19 @@ pub fn check_version(executable: &str) -> Result<String, String> {
     // A grandchild may still hold the pipe handles; never wait forever.
     let drain = std::time::Duration::from_secs(2);
     let stdout_bytes = stdout_rx.recv_timeout(drain).unwrap_or_default();
-    let _stderr_bytes = stderr_rx.recv_timeout(drain).unwrap_or_default();
+    let stderr_bytes = stderr_rx.recv_timeout(drain).unwrap_or_default();
     let stdout = String::from_utf8_lossy(&stdout_bytes).trim().to_owned();
     if !status.success() {
-        return Err(if stdout.is_empty() {
+        let stderr = String::from_utf8_lossy(&stderr_bytes);
+        let diagnostic = [stdout.as_str(), stderr.trim()]
+            .into_iter()
+            .filter(|text| !text.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        return Err(if diagnostic.is_empty() {
             format!("gallery-dl exited with {status}")
         } else {
-            gdl_core::redact_sensitive_text(&stdout)
+            gdl_core::redact_sensitive_text(&diagnostic)
         });
     }
     if !is_gallery_dl_version_output(&stdout) {
