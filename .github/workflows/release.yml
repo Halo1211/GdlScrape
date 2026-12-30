@@ -1,0 +1,46 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: rustup update stable
+      - name: Build GdlScrape.exe
+        run: cargo build --release --locked -p gdl_app
+      - name: Extract changelog notes
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          $changelog = Get-Content CHANGELOG.md -Raw
+          $pattern = "(?ms)^## $([regex]::Escape($version)) .*?^(?=## |\z)"
+          if ($changelog -match $pattern) {
+            $Matches[0].Trim() | Set-Content release-notes.md -Encoding utf8
+          } else {
+            "GdlScrape $version" | Set-Content release-notes.md -Encoding utf8
+          }
+          Add-Content release-notes.md "`n**Windows executable:** ``GdlScrape.exe`` is portable. Install gallery-dl 1.32.23 or newer and put it on your PATH (a Python installation with the ``gallery_dl`` module also works). FFmpeg, yt-dlp, and 7-Zip are optional processing tools."
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $tag = $env:GITHUB_REF_NAME
+          $version = $tag.TrimStart('v')
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag target/release/GdlScrape.exe --clobber
+            gh release edit $tag --title "GdlScrape $version" --notes-file release-notes.md
+          } else {
+            gh release create $tag target/release/GdlScrape.exe --title "GdlScrape $version" --notes-file release-notes.md
+          }
